@@ -1,0 +1,19 @@
+// bit_flags enums, whose members are declared by bit position, and integer
+// defaults at the ends of the 64-bit ranges.
+namespace Flags;
+
+enum Access:ubyte (bit_flags) { Read, Write, Admin = 7 }
+
+struct Pair { first:Access; second:Access; }
+
+table File {
+  access:Access;
+  fallback:Access = Admin;
+  combined:Access = 3;
+  history:[Access];
+  pair:Pair;
+  low:long = -9223372036854775808;
+  high:ulong = 18446744073709551615;
+}
+
+root_type File;

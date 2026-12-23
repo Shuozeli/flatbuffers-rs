@@ -8,8 +8,10 @@ use flatc_rs_compiler::{
     bfbs::serialize_schema,
     check_private_leak,
     codegen::{
-        generate_python, generate_rust, generate_typescript, generate_typescript_modules,
-        CodeGenOptions, PythonCodeGenOptions, TsCodeGenOptions,
+        generate_java, generate_kotlin, generate_python, generate_rust, generate_swift,
+        generate_typescript, generate_typescript_modules, runtime_language_warnings,
+        CodeGenOptions, JavaCodeGenOptions, KotlinCodeGenOptions, PythonCodeGenOptions,
+        RuntimeLanguage, SwiftCodeGenOptions, TsCodeGenOptions,
     },
     compile, compile_inputs,
     conform::check_conform,
@@ -56,6 +58,18 @@ struct Cli {
     /// Generate Python model code for tables/structs.
     #[arg(short = 'p', long = "python")]
     python: bool,
+
+    /// Generate Swift code for tables/structs.
+    #[arg(long)]
+    swift: bool,
+
+    /// Generate Java code for tables/structs.
+    #[arg(short = 'j', long)]
+    java: bool,
+
+    /// Generate Kotlin code for tables/structs.
+    #[arg(long)]
+    kotlin: bool,
 
     // -- Codegen options --
     /// Generate an additional object-based API.
@@ -156,7 +170,8 @@ struct Cli {
     #[arg(long)]
     no_leak_private_annotation: bool,
 
-    /// Generate mutate methods for scalar fields (TypeScript).
+    /// Generate mutate methods for scalar fields (TypeScript, Swift, Java,
+    /// Kotlin).
     #[arg(long)]
     gen_mutable: bool,
 
@@ -269,6 +284,20 @@ fn warn(msg: &str, no_warnings: bool) {
     }
 }
 
+fn exit_with_error(error: &dyn std::fmt::Display) -> ! {
+    eprintln!("error: {error}");
+    process::exit(1);
+}
+
+/// Write one generated file, or only print its name with --file-names-only.
+fn emit_file(path: &Path, code: &str, file_names_only: bool) {
+    if file_names_only {
+        println!("{}", path.display());
+    } else if let Err(e) = write_output(path, code) {
+        exit_with_error(&e);
+    }
+}
+
 fn main() {
     let cli = Cli::parse();
 
@@ -282,6 +311,9 @@ fn main() {
         || cli.ts
         || cli.nodejs
         || cli.python
+        || cli.swift
+        || cli.java
+        || cli.kotlin
         || cli.binary_schema
         || cli.dump_schema
         || cli.to_json
@@ -289,9 +321,22 @@ fn main() {
         || cli.conform.is_some();
     if !has_action {
         eprintln!(
-            "error: no action specified, use --rust, --ts, --nodejs, --python, --json, --schema, --annotate, --conform, or --dump-schema"
+            "error: no action specified, use --rust, --ts, --nodejs, --python, --swift, --java, --kotlin, --json, --schema, --annotate, --conform, or --dump-schema"
         );
         process::exit(1);
+    }
+
+    if cli.gen_object_api {
+        for (selected, flag) in [
+            (cli.swift, "--swift"),
+            (cli.java, "--java"),
+            (cli.kotlin, "--kotlin"),
+        ] {
+            if selected {
+                eprintln!("error: --gen-object-api is not supported with {flag}");
+                process::exit(1);
+            }
+        }
     }
 
     // Validate JSON conversion: -t requires data files
@@ -793,6 +838,62 @@ fn main() {
             } else if let Err(e) = write_output(&out_path, &code) {
                 eprintln!("error: {e}");
                 process::exit(1);
+            }
+        }
+
+        for (selected, language, flag) in [
+            (cli.swift, RuntimeLanguage::Swift, "--swift"),
+            (cli.java, RuntimeLanguage::Java, "--java"),
+            (cli.kotlin, RuntimeLanguage::Kotlin, "--kotlin"),
+        ] {
+            if selected {
+                for warning in runtime_language_warnings(schema, language, &gen_only_files) {
+                    warn(&format!("{flag}: {warning}"), cli.no_warnings);
+                }
+            }
+        }
+
+        if cli.swift {
+            let swift_opts = SwiftCodeGenOptions {
+                gen_only_files: gen_only_files.clone(),
+                gen_mutable: cli.gen_mutable,
+                no_includes: cli.no_includes,
+            };
+            let ext = cli.filename_ext.as_deref().unwrap_or("swift");
+            let code = generate_swift(schema, &swift_opts).unwrap_or_else(|e| exit_with_error(&e));
+            let out_path = output_file_path(input_file, &cli.filename_suffix, ext, output_dir)
+                .unwrap_or_else(|e| exit_with_error(&e));
+            emit_file(&out_path, &code, cli.file_names_only);
+        }
+
+        if cli.java {
+            let java_opts = JavaCodeGenOptions {
+                gen_only_files: gen_only_files.clone(),
+                gen_mutable: cli.gen_mutable,
+            };
+            let files = generate_java(schema, &java_opts).unwrap_or_else(|e| exit_with_error(&e));
+            for file in files {
+                emit_file(
+                    &output_dir.join(&file.path),
+                    &file.code,
+                    cli.file_names_only,
+                );
+            }
+        }
+
+        if cli.kotlin {
+            let kotlin_opts = KotlinCodeGenOptions {
+                gen_only_files: gen_only_files.clone(),
+                gen_mutable: cli.gen_mutable,
+            };
+            let files =
+                generate_kotlin(schema, &kotlin_opts).unwrap_or_else(|e| exit_with_error(&e));
+            for file in files {
+                emit_file(
+                    &output_dir.join(&file.path),
+                    &file.code,
+                    cli.file_names_only,
+                );
             }
         }
     }

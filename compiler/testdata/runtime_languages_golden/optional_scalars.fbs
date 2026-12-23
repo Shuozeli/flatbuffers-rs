@@ -1,0 +1,9 @@
+enum Mode : short { Off, On = 4 }
+table Optional {
+  flag:bool = null;
+  small:ubyte = null;
+  count:int = null;
+  big:ulong = null;
+  ratio:float = null;
+  mode:Mode = null;
+}

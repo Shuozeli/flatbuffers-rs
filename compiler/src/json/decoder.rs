@@ -830,11 +830,12 @@ impl<'a> Decoder<'a> {
             | BaseType::BASE_TYPE_U_SHORT
             | BaseType::BASE_TYPE_INT
             | BaseType::BASE_TYPE_U_INT
-            | BaseType::BASE_TYPE_LONG
-            | BaseType::BASE_TYPE_U_LONG => {
+            | BaseType::BASE_TYPE_LONG => {
                 let v = field.default_integer.unwrap_or(0);
                 Some(self.maybe_enum_value(v, ty))
             }
+            // Like a stored ulong, which is never shown by enum name.
+            BaseType::BASE_TYPE_U_LONG => Some(json!(field.default_integer.unwrap_or(0) as u64)),
             BaseType::BASE_TYPE_FLOAT | BaseType::BASE_TYPE_DOUBLE => {
                 let v = field.default_real.unwrap_or(0.0);
                 Some(float_to_json(v))

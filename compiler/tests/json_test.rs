@@ -1574,3 +1574,82 @@ fn a_default_naming_a_missing_enumerator_is_rejected() {
     );
     assert!(result.is_err(), "an unknown enum default compiled");
 }
+
+#[test]
+fn extreme_integer_defaults_are_kept() {
+    // Arrange
+    let schema = flatc_rs_compiler::compile_single(
+        "table T {
+            low:long = -9223372036854775808;
+            high:ulong = 18446744073709551615;
+            hex:ulong = 0xFFFFFFFFFFFFFFFE;
+            whole:double = 3;
+        }
+        root_type T;",
+    )
+    .unwrap()
+    .schema;
+    let options = JsonOptions {
+        output_defaults: true,
+        ..JsonOptions::default()
+    };
+
+    // Act
+    let binary = json_to_binary(&json!({}), &schema, "T").unwrap();
+    let output = binary_to_json(&binary, &schema, "T", &options).unwrap();
+
+    // Assert
+    assert_eq!(output["low"], i64::MIN);
+    assert_eq!(output["high"], u64::MAX);
+    assert_eq!(output["hex"], u64::MAX - 1);
+    assert_eq!(output["whole"], 3.0);
+}
+
+#[test]
+fn integer_defaults_that_do_not_fit_are_rejected() {
+    // Arrange
+    let schemas = [
+        "table T { x:long = 9223372036854775808; }",
+        "table T { x:long = -9223372036854775809; }",
+        "table T { x:ulong = 18446744073709551616; }",
+        "table T { x:ulong = -1; }",
+        "enum E:ulong { A } table T { x:E = -1; }",
+        "table T { x:int = 99999999999999999999; }",
+    ];
+
+    // Act
+    let results = schemas.map(flatc_rs_compiler::compile_single);
+
+    // Assert
+    for (schema, result) in schemas.iter().zip(results) {
+        assert!(result.is_err(), "accepted: {schema}");
+    }
+}
+
+#[test]
+fn bit_flags_are_stored_by_value() {
+    // Arrange
+    let schema = flatc_rs_compiler::compile_single(
+        "enum Small:ubyte (bit_flags) { A, B, Top = 7 }
+        enum Wide:ulong (bit_flags) { Low, Top = 63 }
+        table T { small:Small; wide:Wide; default_top:Small = Top; }
+        root_type T;",
+    )
+    .unwrap()
+    .schema;
+    let input = json!({ "small": "Top", "wide": "Top" });
+    let options = JsonOptions {
+        output_defaults: true,
+        output_enum_identifiers: false,
+        ..JsonOptions::default()
+    };
+
+    // Act
+    let binary = json_to_binary(&input, &schema, "T").unwrap();
+    let output = binary_to_json(&binary, &schema, "T", &options).unwrap();
+
+    // Assert
+    assert_eq!(output["small"], 128);
+    assert_eq!(output["wide"], 1u64 << 63);
+    assert_eq!(output["default_top"], 128);
+}

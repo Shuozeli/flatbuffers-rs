@@ -44,7 +44,7 @@
       "values": [
         {
           "name": "Read",
-          "value": 0,
+          "value": 1,
           "span": {
             "file": "testdata/golden/bitflags_enum.fbs",
             "line": 2,
@@ -53,7 +53,7 @@
         },
         {
           "name": "Write",
-          "value": 1,
+          "value": 2,
           "span": {
             "file": "testdata/golden/bitflags_enum.fbs",
             "line": 3,
@@ -62,7 +62,7 @@
         },
         {
           "name": "Execute",
-          "value": 2,
+          "value": 4,
           "span": {
             "file": "testdata/golden/bitflags_enum.fbs",
             "line": 4,

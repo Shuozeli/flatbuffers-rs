@@ -50,17 +50,6 @@ fn generate_bitflags(
     let rust_type = type_map::scalar_rust_type(underlying_bt);
     let mod_name = format!("bitflags_{}", type_map::to_rust_snake_case(name));
 
-    // Pre-compute bit values so we don't need Result inside closures
-    let bit_entries: Vec<(&str, u64)> = enum_def
-        .values
-        .iter()
-        .map(|val| {
-            let vname = &val.name;
-            let bit_pos = val.value;
-            Ok((vname.as_str(), 1u64 << bit_pos))
-        })
-        .collect::<Result<Vec<_>, CodeGenError>>()?;
-
     // Wrap in a private module to avoid name conflicts with the bitflags! macro
     w.line("#[allow(non_upper_case_globals)]");
     w.block(&format!("mod {mod_name}"), |w| {
@@ -70,8 +59,9 @@ fn generate_bitflags(
 
             w.line("#[derive(Default, Debug, Clone, Copy, PartialEq)]");
             w.block(&format!("pub struct {name}: {rust_type}"), |w| {
-                for (i, val) in enum_def.values.iter().enumerate() {
-                    let (vname, bit_val) = bit_entries[i];
+                for val in &enum_def.values {
+                    let vname = &val.name;
+                    let bit_val = type_map::format_default_integer(val.value, underlying_bt);
                     type_map::gen_rust_doc_comment(w, val.documentation.as_ref());
                     w.line(&format!("const {vname} = {bit_val};"));
                 }

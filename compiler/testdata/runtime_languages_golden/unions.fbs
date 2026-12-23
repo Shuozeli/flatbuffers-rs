@@ -1,0 +1,6 @@
+namespace Demo;
+struct Spot { x:int; }
+table Cat { lives:int = 9; }
+table Dog { name:string; }
+union Animal { Cat, Friend: Dog, Spot, Text: string }
+table Owner { pet:Animal; herd:[Animal]; }

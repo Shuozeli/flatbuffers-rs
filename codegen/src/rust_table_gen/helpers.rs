@@ -179,12 +179,9 @@ pub(super) fn scalar_default(field: &ResolvedField, bt: BaseType) -> String {
     if type_map::is_float(bt) {
         let val = field.default_real.unwrap_or(0.0);
         type_map::format_default_real(val, bt)
-    } else if bt == BaseType::BASE_TYPE_BOOL {
-        let val = field.default_integer.unwrap_or(0);
-        type_map::format_default_integer(val, bt)
     } else {
         let val = field.default_integer.unwrap_or(0);
-        format!("{val}")
+        type_map::format_default_integer(val, bt)
     }
 }
 
@@ -222,8 +219,9 @@ pub(super) fn scalar_builder_default(
             Ok(format!("{enum_name}::{ds}"))
         } else {
             let dv = field.default_integer.unwrap_or(0);
+            let text = type_map::format_default_integer(dv, bt);
             if is_bitflags {
-                Ok(format!("{enum_name}::from_bits_retain({dv})"))
+                Ok(format!("{enum_name}::from_bits_retain({text})"))
             } else if let Some(value) = schema.enums[idx]
                 .values
                 .iter()
@@ -233,7 +231,7 @@ pub(super) fn scalar_builder_default(
                     type_map::escape_keyword(&type_map::sanitize_union_const_name(&value.name));
                 Ok(format!("{enum_name}::{variant}"))
             } else {
-                Ok(format!("{enum_name}({dv})"))
+                Ok(format!("{enum_name}({text})"))
             }
         }
     } else {

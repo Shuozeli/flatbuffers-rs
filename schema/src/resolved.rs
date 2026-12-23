@@ -175,6 +175,8 @@ pub struct ResolvedField {
     pub type_: ResolvedType,
     pub id: Option<u32>,
     pub offset: Option<u32>,
+    /// Integer default. A `ulong` above `i64::MAX` is stored as the `i64` with
+    /// the same bits.
     pub default_integer: Option<i64>,
     pub default_real: Option<f64>,
     pub default_string: Option<String>,

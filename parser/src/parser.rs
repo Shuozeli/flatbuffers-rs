@@ -562,10 +562,7 @@ impl<'src> FbsParser<'src> {
         if *self.peek_kind() == TokenKind::IntLit {
             let tok = self.advance();
             let text = format!("{}{}", sign, tok.text);
-            if let Ok(i) = parse_signed_int(&text) {
-                field.default_integer = Some(i);
-                return Ok(());
-            }
+            return set_integer_default(field, &text);
         }
 
         // Float literal
@@ -1099,22 +1096,61 @@ fn parse_int_literal(s: &str) -> Result<i64> {
     }
 }
 
-/// Parse a possibly-signed integer from text (which may include +/- prefix).
+/// Parse an optionally signed decimal or hexadecimal integer that fits `i64`.
 fn parse_signed_int(s: &str) -> std::result::Result<i64, ()> {
+    i64::try_from(parse_wide_int(s)?).map_err(|_| ())
+}
+
+/// Like [`parse_signed_int`], but also covers the whole `u64` range.
+fn parse_wide_int(s: &str) -> std::result::Result<i128, ()> {
     let s = s.trim();
-    if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
-        i64::from_str_radix(hex, 16).map_err(|_| ())
-    } else if let Some(rest) = s.strip_prefix('-') {
-        if let Some(hex) = rest.strip_prefix("0x").or_else(|| rest.strip_prefix("0X")) {
-            i64::from_str_radix(hex, 16).map(|v| -v).map_err(|_| ())
-        } else {
-            rest.parse::<i64>().map(|v| -v).map_err(|_| ())
-        }
-    } else if let Some(rest) = s.strip_prefix('+') {
-        rest.parse::<i64>().map_err(|_| ())
-    } else {
-        s.parse::<i64>().map_err(|_| ())
+    let (negative, digits) = match s.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, s.strip_prefix('+').unwrap_or(s)),
+    };
+    let magnitude = match digits
+        .strip_prefix("0x")
+        .or_else(|| digits.strip_prefix("0X"))
+    {
+        Some(hex) => u64::from_str_radix(hex, 16),
+        None => digits.parse::<u64>(),
     }
+    .map_err(|_| ())?;
+    let value = i128::from(magnitude);
+    Ok(if negative { -value } else { value })
+}
+
+/// Store an integer literal as the default of `field`.
+fn set_integer_default(field: &mut schema::Field, text: &str) -> Result<()> {
+    let base_type = field.type_.as_ref().and_then(|t| t.base_type);
+    let invalid = |reason: &str| ParseError::InvalidInteger {
+        value: text.to_string(),
+        reason: format!(
+            "default of field '{}' {reason}",
+            field.name.as_deref().unwrap_or("<unknown>")
+        ),
+    };
+    match base_type {
+        Some(BaseType::BASE_TYPE_FLOAT | BaseType::BASE_TYPE_DOUBLE) => {
+            // `f64` does not parse hexadecimal; those go through the integer.
+            let value = parse_float(text)
+                .or_else(|()| parse_wide_int(text).map(|value| value as f64))
+                .map_err(|()| invalid("is not a number"))?;
+            field.default_real = Some(value);
+        }
+        Some(BaseType::BASE_TYPE_U_LONG) => {
+            let value = parse_wide_int(text)
+                .ok()
+                .and_then(|value| u64::try_from(value).ok())
+                .ok_or_else(|| invalid("does not fit a ulong"))?;
+            field.default_integer = Some(value as i64);
+        }
+        _ => {
+            let value = parse_signed_int(text).map_err(|_| invalid("is out of range"))?;
+            field.default_integer = Some(value);
+        }
+    }
+    Ok(())
 }
 
 /// Parse a float literal including special values (nan, inf, infinity).

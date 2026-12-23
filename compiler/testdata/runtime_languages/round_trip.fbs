@@ -1,0 +1,104 @@
+// Schema for the Swift, Java and Kotlin round trips against Rust.
+// See compiler/tests/runtime_language_round_trip_test.rs.
+
+namespace Common.Types;
+
+/// Sparse, with a value above the signed range.
+enum Level : ubyte { Low = 0, Mid = 5, High = 200 }
+
+enum Signed : short { Minus = -300, Zero = 0, Plus = 300 }
+
+/// Bit positions; `Top` needs all 64 bits.
+enum Wide : ulong (bit_flags) { None = 0, Top = 63 }
+
+struct Vec {
+  x:float;
+  y:double;
+}
+
+namespace RoundTrip;
+
+struct Inner {
+  tag:ubyte;
+  count:long;
+}
+
+/// Mixes padding, nesting, fixed-length arrays and another namespace's enum.
+struct Packed {
+  flag:bool;
+  tiny:byte;
+  level:Common.Types.Level;
+  inner:Inner;
+  small:ushort;
+  grid:[short:3];
+  cells:[Inner:2];
+  codes:[ubyte:2];
+}
+
+table Circle { radius:float = 1.5; }
+
+table Label { text:string; }
+
+union Shape { Circle, Label }
+
+table Item {
+  name:string (key);
+  amount:int;
+}
+
+table Counter {
+  id:ulong (key);
+  value:int;
+}
+
+table Ticket {
+  seq:int (key);
+  value:int;
+}
+
+table Root {
+  b:bool = true;
+  i8:byte = -8;
+  u8:ubyte = 200;
+  i16:short = -1600;
+  u16:ushort = 60000;
+  i32:int = -32;
+  u32:uint = 4000000000;
+  i64:long = -9223372036854775808;
+  u64:ulong = 18446744073709551615;
+  f32:float = 3.5;
+  f64:double = -2;
+  level:Common.Types.Level = High;
+  signed:Common.Types.Signed = Minus;
+  wide:Common.Types.Wide = Top;
+  opt_bool:bool = null;
+  opt_i32:int = null;
+  opt_u64:ulong = null;
+  opt_f64:double = null;
+  opt_level:Common.Types.Level = null;
+  title:string (required);
+  text:string;
+  class:int;
+  func:int;
+  object:int;
+  old:int (deprecated);
+  vec:Common.Types.Vec;
+  packed:Packed;
+  circle:Circle;
+  shape:Shape;
+  flags:[bool];
+  bytes:[ubyte];
+  longs:[ulong];
+  doubles:[double];
+  levels:[Common.Types.Level];
+  names:[string];
+  points:[Common.Types.Vec];
+  items:[Item];
+  counters:[Counter];
+  tickets:[Ticket];
+  nested:[ubyte] (nested_flatbuffer: "Circle");
+  next:Root;
+}
+
+root_type Root;
+file_identifier "RTRP";

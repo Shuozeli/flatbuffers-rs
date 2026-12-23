@@ -2082,3 +2082,64 @@ fn more_defaults_object_api_pack_unpack() {
     let unpacked = m.unpack();
     assert_eq!(orig, unpacked);
 }
+
+// ---------------------------------------------------------------------------
+// object_api_struct_cross_ns: struct members from other namespaces, and
+// integer defaults at the ends of the 64-bit ranges
+// ---------------------------------------------------------------------------
+
+#[allow(
+    unused_imports,
+    dead_code,
+    non_upper_case_globals,
+    non_snake_case,
+    non_camel_case_types
+)]
+mod struct_cross_ns_runtime {
+    extern crate flatbuffers;
+    include!("../testdata/codegen_golden/object_api_struct_cross_ns.expected");
+}
+
+#[test]
+fn struct_with_members_from_other_namespaces_roundtrips() {
+    use struct_cross_ns_runtime::common::types::{Level, PointT};
+    use struct_cross_ns_runtime::game::{Limits, LimitsT, MarkerT};
+
+    // Arrange
+    let input = LimitsT {
+        marker: Some(MarkerT {
+            level: Level::High,
+            point: PointT { x: 1 },
+            levels: [Level::Low, Level::High],
+            points: [PointT { x: 2 }, PointT { x: 3 }],
+        }),
+        ..LimitsT::default()
+    };
+    let mut builder = flatbuffers::FlatBufferBuilder::new();
+
+    // Act
+    let offset = input.pack(&mut builder);
+    builder.finish_minimal(offset);
+    let output = flatbuffers::root::<Limits>(builder.finished_data())
+        .unwrap()
+        .unpack();
+
+    // Assert
+    assert_eq!(output, input);
+}
+
+#[test]
+fn extreme_and_whole_number_defaults_are_kept() {
+    use struct_cross_ns_runtime::game::Limits;
+
+    // Arrange
+    let empty = [0; 4];
+
+    // Act
+    let limits = flatbuffers::root::<Limits>(&empty).unwrap();
+
+    // Assert
+    assert_eq!(limits.low(), i64::MIN);
+    assert_eq!(limits.high(), u64::MAX);
+    assert_eq!(limits.whole(), 3.0);
+}

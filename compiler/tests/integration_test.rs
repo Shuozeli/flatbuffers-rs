@@ -133,7 +133,7 @@ fn compile_inputs_isolates_direct_roots_and_reuses_shared_includes() {
 }
 
 #[test]
-fn compile_inputs_rejects_include_cycles() {
+fn compile_inputs_keeps_file_metadata_when_schemas_include_each_other() {
     // Arrange
     let dir = tempfile::tempdir().unwrap();
     let schema_a = dir.path().join("a.fbs");
@@ -150,10 +150,19 @@ fn compile_inputs_rejects_include_cycles() {
     .unwrap();
 
     // Act
-    let error = compile_inputs(&[schema_a, schema_b], &CompilerOptions::default()).unwrap_err();
+    let results = compile_inputs(&[schema_a, schema_b], &CompilerOptions::default()).unwrap();
 
     // Assert
-    assert!(matches!(error, CompilerError::IncludeCycle { .. }));
+    for (result, identifier, root_name) in [
+        (&results[0], "AAAA", "RootA"),
+        (&results[1], "BBBB", "RootB"),
+    ] {
+        assert_eq!(result.source_files.len(), 2);
+        assert_eq!(result.schema.objects.len(), 2);
+        assert_eq!(result.schema.file_ident.as_deref(), Some(identifier));
+        let root_index = result.schema.root_table_index.unwrap();
+        assert_eq!(result.schema.objects[root_index].name, root_name);
+    }
 }
 
 #[test]
@@ -197,25 +206,52 @@ fn compile_with_include_search_path() {
 }
 
 #[test]
-fn compile_circular_include() {
+fn compile_resolves_types_of_schemas_that_include_each_other() {
+    // Arrange
     let dir = tempfile::tempdir().unwrap();
-
-    // a.fbs includes b.fbs, b.fbs includes a.fbs
+    let schema_a = dir.path().join("a.fbs");
     fs::write(
-        dir.path().join("a.fbs"),
-        "include \"b.fbs\";\ntable TableA { name:string; }\n",
+        &schema_a,
+        "include \"b.fbs\";\ntable TableA { b:TableB; }\n",
     )
     .unwrap();
-
     fs::write(
         dir.path().join("b.fbs"),
-        "include \"a.fbs\";\ntable TableB { value:int; }\n",
+        "include \"a.fbs\";\ntable TableB { a:TableA; }\n",
     )
     .unwrap();
 
-    let error = compile(&[dir.path().join("a.fbs")], &CompilerOptions::default()).unwrap_err();
+    // Act
+    let schema = compile(&[schema_a], &CompilerOptions::default())
+        .unwrap()
+        .schema;
 
-    assert!(matches!(error, CompilerError::IncludeCycle { .. }));
+    // Assert
+    assert_eq!(schema.objects.len(), 2);
+    for object in &schema.objects {
+        let target = object.fields[0].type_.index.unwrap() as usize;
+        assert_ne!(schema.objects[target].name, object.name);
+    }
+}
+
+#[test]
+fn compile_accepts_a_schema_that_includes_itself() {
+    // Arrange
+    let files = [VirtualFile::new(
+        "a.fbs",
+        "include \"a.fbs\"; table A { value:int; }",
+    )];
+
+    // Act
+    let result = compile_virtual(
+        PathBuf::from("a.fbs").as_path(),
+        &files,
+        &CompilerOptions::default(),
+    )
+    .unwrap();
+
+    // Assert
+    assert_eq!(result.schema.objects.len(), 1);
 }
 
 #[test]
@@ -271,18 +307,6 @@ fn compile_virtual_reports_include_failures() {
     )
     .unwrap_err();
     assert!(matches!(error, CompilerError::IncludeNotFound { .. }));
-
-    let cyclic = vec![
-        VirtualFile::new("a.fbs", "include \"b.fbs\"; table A { value:int; }"),
-        VirtualFile::new("b.fbs", "include \"a.fbs\"; table B { value:int; }"),
-    ];
-    let error = compile_virtual(
-        PathBuf::from("a.fbs").as_path(),
-        &cyclic,
-        &CompilerOptions::default(),
-    )
-    .unwrap_err();
-    assert!(matches!(error, CompilerError::IncludeCycle { .. }));
 
     let escaping = vec![
         VirtualFile::new(

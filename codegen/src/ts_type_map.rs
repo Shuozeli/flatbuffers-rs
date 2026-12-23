@@ -156,7 +156,7 @@ pub fn format_default_ts(value: i64, bt: BaseType) -> String {
             }
         }
         BaseType::BASE_TYPE_LONG | BaseType::BASE_TYPE_U_LONG => {
-            format!("BigInt('{value}')")
+            format!("BigInt('{}')", crate::type_map::integer_text(value, bt))
         }
         _ => format!("{value}"),
     }

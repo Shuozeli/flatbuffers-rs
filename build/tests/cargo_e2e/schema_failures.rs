@@ -48,9 +48,9 @@ fn reports_transitive_failures_preserves_output_and_recovers() {
 }
 
 #[test]
-fn reports_include_cycles_preserves_output_and_recovers() {
+fn builds_schemas_that_include_each_other() {
     // Arrange
-    let project = CargoProject::new("include-cycle", Fixture::Basic);
+    let project = CargoProject::new("mutual-includes", Fixture::Basic);
     project.check().assert_success().assert_build_runs(1);
     let generated = project.generated("game_generated.rs");
     let initial = generated.checkpoint();
@@ -58,21 +58,21 @@ fn reports_include_cycles_preserves_output_and_recovers() {
     // Act
     project.write_schema(
         "shared.fbs",
-        "include \"game.fbs\";\ntable Shared { value:int; }\n",
+        "include \"game.fbs\";\ntable Shared { value:int; label:string; }\n",
     );
-    let cyclic = project.check();
+    let mutual = project.check();
 
     // Assert
-    cyclic
-        .assert_error("IncludeCycle", &["game.fbs"])
-        .assert_build_runs(2);
-    initial.assert_unchanged();
+    mutual.assert_success().assert_build_runs(2);
+    initial.assert_changed();
+    generated.assert_contains("pub fn label(");
+    let mutual_output = generated.checkpoint();
 
     // Act
     project.restore_schema("shared.fbs");
-    let repaired = project.check();
+    let restored = project.check();
 
     // Assert
-    repaired.assert_success().assert_build_runs(3);
-    initial.assert_unchanged();
+    restored.assert_success().assert_build_runs(3);
+    mutual_output.assert_changed();
 }

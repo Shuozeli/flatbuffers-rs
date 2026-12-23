@@ -1,0 +1,6 @@
+namespace One.Two;
+enum Side : byte { Left, Right }
+table Leaf { side:Side = Right; }
+namespace Three;
+struct Dot { side:One.Two.Side; }
+table Tree { leaf:One.Two.Leaf; dot:Dot; leaves:[One.Two.Leaf]; }

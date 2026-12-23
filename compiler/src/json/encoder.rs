@@ -624,8 +624,8 @@ impl<'a> Encoder<'a> {
                 Ok(())
             }
             BaseType::BASE_TYPE_U_LONG => {
-                let value = checked_enum_value::<u64>(val, bt, field_name)?;
-                buf.extend_from_slice(&value.to_le_bytes());
+                // The schema stores ulong values by their bits.
+                buf.extend_from_slice(&val.to_le_bytes());
                 Ok(())
             }
             _ => Err(JsonError::NumberOutOfRange {
@@ -1113,8 +1113,7 @@ fn enum_number_as_i64(value: &Value, bt: BaseType, field_name: &str) -> Result<i
         BaseType::BASE_TYPE_U_INT => checked_unsigned::<u32>(value, field_name, bt).map(i64::from),
         BaseType::BASE_TYPE_LONG => checked_signed::<i64>(value, field_name, bt),
         BaseType::BASE_TYPE_U_LONG => {
-            let value = checked_unsigned::<u64>(value, field_name, bt)?;
-            i64::try_from(value).map_err(|_| number_text_out_of_range(field_name, bt, value))
+            checked_unsigned::<u64>(value, field_name, bt).map(|value| value as i64)
         }
         _ => Err(number_out_of_range(field_name, bt, value)),
     }

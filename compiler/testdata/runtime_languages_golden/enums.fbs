@@ -1,0 +1,11 @@
+namespace Demo;
+/// Consecutive values.
+enum Color : byte { Red = -1, Green, Blue }
+enum Sparse : ushort { One = 1, Many = 40000 }
+enum Bits : uint (bit_flags) { Read, Write, Admin = 31 }
+table Painted {
+  color:Color = Blue;
+  sparse:Sparse = Many;
+  bits:Bits = Admin;
+  colors:[Color];
+}

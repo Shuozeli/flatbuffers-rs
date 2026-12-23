@@ -367,9 +367,10 @@ fn gen_scalar_vector_accessor(
 
     // Element accessor
     let (read_prefix, default_val) = match et {
-        BaseType::BASE_TYPE_BOOL => ("!!", "false"),
-        BaseType::BASE_TYPE_LONG | BaseType::BASE_TYPE_U_LONG => ("", "BigInt(0)"),
-        _ => ("", "0"),
+        BaseType::BASE_TYPE_BOOL => ("!!", "false".to_string()),
+        BaseType::BASE_TYPE_LONG | BaseType::BASE_TYPE_U_LONG => ("", "BigInt(0)".to_string()),
+        _ if type_map::has_type_index(field) => ("", ts_names::enum_literal(schema, field, et, 0)),
+        _ => ("", "0".to_string()),
     };
 
     w.block(&format!("{fname}(index: number):{return_type}|null"), |w| {

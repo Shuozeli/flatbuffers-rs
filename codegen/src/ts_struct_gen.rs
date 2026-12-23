@@ -454,7 +454,7 @@ fn object_api_field_type_and_default(
         (format!("{t_name}|null"), "null".to_string())
     } else {
         let ts_type = field_ts_type(schema, field, bt);
-        let default = field_default_ts(field, bt);
+        let default = field_default_ts(schema, field, bt);
         (ts_type, default)
     }
 }
@@ -476,11 +476,12 @@ fn field_ts_type(schema: &ResolvedSchema, field: &ResolvedField, bt: BaseType) -
 }
 
 /// Get the TypeScript default value string for a struct field.
-fn field_default_ts(_field: &ResolvedField, bt: BaseType) -> String {
+fn field_default_ts(schema: &ResolvedSchema, field: &ResolvedField, bt: BaseType) -> String {
     match bt {
         BaseType::BASE_TYPE_BOOL => "false".to_string(),
         BaseType::BASE_TYPE_LONG | BaseType::BASE_TYPE_U_LONG => "BigInt('0')".to_string(),
         BaseType::BASE_TYPE_FLOAT | BaseType::BASE_TYPE_DOUBLE => "0.0".to_string(),
+        _ if type_map::has_type_index(field) => ts_names::enum_literal(schema, field, bt, 0),
         _ => "0".to_string(),
     }
 }

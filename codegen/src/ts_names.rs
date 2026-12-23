@@ -17,9 +17,11 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use flatc_rs_schema::resolved::ResolvedSchema;
+use flatc_rs_schema::resolved::{ResolvedField, ResolvedSchema};
+use flatc_rs_schema::BaseType;
 
 use crate::namespace_tree::namespace_str;
+use crate::{field_type_index, type_map};
 
 /// A referenceable generated symbol.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -287,6 +289,30 @@ pub fn sym(schema: &ResolvedSchema, sym: Sym) -> String {
 /// type in another namespace (`B.Bar`) become `B_Bar`, as upstream flatc.
 pub fn enum_member(name: &str) -> String {
     name.replace('.', "_")
+}
+
+/// A number used where the enum type of `field` is expected.
+///
+/// TypeScript rejects a literal that is not a member of the enum. That is the
+/// normal case for `bit_flags`, where 0 and combinations of flags have no name.
+pub(crate) fn enum_literal(
+    schema: &ResolvedSchema,
+    field: &ResolvedField,
+    bt: BaseType,
+    value: i64,
+) -> String {
+    let text = type_map::integer_text(value, bt);
+    let enum_idx = field_type_index(field).unwrap();
+    let is_member = schema.enums[enum_idx]
+        .values
+        .iter()
+        .any(|member| member.value == value);
+    if is_member || !type_map::is_bitflags_enum(schema, enum_idx) {
+        text
+    } else {
+        let enum_name = sym(schema, Sym::Enum(enum_idx));
+        format!("{text} as {enum_name}")
+    }
 }
 
 #[cfg(test)]

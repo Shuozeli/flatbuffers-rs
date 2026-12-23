@@ -4,21 +4,28 @@
 pub struct CodeWriter {
     buf: String,
     indent: usize,
+    indent_unit: &'static str,
 }
 
 impl CodeWriter {
-    /// Create a new CodeWriter.
+    /// Create a new CodeWriter that indents by two spaces.
     pub fn new() -> Self {
+        Self::with_indent_unit("  ")
+    }
+
+    /// Create a new CodeWriter that indents by `indent_unit`.
+    pub fn with_indent_unit(indent_unit: &'static str) -> Self {
         Self {
             buf: String::with_capacity(8192),
             indent: 0,
+            indent_unit,
         }
     }
 
     /// Write an indented line (with trailing newline).
     pub fn line(&mut self, s: &str) {
         for _ in 0..self.indent {
-            self.buf.push_str("  ");
+            self.buf.push_str(self.indent_unit);
         }
         self.buf.push_str(s);
         self.buf.push('\n');

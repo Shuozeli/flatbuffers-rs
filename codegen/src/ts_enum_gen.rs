@@ -3,6 +3,7 @@ use flatc_rs_schema::BaseType;
 
 use super::ts_names::{self, Sym};
 use super::ts_type_map;
+use super::type_map;
 use super::union_variant_type_index;
 use super::CodeGenError;
 use crate::code_writer::CodeWriter;
@@ -33,7 +34,7 @@ fn generate_regular_enum(w: &mut CodeWriter, enum_def: &ResolvedEnum) {
     w.block(&format!("export enum {name}"), |w| {
         for (i, val) in enum_def.values.iter().enumerate() {
             let vname = ts_names::enum_member(&val.name);
-            let vval = val.value;
+            let vval = type_map::integer_text(val.value, enum_def.underlying_type.base_type);
             let comma = if i < enum_def.values.len() - 1 {
                 ","
             } else {
@@ -60,7 +61,7 @@ fn generate_union_enum(
     w.block(&format!("export enum {name}"), |w| {
         for (i, val) in enum_def.values.iter().enumerate() {
             let vname = ts_names::enum_member(&val.name);
-            let vval = val.value;
+            let vval = type_map::integer_text(val.value, enum_def.underlying_type.base_type);
             let comma = if i < enum_def.values.len() - 1 {
                 ","
             } else {

@@ -1,0 +1,20 @@
+/// Every scalar type, with and without defaults.
+table Scalars {
+  a:bool;
+  b:byte = -1;
+  c:ubyte = 200;
+  d:short = -300;
+  e:ushort = 60000;
+  f:int = 7;
+  /// An unsigned default above the signed range.
+  g:uint = 4000000000;
+  h:long = -5000000000;
+  i:ulong = 5000000000;
+  j:float = 1.5;
+  k:double = -2.25;
+  l:float = inf;
+  m:double = nan;
+  gone:int (deprecated);
+  yes:bool = true;
+}
+root_type Scalars;

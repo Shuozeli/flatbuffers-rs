@@ -1,0 +1,3 @@
+table ByName { name:string (key); }
+table ById { id:ulong (key); extra:int; }
+table Index { names:[ByName]; ids:[ById]; }

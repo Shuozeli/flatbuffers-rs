@@ -1,0 +1,9 @@
+enum Word : byte { class, func, val }
+table Reserved {
+  class:int;
+  func:string;
+  val:[int];
+  object:bool;
+  default:Word;
+  snake_case_name:int = 3;
+}

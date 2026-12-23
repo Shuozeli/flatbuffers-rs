@@ -199,7 +199,11 @@ fn ts_gen_enum_bitflags() {
         code.contains("export enum Equipment"),
         "should generate Equipment enum"
     );
-    assert!(code.contains("None = 0"), "should generate None constant");
+    assert!(code.contains("None = 1"), "should generate None constant");
+    assert!(
+        code.contains("Weapon = 2"),
+        "should generate Weapon constant"
+    );
 }
 
 #[test]

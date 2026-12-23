@@ -1,0 +1,1 @@
+CODEGEN ERROR: unsupported schema feature: field 'Large.data': 64-bit offsets are not supported for Kotlin

@@ -1,11 +1,11 @@
-<!-- agent-updated: 2026-08-18T20:29:09Z -->
+<!-- agent-updated: 2026-12-23T14:00:28Z -->
 # CLI Flag Parity: C++ flatc vs Rust flatc
 
-Last updated: 2026-08-18
+Last updated: 2026-12-23
 
 This document tracks every C++ `flatc` flag (excluding language backends we don't
 plan to support) and its status in the Rust implementation. Language-specific flags
-for unsupported languages (C++, Java, C#, Go, Kotlin, Swift, Lobster, Lua, Nim, PHP)
+for unsupported languages (C++, C#, Go, Lobster, Lua, Nim, PHP)
 are excluded entirely.
 
 ## Legend
@@ -28,13 +28,16 @@ are excluded entirely.
 | `-T, --ts` | DONE | TypeScript codegen (one ES module per type, upstream layout) |
 | `--ts-flat-files` | DONE | Single-file TypeScript output (nested `export namespace` blocks) |
 | `--nodejs` | DONE | Alias for TypeScript codegen for Node.js projects |
+| `--swift` | DONE | Swift codegen for the official runtime |
+| `-j, --java` | DONE | Java codegen for the official runtime |
+| `--kotlin` | DONE | Kotlin (JVM) codegen for the official Java runtime |
 | `-p, --python` | DONE | Python model codegen |
 | `-b, --schema` | DONE | BFBS binary schema output |
 | `-t, --json` | DONE | Binary -> JSON conversion |
 | `--` (data files) | DONE | Data file separator for JSON/binary conversion |
 | `--root-type T` | DONE | Override root_type |
 | `--gen-all` | DONE | Generate for all included files |
-| `--gen-object-api` | DONE | Object API (owned types with pack/unpack) |
+| `--gen-object-api` | DONE | Object API (owned types with pack/unpack). Rust and TypeScript only; an error with `--swift`, `--java` or `--kotlin`. |
 | `--gen-name-strings` | DONE | Type name constants |
 | `--filename-suffix` | DONE | Output filename suffix (default `_generated`) |
 | `--filename-ext` | DONE | Output filename extension override |
@@ -60,6 +63,19 @@ are excluded entirely.
 | Flag | Status | Notes |
 |------|--------|-------|
 | `--gen-mutable` | DONE | Generate `mutate_*` methods for scalar fields in TS. Gated behind flag; off by default. |
+
+## Swift, Java and Kotlin Flags
+
+Supported features, errors, warnings and differences from upstream are in
+[swift-java-kotlin.md](swift-java-kotlin.md).
+
+| Flag | Status | Notes |
+|------|--------|-------|
+| `--gen-mutable` | DONE | Generate mutators. |
+| `--gen-jvmstatic` | TODO | `@JvmStatic` on Kotlin companion functions. |
+| `--kotlin-kmp` | TODO | Kotlin Multiplatform output, a separate upstream backend. |
+| `--java-package-prefix` | TODO | Package prefix for Java. |
+| `--swift-implementation-only` | TODO | `@_implementationOnly import FlatBuffers`. |
 
 ## Python-Specific Flags
 
@@ -103,7 +119,7 @@ These control details of the `--schema` / `-b` output.
 |------|--------|-------------|-----------|
 | `--no-includes` | DONE | Don't generate `use super::*;` statements in Rust codegen. | Rust |
 | `--include-prefix PATH` | TODO | Prefix added to generated import paths. C++ flatc's Rust generator prepends this to `use crate::...` module paths. **Priority: LOW** -- monorepo concern. | Rust |
-| `--gen-mutable` | DONE | (See TypeScript section above) | TS only |
+| `--gen-mutable` | DONE | (See the TypeScript and Swift/Java/Kotlin sections above) | TS, Swift, Java, Kotlin |
 | `--gen-onefile` | N/A | Force single output file. Rust/TS already produce one file per schema. | -- |
 | `--gen-compare` | N/A | Generate `operator==`. Rust already derives `PartialEq` on Object API types. | -- |
 | `--gen-nullable` | N/A | Add nullability annotations. Rust uses `Option<>` natively. | -- |

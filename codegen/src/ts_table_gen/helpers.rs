@@ -41,8 +41,7 @@ pub(super) fn scalar_default_value(
         if let Some(ref ds) = field.default_string {
             format!("{enum_name}.{ds}")
         } else {
-            let val = field.default_integer.unwrap_or(0);
-            format!("{val}")
+            ts_names::enum_literal(schema, field, bt, field.default_integer.unwrap_or(0))
         }
     } else {
         let val = field.default_integer.unwrap_or(0);

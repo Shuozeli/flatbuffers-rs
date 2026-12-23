@@ -2,7 +2,7 @@
 
 > Pure Rust FlatBuffers schema compiler. Drop-in replacement for C++ `flatc`
 > with binary-compatible output. Compiles `.fbs` schemas to Rust, TypeScript,
-> and binary schema (.bfbs) formats.
+> Swift, Java, Kotlin and binary schema (.bfbs) formats.
 
 Source: https://github.com/Shuozeli/flatbuffers-rs
 
@@ -14,7 +14,7 @@ binary wire format as the official C++ `flatc`. Designed as a drop-in
 replacement: same input, same output, same binary compatibility.
 
 Use cases:
-- Compile `.fbs` schemas to Rust or TypeScript without a C++ toolchain
+- Compile `.fbs` schemas to Rust, TypeScript, Swift, Java or Kotlin without a C++ toolchain
 - CI/CD schema evolution checking (`--conform`)
 - Binary schema (.bfbs) generation for tooling
 - JSON <-> FlatBuffers binary conversion
@@ -44,7 +44,7 @@ Exists for IDE/editor integration (syntax highlighting, structural queries).
 
 ### codegen
 
-Code generators for Rust and TypeScript:
+Code generators for Rust, TypeScript, Swift, Java, Kotlin and Python:
 - `rust_gen.rs` -- Rust code generation orchestrator
 - `ts_gen.rs` -- TypeScript code generation orchestrator
 - `enum_gen.rs` -- Rust enum and bitflags generation
@@ -55,6 +55,8 @@ Code generators for Rust and TypeScript:
 - `ts_table_gen/` -- TypeScript table reader, builder, Object API, and helpers
 - `ts_type_map.rs` -- TypeScript type mapping
 - `type_map.rs` -- Rust type mapping and name conversion
+- `swift_gen.rs`, `java_gen.rs`, `kotlin_gen.rs` -- Swift, Java and Kotlin generation
+- `idl_model.rs` -- Schema queries and checks shared by those three
 - `code_writer.rs` -- Shared indentation-aware code writer
 - `namespace_tree.rs` -- Namespace hierarchy handling
 - `service_gen.rs` -- gRPC service stub generation (feature-gated, `grpc`)

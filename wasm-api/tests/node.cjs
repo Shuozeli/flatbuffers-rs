@@ -71,16 +71,18 @@ const missingError = captureError(() =>
 assert.equal(missingError.code, "include_not_found");
 assert.equal(missingError.details.include, "missing.fbs");
 
-const cycleError = captureError(() =>
-  wasm.compile_fbs_files_to_bfbs({
+const mutualIncludes = wasm.compile_fbs_files_to_ts(
+  {
     entryPath: "a.fbs",
     files: [
-      { path: "a.fbs", source: 'include "b.fbs"; table A { x:int; }' },
-      { path: "b.fbs", source: 'include "a.fbs"; table B { x:int; }' },
+      { path: "a.fbs", source: 'include "b.fbs"; table A { b:B; }' },
+      { path: "b.fbs", source: 'include "a.fbs"; table B { a:A; }' },
     ],
-  }),
+  },
+  false,
 );
-assert.equal(cycleError.code, "include_cycle");
+assert.match(mutualIncludes, /class A/);
+assert.match(mutualIncludes, /class B/);
 
 const traversalError = captureError(() =>
   wasm.compile_fbs_files_to_bfbs({

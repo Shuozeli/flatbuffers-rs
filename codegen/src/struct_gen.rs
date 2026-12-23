@@ -16,6 +16,7 @@ pub fn generate(
 ) -> Result<(), CodeGenError> {
     let obj = &schema.objects[index];
     let name = &obj.name;
+    let current_ns = type_map::object_namespace(obj);
     let byte_size = obj_byte_size(obj)?;
     let min_align = obj_min_align(obj)?;
 
@@ -158,18 +159,18 @@ pub fn generate(
     w.try_block(
         &format!("impl<'a> {name}"),
         |w| -> Result<(), CodeGenError> {
-            gen_constructor(w, schema, obj)?;
+            gen_constructor(w, schema, current_ns, obj)?;
             w.blank();
 
             for field in &obj.fields {
-                gen_field_getter(w, schema, field)?;
+                gen_field_getter(w, schema, current_ns, field)?;
                 w.blank();
-                gen_field_setter(w, schema, field)?;
+                gen_field_setter(w, schema, current_ns, field)?;
                 w.blank();
             }
 
             if let Some(key_field) = find_key_field(obj) {
-                gen_struct_key_methods(w, schema, key_field, name)?;
+                gen_struct_key_methods(w, schema, current_ns, key_field, name)?;
             }
             Ok(())
         },
@@ -203,6 +204,7 @@ pub fn generate(
 fn gen_constructor(
     w: &mut CodeWriter,
     schema: &ResolvedSchema,
+    current_ns: &str,
     obj: &ResolvedObject,
 ) -> Result<(), CodeGenError> {
     if obj.fields.is_empty() {
@@ -216,13 +218,13 @@ fn gen_constructor(
             let fname = type_map::rust_field_name(&f.name);
             let bt = f.type_.base_type;
             if bt == BaseType::BASE_TYPE_ARRAY {
-                let (elem_type_str, fixed_len) = array_element_info(schema, f)?;
+                let (elem_type_str, fixed_len) = array_element_info(schema, current_ns, f)?;
                 Ok(format!("{fname}: &[{elem_type_str}; {fixed_len}]"))
             } else if bt == BaseType::BASE_TYPE_STRUCT {
-                let ftype = field_rust_type(schema, f)?;
+                let ftype = field_rust_type(schema, current_ns, f)?;
                 Ok(format!("{fname}: &{ftype}"))
             } else {
-                let ftype = field_rust_type(schema, f)?;
+                let ftype = field_rust_type(schema, current_ns, f)?;
                 Ok(format!("{fname}: {ftype}"))
             }
         })
@@ -253,6 +255,7 @@ fn gen_constructor(
 fn gen_field_getter(
     w: &mut CodeWriter,
     schema: &ResolvedSchema,
+    current_ns: &str,
     field: &ResolvedField,
 ) -> Result<(), CodeGenError> {
     type_map::gen_rust_doc_comment(w, field.documentation.as_ref());
@@ -263,7 +266,7 @@ fn gen_field_getter(
 
     // Array fields return ::flatbuffers::Array<'a, T, N>
     if bt == BaseType::BASE_TYPE_ARRAY {
-        let (elem_type_str, fixed_len) = array_element_info(schema, field)?;
+        let (elem_type_str, fixed_len) = array_element_info(schema, current_ns, field)?;
         w.line(&format!(
             "pub fn {fname}(&'a self) -> ::flatbuffers::Array<'a, {elem_type_str}, {fixed_len}> {{"
         ));
@@ -280,12 +283,12 @@ fn gen_field_getter(
         return Ok(());
     }
 
-    let ftype = field_rust_type(schema, field)?;
+    let ftype = field_rust_type(schema, current_ns, field)?;
 
     // Struct fields inside structs are read via nested struct accessor
     if bt == BaseType::BASE_TYPE_STRUCT {
         let struct_idx = field_type_index(field)?;
-        let struct_name = &schema.objects[struct_idx].name;
+        let struct_name = type_map::resolve_object_name(schema, current_ns, struct_idx);
         let struct_size = obj_byte_size(&schema.objects[struct_idx])?;
 
         w.line(&format!("pub fn {fname}(&self) -> &{struct_name} {{"));
@@ -333,6 +336,7 @@ fn gen_field_getter(
 fn gen_field_setter(
     w: &mut CodeWriter,
     schema: &ResolvedSchema,
+    current_ns: &str,
     field: &ResolvedField,
 ) -> Result<(), CodeGenError> {
     let fname = type_map::rust_field_name(&field.name);
@@ -343,7 +347,7 @@ fn gen_field_setter(
     // Array fields
     if bt == BaseType::BASE_TYPE_ARRAY {
         let et = field.type_.element_type_or_none();
-        let (elem_type_str, fixed_len) = array_element_info(schema, field)?;
+        let (elem_type_str, fixed_len) = array_element_info(schema, current_ns, field)?;
 
         if et == BaseType::BASE_TYPE_STRUCT || has_type_index(field) {
             // Official flatc copies struct and enum arrays as their encoded bytes.
@@ -393,7 +397,7 @@ fn gen_field_setter(
     // Struct fields inside structs
     if bt == BaseType::BASE_TYPE_STRUCT {
         let struct_idx = field_type_index(field)?;
-        let struct_name = &schema.objects[struct_idx].name;
+        let struct_name = type_map::resolve_object_name(schema, current_ns, struct_idx);
         let struct_size = obj_byte_size(&schema.objects[struct_idx])?;
 
         w.line("#[allow(clippy::identity_op)]");
@@ -409,7 +413,7 @@ fn gen_field_setter(
         return Ok(());
     }
 
-    let ftype = field_rust_type(schema, field)?;
+    let ftype = field_rust_type(schema, current_ns, field)?;
 
     // Scalar or enum field.
     w.line(&format!("pub fn set_{fname}(&mut self, x: {ftype}) {{"));
@@ -435,18 +439,22 @@ fn gen_field_setter(
 }
 
 /// Get the Rust type string for a struct field (scalars only, or nested struct reference).
-fn field_rust_type(schema: &ResolvedSchema, field: &ResolvedField) -> Result<String, CodeGenError> {
+fn field_rust_type(
+    schema: &ResolvedSchema,
+    current_ns: &str,
+    field: &ResolvedField,
+) -> Result<String, CodeGenError> {
     let bt = field.type_.base_type;
 
     if bt == BaseType::BASE_TYPE_STRUCT {
         let idx = field_type_index(field)?;
-        return Ok(schema.objects[idx].name.clone());
+        return Ok(type_map::resolve_object_name(schema, current_ns, idx));
     }
 
     // Check if this is an enum-typed field
     if type_map::is_scalar(bt) && has_type_index(field) {
         let enum_idx = field_type_index(field)?;
-        return Ok(schema.enums[enum_idx].name.clone());
+        return Ok(type_map::resolve_enum_name(schema, current_ns, enum_idx));
     }
 
     Ok(type_map::scalar_rust_type(bt).to_string())
@@ -455,6 +463,7 @@ fn field_rust_type(schema: &ResolvedSchema, field: &ResolvedField) -> Result<Str
 /// Get the element Rust type name and fixed length for an array field.
 fn array_element_info(
     schema: &ResolvedSchema,
+    current_ns: &str,
     field: &ResolvedField,
 ) -> Result<(String, usize), CodeGenError> {
     let ty = &field.type_;
@@ -465,12 +474,12 @@ fn array_element_info(
 
     let elem_type_str = if et == BaseType::BASE_TYPE_STRUCT {
         let idx = type_index(ty, "array element struct lookup")?;
-        schema.objects[idx].name.clone()
+        type_map::resolve_object_name(schema, current_ns, idx)
     } else if type_map::is_scalar(et) {
         // Check for enum index on the array type
         if let Some(idx) = ty.index {
             if idx >= 0 {
-                schema.enums[idx as usize].name.clone()
+                type_map::resolve_enum_name(schema, current_ns, idx as usize)
             } else {
                 type_map::scalar_rust_type(et).to_string()
             }
@@ -500,6 +509,7 @@ fn gen_object_api(
 ) -> Result<(), CodeGenError> {
     let obj = &schema.objects[index];
     let name = &obj.name;
+    let current_ns = type_map::object_namespace(obj);
     let vis = type_visibility(obj.attributes.as_ref(), opts);
     let t_name = format!("{name}T");
 
@@ -509,7 +519,7 @@ fn gen_object_api(
         .iter()
         .map(|field| {
             let bt = field.type_.base_type;
-            struct_owned_field_type(schema, field, bt)
+            struct_owned_field_type(schema, current_ns, field, bt)
         })
         .collect::<Result<Vec<_>, CodeGenError>>()?;
 
@@ -592,15 +602,16 @@ fn gen_object_api(
 /// Get the owned Rust type for a struct field in the Object API.
 fn struct_owned_field_type(
     schema: &ResolvedSchema,
+    current_ns: &str,
     field: &ResolvedField,
     bt: BaseType,
 ) -> Result<String, CodeGenError> {
     if bt == BaseType::BASE_TYPE_STRUCT {
         let idx = field_type_index(field)?;
-        let struct_name = &schema.objects[idx].name;
+        let struct_name = type_map::resolve_object_name(schema, current_ns, idx);
         Ok(format!("{struct_name}T"))
     } else if bt == BaseType::BASE_TYPE_ARRAY {
-        let (element_type, fixed_len) = array_element_info(schema, field)?;
+        let (element_type, fixed_len) = array_element_info(schema, current_ns, field)?;
         let owned_element_type = if field.type_.element_type_or_none() == BaseType::BASE_TYPE_STRUCT
         {
             format!("{element_type}T")
@@ -612,7 +623,7 @@ fn struct_owned_field_type(
         // Check for enum-typed field
         if has_type_index(field) {
             let enum_idx = field_type_index(field)?;
-            Ok(schema.enums[enum_idx].name.clone())
+            Ok(type_map::resolve_enum_name(schema, current_ns, enum_idx))
         } else {
             Ok(type_map::scalar_rust_type(bt).to_string())
         }
@@ -625,12 +636,13 @@ fn struct_owned_field_type(
 fn gen_struct_key_methods(
     w: &mut CodeWriter,
     schema: &ResolvedSchema,
+    current_ns: &str,
     field: &ResolvedField,
     struct_name: &str,
 ) -> Result<(), CodeGenError> {
     let fname = &field.name;
     let accessor = type_map::rust_field_name(fname);
-    let rust_type = field_rust_type(schema, field)?;
+    let rust_type = field_rust_type(schema, current_ns, field)?;
 
     w.line("#[inline]");
     w.block(

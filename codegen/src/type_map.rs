@@ -205,6 +205,16 @@ pub fn build_fqn(obj: &ResolvedObject) -> String {
     }
 }
 
+/// Decimal text of an integer of type `base`. The schema stores a `ulong` above
+/// `i64::MAX` as the `i64` with the same bits.
+pub fn integer_text(value: i64, base: BaseType) -> String {
+    if base == BaseType::BASE_TYPE_U_LONG {
+        (value as u64).to_string()
+    } else {
+        value.to_string()
+    }
+}
+
 /// Format a default integer value for a given BaseType.
 pub fn format_default_integer(value: i64, bt: BaseType) -> String {
     match bt {
@@ -215,7 +225,7 @@ pub fn format_default_integer(value: i64, bt: BaseType) -> String {
                 "false".to_string()
             }
         }
-        _ => format!("{value}"),
+        _ => integer_text(value, bt),
     }
 }
 

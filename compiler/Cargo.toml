@@ -24,6 +24,16 @@ name = "official_rust_source_parity_test"
 path = "tests/official_rust_source_parity_test.rs"
 required-features = ["cli"]
 
+[[test]]
+name = "runtime_language_round_trip_test"
+path = "tests/runtime_language_round_trip_test.rs"
+required-features = ["cli"]
+
+[[test]]
+name = "runtime_language_codegen_test"
+path = "tests/runtime_language_codegen_test.rs"
+required-features = ["cli"]
+
 [features]
 default = []
 cli = ["dep:clap", "dep:flatc-rs-annotator"]

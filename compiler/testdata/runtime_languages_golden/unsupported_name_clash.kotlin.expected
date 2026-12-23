@@ -1,0 +1,1 @@
+CODEGEN ERROR: unsupported schema feature: field 'Clash.someName' and field 'some_name' have the same Kotlin name 'someName'

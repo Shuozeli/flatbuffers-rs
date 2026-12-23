@@ -1,4 +1,4 @@
-<!-- agent-updated: 2026-08-22T17:30:40Z -->
+<!-- agent-updated: 2026-12-23T14:00:28Z -->
 # Cargo Build Integration
 
 `flatc-rs-build` generates Rust code from FlatBuffers schemas inside Cargo
@@ -167,8 +167,8 @@ Failure E2E coverage starts from a successful generated artifact, then verifies:
 - deleting a transitive include reports the missing include without corrupting
   the last valid output;
 - restoring the include recovers on the next Cargo invocation;
-- a transitive include cycle reports the repeated schema, preserves the last
-  valid output, and recovers after the cycle is removed;
+- schemas that include each other compile, and later changes to either one
+  regenerate the output;
 - a path-traversing include is rejected even when its target exists, preserves
   the last valid output, and recovers after the include is removed;
 - an include that resolves but cannot be read reports its path, preserves the

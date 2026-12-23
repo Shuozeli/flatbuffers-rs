@@ -327,6 +327,8 @@ pub struct Field {
     pub offset: Option<u32>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
+    /// Integer default. A `ulong` above `i64::MAX` is stored as the `i64` with
+    /// the same bits.
     pub default_integer: Option<i64>,
 
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -102,8 +102,11 @@ impl<'a> PythonGenerator<'a> {
         } else {
             for val in &enum_def.values {
                 gen_doc_comment(&mut self.w, val.documentation.as_ref());
-                self.w
-                    .line(&format!("{} = {}", enum_variant_name(&val.name), val.value));
+                self.w.line(&format!(
+                    "{} = {}",
+                    enum_variant_name(&val.name),
+                    type_map::integer_text(val.value, enum_def.underlying_type.base_type)
+                ));
             }
         }
         self.w.dedent();
@@ -331,7 +334,10 @@ impl<'a> PythonGenerator<'a> {
             | BaseType::BASE_TYPE_U_INT
             | BaseType::BASE_TYPE_LONG
             | BaseType::BASE_TYPE_U_LONG
-            | BaseType::BASE_TYPE_U_TYPE => Ok(field_desc.default_integer.unwrap_or(0).to_string()),
+            | BaseType::BASE_TYPE_U_TYPE => Ok(type_map::integer_text(
+                field_desc.default_integer.unwrap_or(0),
+                field_desc.type_.base_type,
+            )),
             BaseType::BASE_TYPE_FLOAT | BaseType::BASE_TYPE_DOUBLE => {
                 Ok(format_float_default(field_desc.default_real.unwrap_or(0.0)))
             }

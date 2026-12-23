@@ -45,9 +45,6 @@ pub enum CompilerError {
     #[error("included file limit exceeded: {count} files exceeds limit of {limit}")]
     IncludedFileLimit { count: usize, limit: usize },
 
-    #[error("include cycle detected while processing {file}")]
-    IncludeCycle { file: PathBuf },
-
     #[error("invalid virtual file path '{path}': {reason}")]
     InvalidVirtualPath { path: PathBuf, reason: String },
 
@@ -211,7 +208,6 @@ fn resolve_files_with<F: SchemaFileSystem>(
         parsed_files: Vec::new(),
         dependencies: HashMap::new(),
         seen: HashSet::new(),
-        visiting: HashSet::new(),
     };
 
     // Parse each input file and its transitive includes.
@@ -265,7 +261,7 @@ pub fn compile_single(source: &str) -> Result<CompilationResult, CompilerError> 
 /// filesystem.
 ///
 /// Paths are normalized lexically and must be relative to the virtual root.
-/// Include resolution uses the same traversal, cycle, depth, and file-count
+/// Include resolution uses the same traversal, depth, and file-count
 /// rules as [`compile`].
 pub fn compile_virtual(
     entry_file: &Path,
@@ -421,10 +417,9 @@ struct IncludeResolver<'a, F> {
     parsed_files: Vec<ParsedFile>,
     /// Canonical include targets keyed by canonical including file.
     dependencies: HashMap<PathBuf, Vec<PathBuf>>,
-    /// Canonical paths of files already parsed (deduplication).
+    /// Canonical paths of files already parsed or being parsed. Files may
+    /// include each other, so a file is entered here before its includes.
     seen: HashSet<PathBuf>,
-    /// Files currently being processed (for circular include detection).
-    visiting: HashSet<PathBuf>,
 }
 
 /// Maximum include depth to prevent stack overflow from deep include chains.
@@ -448,18 +443,10 @@ impl<F: SchemaFileSystem> IncludeResolver<'_, F> {
             .canonicalize(file_path)
             .map_err(|_| CompilerError::FileNotFound(file_path.to_path_buf()))?;
 
-        // Already parsed -- skip.
-        if self.seen.contains(&canonical) {
+        // Already parsed, or being parsed further up an include cycle -- skip.
+        if !self.seen.insert(canonical.clone()) {
             return Ok(canonical);
         }
-
-        // Reject circular includes explicitly so all frontends receive a
-        // deterministic, structured error instead of a partial dependency graph.
-        if self.visiting.contains(&canonical) {
-            return Err(CompilerError::IncludeCycle { file: canonical });
-        }
-
-        self.visiting.insert(canonical.clone());
 
         // Read and parse.
         let source =
@@ -486,8 +473,6 @@ impl<F: SchemaFileSystem> IncludeResolver<'_, F> {
             }
         }
 
-        self.visiting.remove(&canonical);
-        self.seen.insert(canonical.clone());
         self.dependencies.insert(canonical.clone(), dependencies);
         self.parsed_files.push(ParsedFile {
             path: canonical.clone(),

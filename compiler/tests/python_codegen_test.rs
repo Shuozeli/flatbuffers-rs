@@ -93,8 +93,8 @@ fn python_gen_enum_basic_and_bitflags() {
     assert!(code.contains("RED = 1"));
     assert!(code.contains("GREEN = 2"));
     assert!(code.contains("class Equipment(IntEnum):"));
-    assert!(code.contains("NONE = 0"));
-    assert!(code.contains("WEAPON = 1"));
+    assert!(code.contains("NONE = 1"));
+    assert!(code.contains("WEAPON = 2"));
     assert!(code.contains("color: Color = 0"));
     assert!(code.contains("equipment: Equipment = 0"));
 }

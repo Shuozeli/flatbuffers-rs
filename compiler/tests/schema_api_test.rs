@@ -306,10 +306,11 @@ fn enum_negative_values() {
 fn enum_bitflags() {
     let s = analyze("enum Flags:ubyte (bit_flags) { Read, Write, Execute }");
     let e = &s.enums[0];
-    assert_eq!(e.values[0].value, 0); // bit position 0
-    assert_eq!(e.values[1].value, 1); // bit position 1
-    assert_eq!(e.values[2].value, 2); // bit position 2
-                                      // Verify bit_flags attribute is present
+    // Members are declared by bit position and hold the value of that bit.
+    assert_eq!(e.values[0].value, 1);
+    assert_eq!(e.values[1].value, 2);
+    assert_eq!(e.values[2].value, 4);
+    // Verify bit_flags attribute is present
     let attrs = e.attributes.as_ref().unwrap();
     assert!(attrs
         .entries

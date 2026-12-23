@@ -182,9 +182,6 @@ fn compiler_error(error: CompilerError) -> ApiError {
                 .with_detail("count", count.to_string())
                 .with_detail("limit", limit.to_string())
         }
-        CompilerError::IncludeCycle { file } => {
-            ApiError::new("include_cycle", message).with_detail("file", file.to_string_lossy())
-        }
         CompilerError::InvalidVirtualPath { path, reason } => {
             ApiError::new("invalid_virtual_path", message)
                 .with_detail("path", path.to_string_lossy())

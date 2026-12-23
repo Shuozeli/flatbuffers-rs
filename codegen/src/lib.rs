@@ -1,11 +1,15 @@
 mod code_writer;
 mod enum_gen;
+mod idl_model;
+mod java_gen;
+mod kotlin_gen;
 mod namespace_tree;
 mod python_gen;
 mod rust_gen;
 mod rust_runtime_gen;
 mod rust_table_gen;
 mod struct_gen;
+mod swift_gen;
 mod ts_enum_gen;
 mod ts_gen;
 mod ts_names;
@@ -35,6 +39,11 @@ pub enum CodeGenError {
 
     #[error("internal codegen error: {0}")]
     Internal(String),
+
+    /// The schema is valid but uses a feature the target language backend
+    /// cannot generate correct code for.
+    #[error("unsupported schema feature: {0}")]
+    Unsupported(String),
 }
 
 // -- Schema access helpers --
@@ -171,6 +180,46 @@ pub struct PythonCodeGenOptions {
     pub gen_only_files: Option<HashSet<String>>,
 }
 
+/// Options for Swift code generation.
+#[derive(Default)]
+pub struct SwiftCodeGenOptions {
+    /// When set, only generate code for types whose `declaration_file` matches
+    /// one of these paths. When `None`, generate for all types (--gen-all).
+    pub gen_only_files: Option<HashSet<String>>,
+    /// Generate `mutate` methods (--gen-mutable).
+    pub gen_mutable: bool,
+    /// Don't generate `import` statements (--no-includes).
+    pub no_includes: bool,
+}
+
+/// Options for Java code generation.
+#[derive(Default)]
+pub struct JavaCodeGenOptions {
+    /// When set, only generate code for types whose `declaration_file` matches
+    /// one of these paths. When `None`, generate for all types (--gen-all).
+    pub gen_only_files: Option<HashSet<String>>,
+    /// Generate `mutate*` methods (--gen-mutable).
+    pub gen_mutable: bool,
+}
+
+/// Options for Kotlin code generation.
+#[derive(Default)]
+pub struct KotlinCodeGenOptions {
+    /// When set, only generate code for types whose `declaration_file` matches
+    /// one of these paths. When `None`, generate for all types (--gen-all).
+    pub gen_only_files: Option<HashSet<String>>,
+    /// Generate `mutate*` methods (--gen-mutable).
+    pub gen_mutable: bool,
+}
+
+/// A generated source file: path relative to the output directory
+/// (`/`-separated) and contents.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GeneratedFile {
+    pub path: String,
+    pub code: String,
+}
+
 /// Check if a type should be included based on its declaration file and the filter.
 fn should_generate(declaration_file: Option<&str>, filter: &Option<HashSet<String>>) -> bool {
     match filter {
@@ -237,4 +286,66 @@ pub fn generate_python(
     schema.validate()?;
     let gen = PythonGenerator::new(schema, opts);
     gen.generate()
+}
+
+/// Languages whose generated code runs on an official FlatBuffers runtime
+/// other than the Rust and TypeScript ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuntimeLanguage {
+    Swift,
+    Java,
+    Kotlin,
+}
+
+/// Describe the parts of `schema` that code generated for `language` cannot
+/// fully represent. The generators accept them, as upstream `flatc` does.
+pub fn runtime_language_warnings(
+    schema: &ResolvedSchema,
+    language: RuntimeLanguage,
+    gen_only_files: &Option<HashSet<String>>,
+) -> Vec<String> {
+    let mut warnings = idl_model::service_warnings(schema, gen_only_files);
+    warnings.extend(match language {
+        RuntimeLanguage::Swift => swift_gen::enum_warnings(schema, gen_only_files),
+        RuntimeLanguage::Java | RuntimeLanguage::Kotlin => {
+            idl_model::union_warnings(schema, gen_only_files)
+        }
+    });
+    warnings
+}
+
+/// Generate Swift source code from a fully resolved FlatBuffers schema.
+///
+/// The generated code uses the official `FlatBuffers` Swift package. One file
+/// holds all types; a namespace `A.B` becomes the type name prefix `A_B_`.
+pub fn generate_swift(
+    schema: &ResolvedSchema,
+    opts: &SwiftCodeGenOptions,
+) -> Result<String, CodeGenError> {
+    schema.validate()?;
+    swift_gen::generate(schema, opts)
+}
+
+/// Generate Java source code from a fully resolved FlatBuffers schema.
+///
+/// The generated code uses the official `com.google.flatbuffers` runtime.
+/// There is one file per type: `A/B/Name.java` for type `Name` in `A.B`.
+pub fn generate_java(
+    schema: &ResolvedSchema,
+    opts: &JavaCodeGenOptions,
+) -> Result<Vec<GeneratedFile>, CodeGenError> {
+    schema.validate()?;
+    java_gen::generate(schema, opts)
+}
+
+/// Generate Kotlin source code from a fully resolved FlatBuffers schema.
+///
+/// The generated code uses the official `com.google.flatbuffers` (Java)
+/// runtime. There is one file per type: `A/B/Name.kt` for `Name` in `A.B`.
+pub fn generate_kotlin(
+    schema: &ResolvedSchema,
+    opts: &KotlinCodeGenOptions,
+) -> Result<Vec<GeneratedFile>, CodeGenError> {
+    schema.validate()?;
+    kotlin_gen::generate(schema, opts)
 }

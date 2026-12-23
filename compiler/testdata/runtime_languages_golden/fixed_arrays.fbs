@@ -1,0 +1,4 @@
+enum Unit : ubyte { Meter, Foot }
+struct Cell { id:ushort; weight:double; }
+struct Board { bytes:[ubyte:3]; units:[Unit:2]; cells:[Cell:4]; }
+table Game { board:Board; }

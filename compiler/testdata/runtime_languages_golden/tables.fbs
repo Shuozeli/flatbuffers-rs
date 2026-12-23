@@ -1,0 +1,14 @@
+namespace Demo;
+table Child { name:string; }
+table Parent {
+  title:string (required);
+  tags:[string];
+  data:[ubyte];
+  numbers:[ulong];
+  child:Child (required);
+  children:[Child];
+  packed:[ubyte] (nested_flatbuffer: "Child");
+  self:Parent;
+}
+root_type Parent;
+file_identifier "PRNT";

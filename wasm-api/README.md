@@ -41,7 +41,7 @@ const bfbs = wasm.compile_fbs_files_to_bfbs(request);
 ```
 
 All paths must be relative to the virtual root. The compiler rejects absolute
-paths, traversal outside an include root, include cycles, excessive include
-depth, and excessive file counts. Multi-file API failures throw an object with
+paths, traversal outside an include root, excessive include depth, and excessive
+file counts. Files may include each other. Multi-file API failures throw an object with
 stable `code`, `message`, and optional `details` properties. The original
 single-source functions remain available for compatibility.

@@ -1,0 +1,4 @@
+namespace Demo.Geometry;
+struct Point { x:float; y:float; z:double; }
+struct Box (force_align: 16) { kind:ubyte; low:Point; high:Point; }
+table Scene { origin:Point; bounds:Box; path:[Point]; }

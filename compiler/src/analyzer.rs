@@ -71,6 +71,7 @@ pub fn analyze(output: ParseOutput) -> Result<ResolvedSchema> {
 
     // 3. Assign sequential enum values
     assign_enum_values(&mut schema)?;
+    apply_bit_flags(&mut schema)?;
 
     // 3b. Resolve defaults written as enum value names to integers. Enum values
     //     are only known after step 3.
@@ -513,6 +514,40 @@ fn resolve_enum_defaults(schema: &mut schema::Schema) -> Result<()> {
     Ok(())
 }
 
+fn is_bit_flags(enum_def: &schema::Enum) -> bool {
+    enum_def.attributes.as_ref().is_some_and(|attributes| {
+        attributes
+            .entries
+            .iter()
+            .any(|entry| entry.key.as_deref() == Some("bit_flags"))
+    })
+}
+
+/// Replace the declared bit positions of `bit_flags` enums by their values.
+///
+/// Every later step and consumer sees the value that is stored in a buffer, as
+/// with any other enum. A `ulong` flag for bit 63 is stored by its bits.
+fn apply_bit_flags(schema: &mut schema::Schema) -> Result<()> {
+    for enum_def in &mut schema.enums {
+        if enum_def.is_union || !is_bit_flags(enum_def) {
+            continue;
+        }
+        validate_bitflags_values(enum_def)?;
+        let base_type = enum_def.underlying_type.as_ref().and_then(|t| t.base_type);
+        for value in enum_def.values.iter_mut().filter_map(|v| v.value.as_mut()) {
+            let flag = 1i64 << *value;
+            // The highest bit of a signed type is its sign.
+            *value = match base_type {
+                Some(BaseType::BASE_TYPE_BYTE) => i64::from(flag as i8),
+                Some(BaseType::BASE_TYPE_SHORT) => i64::from(flag as i16),
+                Some(BaseType::BASE_TYPE_INT) => i64::from(flag as i32),
+                _ => flag,
+            };
+        }
+    }
+    Ok(())
+}
+
 fn assign_enum_values(schema: &mut schema::Schema) -> Result<()> {
     for enum_decl in &mut schema.enums {
         if enum_decl.is_union {
@@ -824,25 +859,10 @@ fn validate_schema(schema: &schema::Schema, state: &ParserState) -> Result<()> {
         // Check for duplicate enum value names
         validate_enum_value_names(enum_def)?;
 
-        // Check enum values fit in underlying type
-        if !enum_def.is_union {
+        // Check enum values fit in underlying type; `apply_bit_flags` has
+        // already checked the bit positions of bit_flags enums.
+        if !enum_def.is_union && !is_bit_flags(enum_def) {
             validate_enum_value_ranges(enum_def)?;
-        }
-
-        // Check bit_flags enum values are valid bit positions
-        if !enum_def.is_union {
-            let is_bitflags = enum_def
-                .attributes
-                .as_ref()
-                .map(|a| {
-                    a.entries
-                        .iter()
-                        .any(|e| e.key.as_deref() == Some("bit_flags"))
-                })
-                .unwrap_or(false);
-            if is_bitflags {
-                validate_bitflags_values(enum_def)?;
-            }
         }
 
         // force_align is not valid on enums
@@ -1195,7 +1215,15 @@ fn validate_default_value_ranges(obj: &schema::Object) -> Result<()> {
                 BaseType::BASE_TYPE_INT => Some((i32::MIN as i64, i32::MAX as i64)),
                 BaseType::BASE_TYPE_U_INT => Some((0i64, u32::MAX as i64)),
                 BaseType::BASE_TYPE_LONG => Some((i64::MIN, i64::MAX)),
-                BaseType::BASE_TYPE_U_LONG => Some((0i64, i64::MAX)),
+                // The parser reads the default of an enum field before it knows
+                // the type, so a negative literal gets this far.
+                BaseType::BASE_TYPE_U_LONG
+                    if field.type_.as_ref().is_some_and(|t| t.index.is_some())
+                        && field.default_string.is_none() =>
+                {
+                    Some((0i64, i64::MAX))
+                }
+                // Otherwise a ulong is stored by its bits and already checked.
                 _ => None,
             };
 

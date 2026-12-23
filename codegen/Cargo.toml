@@ -1,6 +1,6 @@
 [package]
 name = "flatc-rs-codegen"
-description = "Code generators for FlatBuffers schemas (Rust, TypeScript)"
+description = "Code generators for FlatBuffers schemas (Rust, TypeScript, Swift, Java, Kotlin, Python)"
 publish = false
 version.workspace = true
 edition.workspace = true

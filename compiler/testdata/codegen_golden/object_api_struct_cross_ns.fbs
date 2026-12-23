@@ -1,0 +1,27 @@
+// A struct whose members come from other namespaces, and integer defaults at
+// the ends of the 64-bit ranges.
+namespace Common.Types;
+
+enum Level:ubyte { Low, High }
+
+struct Point {
+  x:int;
+}
+
+namespace Game;
+
+struct Marker {
+  level:Common.Types.Level (key);
+  point:Common.Types.Point;
+  levels:[Common.Types.Level:2];
+  points:[Common.Types.Point:2];
+}
+
+table Limits {
+  marker:Marker;
+  low:long = -9223372036854775808;
+  high:ulong = 18446744073709551615;
+  whole:float = 3;
+}
+
+root_type Limits;

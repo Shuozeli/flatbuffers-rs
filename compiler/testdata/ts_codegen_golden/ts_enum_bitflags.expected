@@ -6,7 +6,7 @@
 import * as flatbuffers from 'flatbuffers';
 
 export enum Color {
-  Red = 0,
-  Green = 1,
-  Blue = 3
+  Red = 1,
+  Green = 2,
+  Blue = 8
 }

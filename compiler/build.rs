@@ -82,4 +82,23 @@ fn main() {
         code,
     )
     .unwrap();
+
+    // Swift, Java and Kotlin codegen golden tests, over the same schemas
+    let runtime_languages_dir = Path::new("testdata/runtime_languages_golden");
+    println!("cargo:rerun-if-changed=testdata/runtime_languages_golden");
+    let code: String = ["swift", "java", "kotlin"]
+        .iter()
+        .map(|language| {
+            generate_tests_for_dir(
+                runtime_languages_dir,
+                &format!("{language}_codegen_"),
+                &format!("run_{language}_golden"),
+            )
+        })
+        .collect();
+    fs::write(
+        Path::new(&out_dir).join("runtime_languages_tests_generated.rs"),
+        code,
+    )
+    .unwrap();
 }
