@@ -4,8 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "generate": "rm -rf generated && cargo run --release --quiet -p flatc-rs-compiler --features cli --bin flatc -- --ts --gen-object-api -o generated/modules schemas/union_vector.fbs schemas/union_table.fbs schemas/bit_flags.fbs && cargo run --release --quiet -p flatc-rs-compiler --features cli --bin flatc -- --ts --ts-flat-files --gen-object-api -o generated/flat schemas/union_vector.fbs schemas/union_table.fbs schemas/bit_flags.fbs",
-    "test": "pnpm run generate && tsc && node dist/union_vector.test.js && node dist/union_table.test.js && node dist/bit_flags.test.js"
+    "generate": "rm -rf generated && cargo run --release --quiet -p flatc-rs-compiler --features cli --bin flatc -- --ts --gen-object-api -o generated/modules schemas/union_vector.fbs schemas/union_table.fbs schemas/bit_flags.fbs schemas/union_underlying_type.fbs schemas/string_defaults.fbs && cargo run --release --quiet -p flatc-rs-compiler --features cli --bin flatc -- --ts --ts-flat-files --gen-object-api -o generated/flat schemas/union_vector.fbs schemas/union_table.fbs schemas/bit_flags.fbs schemas/union_underlying_type.fbs schemas/string_defaults.fbs && cargo run --release --quiet -p flatc-rs-compiler --features cli --bin flatc -- --ts --ts-undefined-for-optionals --gen-object-api -o generated/undefined schemas/union_vector.fbs schemas/union_table.fbs schemas/string_defaults.fbs && pnpm run generate:upstream",
+    "test": "pnpm run generate && tsc && node dist/union_vector.test.js && node dist/union_table.test.js && node dist/bit_flags.test.js && node dist/union_underlying_type.test.js && node dist/string_defaults.test.js && node dist/undefined_for_optionals.test.js && node upstream/monster.test.js && node upstream/union_vector.test.js && node upstream/union_underlying_type.test.js && node upstream/complex_arrays.test.js && node upstream/required_string.test.js && node upstream/undefined_for_optionals.test.js && node upstream/relative_import_path.test.js",
+    "generate:upstream": "node upstream/generate.mjs"
   },
   "dependencies": {
     "flatbuffers": "25.9.23"

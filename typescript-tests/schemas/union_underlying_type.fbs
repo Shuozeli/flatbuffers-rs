@@ -1,0 +1,18 @@
+table Number { value:int; }
+table Text { value:string; }
+
+union Signed8:byte { Number, Text = 127 }
+union Signed16:short { Number = -5, Text = 666 }
+union Unsigned16:ushort { Number, Text = 65535 }
+union Unsigned32:uint { Number, Text = 4000000000 }
+
+table Wide {
+  a:Signed8;
+  b:Signed16;
+  c:Unsigned16;
+  d:Unsigned32;
+}
+
+table WideList { items:[Signed16]; small:[Signed8]; }
+
+root_type Wide;

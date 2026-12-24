@@ -1,0 +1,31 @@
+// Copied from upstream `tests/ts/JavaScriptRelativeImportPathTest.js`, FlatBuffers v26.12.11,
+// with only the paths changed.
+// Copyright 2014 Google Inc., Apache License 2.0.
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, resolve } from "node:path";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const headerPath = resolve(here, "../generated/upstream/relative_imports/transit/three/header.ts");
+
+const contents = readFileSync(headerPath, "utf8");
+
+const expectedImports = [
+  "from '../one/info.js';",
+  "from '../two/identity.js';",
+];
+
+for (const expected of expectedImports) {
+  if (!contents.includes(expected)) {
+    throw new Error(`Missing relative import "${expected}" in ${headerPath}`);
+  }
+}
+
+const forbidden = "../transit/";
+if (contents.includes(forbidden)) {
+  throw new Error(
+    `Found unexpected namespace segment in import path within ${headerPath}`
+  );
+}
+
+console.log("JavaScriptRelativeImportPathTest: OK");

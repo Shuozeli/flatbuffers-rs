@@ -1,0 +1,19 @@
+// String defaults that need escapes in the generated code.
+namespace Defaults;
+
+/// Not the end of the comment: */ throw 1;
+table Texts {
+  quotes:string = "a\"b\\c'd";
+  lines:string = "a\nb\r\tc";
+  controls:string = "\x001\x7f\u0085";
+  separators:string = "\u2028\u202e";
+  unicode:string = "é仙😀";
+  code:string = "'; throw 1; '";
+  zero:string = "0";
+  empty:string = "";
+  missing:string;
+  numbers:[int] = [];
+  missing_numbers:[int];
+}
+
+root_type Texts;

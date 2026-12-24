@@ -12,6 +12,7 @@ members = [
     "data-gen",
     "grammar",
     "test-utils",
+    "upstream-tests",
     "wasm-api",
 ]
 
