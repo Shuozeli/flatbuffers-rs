@@ -3,7 +3,6 @@ use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use filetime::{set_file_mtime, FileTime};
 
@@ -19,8 +18,6 @@ const CHECKPOINT_MTIME_SECONDS: i64 = 1_600_000_000;
 const FIXTURE_OUT_DIR_ENV: &str = "FLATC_RS_E2E_OUT_DIR";
 const OUT_DIR_POINTER: &str = ".flatc-rs-build-out-dir";
 const RUN_COUNTER: &str = "flatc-rs-build-runs";
-
-static NEXT_PROJECT_ID: AtomicUsize = AtomicUsize::new(1);
 
 #[derive(Clone, Copy)]
 pub enum Fixture {
@@ -48,12 +45,9 @@ impl CargoProject {
         } else {
             shared_target_dir()
         };
-        let project_id = NEXT_PROJECT_ID.fetch_add(1, Ordering::Relaxed);
-        let process_id = std::process::id();
-        let package_name = format!(
-            "flatc-rs-build-e2e-{}-{process_id}-{project_id}",
-            sanitize_name(name)
-        );
+        // Unique also between test runs, since they share the target directory.
+        let directory_name = directory.path().file_name().unwrap();
+        let package_name = sanitize_name(&directory_name.to_string_lossy());
 
         materialize_fixture(&root, fixture, &package_name);
 
