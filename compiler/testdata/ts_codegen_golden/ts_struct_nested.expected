@@ -98,8 +98,14 @@ export class Rect implements flatbuffers.IUnpackableObject<RectT> {
     return 16;
   }
 
-  static createRect(builder:flatbuffers.Builder, min:Point, max:Point):flatbuffers.Offset {
+  static createRect(builder:flatbuffers.Builder, min_x:number, min_y:number, max_x:number, max_y:number):flatbuffers.Offset {
     builder.prep(4, 16);
+    builder.prep(4, 8);
+    builder.writeFloat32(max_y);
+    builder.writeFloat32(max_x);
+    builder.prep(4, 8);
+    builder.writeFloat32(min_y);
+    builder.writeFloat32(min_x);
     return builder.offset();
   }
 
@@ -123,6 +129,6 @@ export class RectT implements flatbuffers.IGeneratedObject {
   ) {}
 
   pack(builder:flatbuffers.Builder):flatbuffers.Offset {
-    return Rect.createRect(builder, (this.min !== null ? this.min!.pack(builder) : 0), (this.max !== null ? this.max!.pack(builder) : 0));
+    return Rect.createRect(builder, (this.min?.x ?? 0.0), (this.min?.y ?? 0.0), (this.max?.x ?? 0.0), (this.max?.y ?? 0.0));
   }
 }

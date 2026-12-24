@@ -73,6 +73,10 @@ impl<'a> Point {
     s
   }
 
+  pub const fn get_fully_qualified_name() -> &'static str {
+    "Point"
+  }
+
   pub fn x(&self) -> f32 {
     let mut mem = ::core::mem::MaybeUninit::<<f32 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
     // Safety:
@@ -223,6 +227,10 @@ impl<'a> Rect {
     s.set_min(min);
     s.set_max(max);
     s
+  }
+
+  pub const fn get_fully_qualified_name() -> &'static str {
+    "Rect"
   }
 
   pub fn min(&self) -> &Point {

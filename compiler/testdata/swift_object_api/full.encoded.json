@@ -1,0 +1,129 @@
+{
+  "big": 9223372036854775809,
+  "block": {
+    "cells": [
+      1,
+      -2,
+      3
+    ],
+    "flags": [
+      true,
+      false
+    ]
+  },
+  "bytes": [
+    0,
+    255
+  ],
+  "characters": [
+    {
+      "radius": 2
+    },
+    "a note",
+    {
+      "text": "label"
+    },
+    {
+      "inner": {
+        "on": true,
+        "tag": 3
+      },
+      "kind": "High",
+      "x": 0.5
+    }
+  ],
+  "characters_type": [
+    "Circle",
+    "note",
+    "Label",
+    "Point"
+  ],
+  "circle": {
+    "radius": 0
+  },
+  "flags": [
+    true,
+    false,
+    true
+  ],
+  "greeting": "",
+  "items": [
+    {
+      "amount": 1,
+      "kind": "None",
+      "name": "a"
+    },
+    {
+      "amount": -1,
+      "kind": "Low",
+      "name": "b"
+    }
+  ],
+  "kind": "High",
+  "kinds": [
+    "Low",
+    "None",
+    "High"
+  ],
+  "longs": [
+    0,
+    18446744073709551615
+  ],
+  "names": [
+    "",
+    "你"
+  ],
+  "next": {
+    "bytes": [],
+    "characters": [],
+    "characters_type": [],
+    "flags": [],
+    "greeting": "hello",
+    "items": [],
+    "kinds": [],
+    "longs": [],
+    "names": [],
+    "points": [],
+    "shape": "text",
+    "shape_type": "note",
+    "title": "child"
+  },
+  "opt_flag": false,
+  "opt_int": 0,
+  "point": {
+    "inner": {
+      "on": true,
+      "tag": 255
+    },
+    "kind": "Low",
+    "x": 1.5
+  },
+  "points": [
+    {
+      "inner": {
+        "on": true,
+        "tag": 9
+      },
+      "x": 3
+    },
+    {
+      "inner": {
+        "on": true,
+        "tag": 9
+      },
+      "x": -4.5
+    }
+  ],
+  "real": 0,
+  "shape": {
+    "inner": {
+      "tag": 1
+    },
+    "x": -1
+  },
+  "shape_type": "Point",
+  "small": -128,
+  "text": "",
+  "title": "tïtle \"q\"",
+  "yes": false
+}

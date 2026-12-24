@@ -13,7 +13,7 @@ from reviewed repository revisions:
 
 ```toml
 [dependencies]
-flatbuffers = "25.12.19"
+flatbuffers = "26.12.11"
 
 [build-dependencies]
 flatc-rs-build = { git = "https://github.com/Shuozeli/flatbuffers-rs.git", rev = "<reviewed-revision>" }

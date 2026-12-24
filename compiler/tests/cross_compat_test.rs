@@ -132,7 +132,7 @@ fn cross_more_defaults_our_build_off_read() {
     let some_str = fbb.create_string("data");
     let abcs = fbb.create_vector(&[our_more_defaults::ABC::A]);
     let bools = fbb.create_vector(&[false]);
-    let offset = our_more_defaults::createMoreDefaults(
+    let offset = our_more_defaults::MoreDefaults::create(
         &mut fbb,
         &our_more_defaults::MoreDefaultsArgs {
             ints: Some(ints),
@@ -277,7 +277,7 @@ fn cross_optional_scalars_our_build_off_read() {
     use our_optional_scalars::optional_scalars as our_ns;
 
     let mut fbb = flatbuffers::FlatBufferBuilder::new();
-    let offset = our_ns::createScalarStuff(
+    let offset = our_ns::ScalarStuff::create(
         &mut fbb,
         &our_ns::ScalarStuffArgs {
             just_i8: -128,
@@ -450,7 +450,7 @@ fn cross_monster_off_build_our_read() {
     let m = flatbuffers::root::<our_monster_test::Monster>(buf).unwrap();
     assert_eq!(m.hp(), 300);
     assert_eq!(m.mana(), 150);
-    assert_eq!(m.name(), Some("Orc"));
+    assert_eq!(m.name(), "Orc");
 
     let pos = m.pos().unwrap();
     assert!((pos.x() - 1.0).abs() < f32::EPSILON);
@@ -474,7 +474,7 @@ fn cross_monster_our_build_off_read() {
     let s2 = fbb.create_string("world");
     let testarrayofstring = fbb.create_vector(&[s1, s2]);
 
-    let offset = our_monster_test::createMonster(
+    let offset = our_monster_test::Monster::create(
         &mut fbb,
         &our_monster_test::MonsterArgs {
             hp: 100,

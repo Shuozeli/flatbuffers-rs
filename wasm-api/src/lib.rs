@@ -154,6 +154,8 @@ fn compiler_error(error: CompilerError) -> ApiError {
         CompilerError::ParseError { file, .. } => {
             ApiError::new("parse_error", message).with_detail("file", file.to_string_lossy())
         }
+        CompilerError::BinarySchema { file, .. } => ApiError::new("invalid_binary_schema", message)
+            .with_detail("file", file.to_string_lossy()),
         CompilerError::IncludeNotFound { include, from } => {
             ApiError::new("include_not_found", message)
                 .with_detail("include", include)
@@ -331,6 +333,7 @@ pub fn annotate_flatbuffer(
             &root_type_name,
             "<schema>",
             "<binary>",
+            flatc_rs_annotator::AnnotateOptions::default(),
         )
         .map_err(|e| JsError::new(&e.to_string()))
     })
@@ -354,6 +357,7 @@ pub fn annotate_flatbuffer_files(
             &root_type_name,
             "<virtual-schema>",
             "<binary>",
+            flatc_rs_annotator::AnnotateOptions::default(),
         )
         .map_err(annotation_error)
     })

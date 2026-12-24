@@ -108,7 +108,7 @@ impl<'a> TsGenerator<'a> {
     }
 
     fn gen_types(&mut self, entries: &[TypeEntry], ns: &str) -> Result<(), CodeGenError> {
-        let _scope = Scope::flat(ns);
+        let _scope = Scope::flat(ns, self.opts);
         for entry in entries {
             gen_type(&mut self.w, self.schema, entry, self.opts)?;
             self.w.blank();
@@ -146,21 +146,22 @@ fn own_exports(schema: &ResolvedSchema, entry: &TypeEntry, opts: &TsCodeGenOptio
     match entry {
         TypeEntry::Enum(i) => {
             let e = &schema.enums[*i];
-            let mut v = vec![e.name.clone()];
+            let name = ts_names::type_name(&e.name);
+            let mut v = vec![name.clone()];
             if e.is_union {
-                v.push(format!("unionTo{}", e.name));
-                v.push(format!("unionListTo{}", e.name));
+                v.push(format!("unionTo{name}"));
+                v.push(format!("unionListTo{name}"));
                 if opts.gen_object_api {
-                    v.push(format!("{}T", e.name));
+                    v.push(opts.object_names.of(&name));
                 }
             }
             v
         }
         TypeEntry::Struct(i) | TypeEntry::Table(i) => {
-            let name = &schema.objects[*i].name;
+            let name = ts_names::type_name(&schema.objects[*i].name);
             let mut v = vec![name.clone()];
             if opts.gen_object_api {
-                v.push(format!("{name}T"));
+                v.push(opts.object_names.of(&name));
             }
             v
         }
@@ -212,7 +213,14 @@ pub fn generate_modules(
     };
 
     let root_barrel = gen_node_modules(schema, opts, &root, &[], &mut add)?;
-    add(format!("{root_name}.ts"), root_barrel)?;
+    if !opts.omit_entrypoint {
+        // A type in the root namespace may have the name of the schema file.
+        let mut barrel_path = format!("{root_name}.ts");
+        if files.contains_key(&barrel_path) {
+            barrel_path = format!("{root_name}_generated.ts");
+        }
+        files.insert(barrel_path, root_barrel);
+    }
 
     Ok(files
         .into_iter()
@@ -230,6 +238,7 @@ fn gen_node_modules(
     add: &mut dyn FnMut(String, String) -> Result<(), CodeGenError>,
 ) -> Result<String, CodeGenError> {
     let mut barrel: Vec<String> = Vec::new();
+    let extension = if opts.no_import_ext { "" } else { ".js" };
     // Barrel for namespace `a/b` lives at `a/b.ts`; its types are in `a/b/`.
     let local_dir = ns_dirs
         .last()
@@ -240,11 +249,17 @@ fn gen_node_modules(
         let owner = entry_owner(entry);
         let module_path = ts_names::owner_module_path(schema, owner);
         let (body, imports) = {
-            let scope = Scope::module(schema, owner, &own_exports(schema, entry, opts));
+            let scope = Scope::module(schema, owner, &own_exports(schema, entry, opts), opts);
             let mut w = CodeWriter::new();
             gen_type(&mut w, schema, entry, opts)?;
             let body = w.finish();
-            (body, scope.import_lines())
+            let mut imports = scope.import_lines();
+            if opts.no_import_ext {
+                for line in &mut imports {
+                    *line = line.replace(".js';", "';");
+                }
+            }
+            (body, imports)
         };
 
         let mut code = String::new();
@@ -269,7 +284,7 @@ fn gen_node_modules(
         let names = exported_names(&body);
         let file = module_path.last().cloned().unwrap_or_default();
         barrel.push(format!(
-            "export {{ {} }} from '{local_dir}{file}.js';",
+            "export {{ {} }} from '{local_dir}{file}{extension}';",
             names.join(", ")
         ));
         add(format!("{}.ts", module_path.join("/")), code)?;
@@ -279,10 +294,12 @@ fn gen_node_modules(
         let mut child_dirs = ns_dirs.to_vec();
         child_dirs.push(ts_names::to_dasher(child_name));
         let child_barrel = gen_node_modules(schema, opts, child, &child_dirs, add)?;
-        add(format!("{}.ts", child_dirs.join("/")), child_barrel)?;
+        if !opts.omit_entrypoint {
+            add(format!("{}.ts", child_dirs.join("/")), child_barrel)?;
+        }
         let child_file = child_dirs.last().unwrap();
         barrel.push(format!(
-            "export * as {child_name} from '{local_dir}{child_file}.js';"
+            "export * as {child_name} from '{local_dir}{child_file}{extension}';"
         ));
     }
 

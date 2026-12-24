@@ -58,7 +58,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-flatbuffers = "25.12.19"
+flatbuffers = "26.12.11"
 flatc-rs-runtime = {{ path = "{}" }}
 "#,
             runtime_dir.display()

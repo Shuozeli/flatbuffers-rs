@@ -161,6 +161,9 @@ pub fn generate(
         |w| -> Result<(), CodeGenError> {
             gen_constructor(w, schema, current_ns, obj)?;
             w.blank();
+            if opts.gen_name_constants {
+                type_map::gen_fully_qualified_name(w, &obj.fully_qualified_name());
+            }
 
             for field in &obj.fields {
                 gen_field_getter(w, schema, current_ns, field)?;
@@ -511,7 +514,7 @@ fn gen_object_api(
     let name = &obj.name;
     let current_ns = type_map::object_namespace(obj);
     let vis = type_visibility(obj.attributes.as_ref(), opts);
-    let t_name = format!("{name}T");
+    let t_name = opts.object_names.of(name);
 
     // Pre-compute owned types for fields so we don't need Result inside closures
     let field_owned_types: Vec<String> = obj
@@ -519,12 +522,17 @@ fn gen_object_api(
         .iter()
         .map(|field| {
             let bt = field.type_.base_type;
-            struct_owned_field_type(schema, current_ns, field, bt)
+            struct_owned_field_type(schema, current_ns, field, bt, opts)
         })
         .collect::<Result<Vec<_>, CodeGenError>>()?;
 
     // Generate the owned struct definition
-    let mut derives = vec!["Debug", "Clone", "PartialEq", "Default"];
+    let large_arrays: Vec<bool> = obj.fields.iter().map(is_large_array).collect();
+    let has_large_array = large_arrays.contains(&true);
+    let mut derives = vec!["Debug", "Clone", "PartialEq"];
+    if !has_large_array {
+        derives.push("Default");
+    }
     if opts.rust_serialize {
         derives.push("::serde::Serialize");
         derives.push("::serde::Deserialize");
@@ -534,10 +542,25 @@ fn gen_object_api(
         for (i, field) in obj.fields.iter().enumerate() {
             let fname = type_map::rust_field_name(&field.name);
             let owned_type = &field_owned_types[i];
+            if opts.rust_serialize && large_arrays[i] {
+                w.line(&format!(
+                    "#[serde(with = \"{}\")]",
+                    large_array_module(name)
+                ));
+            }
             w.line(&format!("pub {fname}: {owned_type},"));
         }
     });
     w.blank();
+
+    if has_large_array {
+        gen_default_with_large_arrays(w, obj, &t_name, &large_arrays);
+        w.blank();
+        if opts.rust_serialize {
+            gen_large_array_serde(w, &large_array_module(name));
+            w.blank();
+        }
+    }
 
     // Generate pack: {Name}T -> {Name}
     w.block(&format!("impl {t_name}"), |w| {
@@ -599,22 +622,104 @@ fn gen_object_api(
     Ok(())
 }
 
+/// Whether the standard library and serde implement no traits for the array
+/// that `field` holds: they do up to 32 elements.
+fn is_large_array(field: &ResolvedField) -> bool {
+    field.type_.base_type == BaseType::BASE_TYPE_ARRAY
+        && field.type_.fixed_length.is_some_and(|length| length > 32)
+}
+
+fn gen_default_with_large_arrays(
+    w: &mut CodeWriter,
+    obj: &ResolvedObject,
+    t_name: &str,
+    large_arrays: &[bool],
+) {
+    w.block(&format!("impl Default for {t_name}"), |w| {
+        w.block("fn default() -> Self", |w| {
+            w.block("Self", |w| {
+                for (field, is_large) in obj.fields.iter().zip(large_arrays) {
+                    let fname = type_map::rust_field_name(&field.name);
+                    let value = if *is_large {
+                        "::flatbuffers::array_init(|_| Default::default())"
+                    } else {
+                        "Default::default()"
+                    };
+                    w.line(&format!("{fname}: {value},"));
+                }
+            });
+        });
+    });
+}
+
+fn large_array_module(struct_name: &str) -> String {
+    format!("{}_large_arrays", type_map::to_rust_snake_case(struct_name))
+}
+
+/// The functions for `#[serde(with)]`. They use the same format as serde does
+/// for smaller arrays.
+fn gen_large_array_serde(w: &mut CodeWriter, module: &str) {
+    const FUNCTIONS: &str = "\
+pub fn serialize<S, T, const N: usize>(items: &[T; N], serializer: S) -> Result<S::Ok, S::Error>
+where S: ::serde::Serializer, T: ::serde::Serialize {
+  use ::serde::ser::SerializeTuple;
+  let mut tuple = serializer.serialize_tuple(N)?;
+  for item in items {
+    tuple.serialize_element(item)?;
+  }
+  tuple.end()
+}
+
+pub fn deserialize<'de, D, T, const N: usize>(deserializer: D) -> Result<[T; N], D::Error>
+where D: ::serde::Deserializer<'de>, T: ::serde::Deserialize<'de> + Default {
+  struct ArrayVisitor<T, const N: usize>(::core::marker::PhantomData<T>);
+  impl<'de, T, const N: usize> ::serde::de::Visitor<'de> for ArrayVisitor<T, N>
+  where T: ::serde::Deserialize<'de> + Default {
+    type Value = [T; N];
+    fn expecting(&self, formatter: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+      write!(formatter, \"an array of length {N}\")
+    }
+    fn visit_seq<A>(self, mut items: A) -> Result<Self::Value, A::Error>
+    where A: ::serde::de::SeqAccess<'de> {
+      let mut array: [T; N] = ::flatbuffers::array_init(|_| T::default());
+      for (index, item) in array.iter_mut().enumerate() {
+        *item = items
+          .next_element()?
+          .ok_or_else(|| ::serde::de::Error::invalid_length(index, &self))?;
+      }
+      Ok(array)
+    }
+  }
+  deserializer.deserialize_tuple(N, ArrayVisitor(::core::marker::PhantomData))
+}";
+    w.block(&format!("mod {module}"), |w| {
+        for line in FUNCTIONS.lines() {
+            if line.is_empty() {
+                w.blank();
+            } else {
+                w.line(line);
+            }
+        }
+    });
+}
+
 /// Get the owned Rust type for a struct field in the Object API.
 fn struct_owned_field_type(
     schema: &ResolvedSchema,
     current_ns: &str,
     field: &ResolvedField,
     bt: BaseType,
+    opts: &CodeGenOptions,
 ) -> Result<String, CodeGenError> {
     if bt == BaseType::BASE_TYPE_STRUCT {
         let idx = field_type_index(field)?;
         let struct_name = type_map::resolve_object_name(schema, current_ns, idx);
-        Ok(format!("{struct_name}T"))
+        Ok(opts.object_names.of(&struct_name))
     } else if bt == BaseType::BASE_TYPE_ARRAY {
         let (element_type, fixed_len) = array_element_info(schema, current_ns, field)?;
         let owned_element_type = if field.type_.element_type_or_none() == BaseType::BASE_TYPE_STRUCT
         {
-            format!("{element_type}T")
+            opts.object_names.of(&element_type)
         } else {
             element_type
         };

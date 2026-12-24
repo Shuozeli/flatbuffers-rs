@@ -12,8 +12,7 @@ use flatc_rs_schema::resolved::{
 };
 use flatc_rs_schema::{Attributes, BaseType, Namespace};
 
-pub(crate) use crate::type_map::integer_text;
-use crate::{field_id, obj_byte_size, obj_min_align, type_map, CodeGenError};
+use crate::{field_id, CodeGenError};
 
 // ---------------------------------------------------------------------------
 // Names
@@ -68,16 +67,6 @@ fn snake_to_camel(input: &str, upper_first: bool) -> String {
     out
 }
 
-/// Convert a snake_case name to UpperCamel without splitting existing words.
-pub(crate) fn upper_camel(input: &str) -> String {
-    snake_to_camel(input, true)
-}
-
-/// Convert a snake_case name to lowerCamel without splitting existing words.
-pub(crate) fn lower_camel_from_snake(input: &str) -> String {
-    snake_to_camel(input, false)
-}
-
 /// Whether keywords are escaped before or after the case conversion.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum EscapeOrder {
@@ -110,11 +99,6 @@ impl Namer {
 
     pub fn field(&self, field: &ResolvedField) -> String {
         self.lower_camel(&field.name)
-    }
-
-    /// `prefix_name` converted as one name, e.g. `add` + `foo_bar` = `addFooBar`.
-    pub fn prefixed(&self, prefix: &str, name: &str) -> String {
-        self.lower_camel(&format!("{prefix}_{name}"))
     }
 }
 
@@ -151,10 +135,6 @@ impl ValueType {
         self.base == BaseType::BASE_TYPE_BOOL
     }
 
-    pub fn is_float(self) -> bool {
-        type_map::is_float(self.base)
-    }
-
     pub fn is_string(self) -> bool {
         self.base == BaseType::BASE_TYPE_STRING
     }
@@ -184,45 +164,12 @@ impl ValueType {
         }
     }
 
-    /// The union this value is an instance of.
-    pub fn union_def(self, schema: &ResolvedSchema) -> Result<&ResolvedEnum, CodeGenError> {
-        self.index
-            .filter(|_| self.is_union())
-            .map(|i| &schema.enums[i])
-            .ok_or_else(|| CodeGenError::Internal("value type is not a union".into()))
-    }
-
     /// The table or struct this value refers to.
     pub fn object(self, schema: &ResolvedSchema) -> Result<&ResolvedObject, CodeGenError> {
         self.index
             .filter(|_| self.is_object())
             .map(|i| &schema.objects[i])
             .ok_or_else(|| CodeGenError::Internal("value type is not a table or struct".into()))
-    }
-
-    /// Bytes the value takes inside a table, struct or vector.
-    pub fn inline_size(self, schema: &ResolvedSchema) -> Result<usize, CodeGenError> {
-        if self.is_struct() {
-            obj_byte_size(self.object(schema)?)
-        } else {
-            Ok(self.scalar_or_offset_size())
-        }
-    }
-
-    pub fn inline_align(self, schema: &ResolvedSchema) -> Result<usize, CodeGenError> {
-        if self.is_struct() {
-            obj_min_align(self.object(schema)?)
-        } else {
-            Ok(self.scalar_or_offset_size())
-        }
-    }
-
-    fn scalar_or_offset_size(self) -> usize {
-        if self.is_scalar() {
-            self.base.scalar_byte_size()
-        } else {
-            4
-        }
     }
 }
 
@@ -231,7 +178,7 @@ impl ValueType {
 pub(crate) enum FieldShape {
     Single(ValueType),
     Vector(ValueType),
-    Array(ValueType, u32),
+    Array(ValueType),
 }
 
 impl FieldShape {
@@ -257,12 +204,7 @@ impl FieldShape {
         };
         match ty.base_type {
             BaseType::BASE_TYPE_VECTOR => Ok(Self::Vector(element()?)),
-            BaseType::BASE_TYPE_ARRAY => {
-                let length = ty.fixed_length.ok_or_else(|| {
-                    CodeGenError::Internal(format!("array field '{}' has no length", field.name))
-                })?;
-                Ok(Self::Array(element()?, length))
-            }
+            BaseType::BASE_TYPE_ARRAY => Ok(Self::Array(element()?)),
             base => Ok(Self::Single(ValueType { base, index })),
         }
     }
@@ -270,44 +212,13 @@ impl FieldShape {
     /// The value itself, or the element of a vector or array.
     pub fn value(self) -> ValueType {
         match self {
-            Self::Single(v) | Self::Vector(v) | Self::Array(v, _) => v,
+            Self::Single(v) | Self::Vector(v) | Self::Array(v) => v,
         }
     }
 
     pub fn is_scalar(self) -> bool {
         matches!(self, Self::Single(v) if v.is_scalar())
     }
-
-    pub fn is_string(self) -> bool {
-        matches!(self, Self::Single(v) if v.is_string())
-    }
-
-    pub fn is_struct(self) -> bool {
-        matches!(self, Self::Single(v) if v.is_struct())
-    }
-
-    /// Size used to order fields when a table is built in one call.
-    pub fn sort_size(self) -> usize {
-        match self {
-            Self::Single(v) if v.is_scalar() => v.base.scalar_byte_size(),
-            _ => 4,
-        }
-    }
-}
-
-/// The type of a union member, or `None` for the `NONE` member.
-pub(crate) fn union_member(member: &ResolvedEnumVal) -> Result<Option<ValueType>, CodeGenError> {
-    let Some(ty) = member.union_type.as_ref() else {
-        return Ok(None);
-    };
-    let index = match ty.index {
-        Some(_) => Some(crate::union_variant_type_index(member)?),
-        None => None,
-    };
-    Ok(Some(ValueType {
-        base: ty.base_type,
-        index,
-    }))
 }
 
 // ---------------------------------------------------------------------------
@@ -326,14 +237,6 @@ pub(crate) fn wire_fields(obj: &ResolvedObject) -> Result<Vec<&ResolvedField>, C
     Ok(fields)
 }
 
-/// The table's non-deprecated key field.
-pub(crate) fn key_field(obj: &ResolvedObject) -> Option<&ResolvedField> {
-    if obj.is_struct {
-        return None;
-    }
-    obj.fields.iter().find(|f| is_key(f) && !f.is_deprecated)
-}
-
 pub(crate) fn is_key(field: &ResolvedField) -> bool {
     field.is_key || has_attribute(field.attributes.as_ref(), "key")
 }
@@ -341,12 +244,6 @@ pub(crate) fn is_key(field: &ResolvedField) -> bool {
 /// Position of a table field in the vtable.
 pub(crate) fn vtable_offset(field: &ResolvedField) -> Result<usize, CodeGenError> {
     Ok(4 + 2 * field_id(field)? as usize)
-}
-
-/// String keys are implicitly required, as in upstream `flatc`.
-pub(crate) fn is_required(field: &ResolvedField) -> bool {
-    let is_string = field.type_.base_type == BaseType::BASE_TYPE_STRING;
-    field.is_required || (is_string && is_key(field))
 }
 
 /// A scalar declared `= null`.
@@ -359,24 +256,19 @@ pub(crate) fn default_integer(field: &ResolvedField) -> i64 {
     field.default_integer.unwrap_or(0)
 }
 
-/// Floating point default; integer literals are accepted for float fields.
-pub(crate) fn default_real(field: &ResolvedField) -> f64 {
-    field
-        .default_real
-        .unwrap_or_else(|| field.default_integer.unwrap_or(0) as f64)
-}
-
 /// Decimal text of a finite float, always with a fraction or exponent.
 pub(crate) fn real_text(value: f64) -> String {
     format!("{value:?}")
 }
 
-/// The table named by a `nested_flatbuffer` attribute.
-pub(crate) fn nested_table<'a>(
-    schema: &'a ResolvedSchema,
-    obj: &ResolvedObject,
+/// The index of the table named by the `nested_flatbuffer` attribute of a
+/// field of `namespace.table`.
+pub(crate) fn nested_table_index(
+    schema: &ResolvedSchema,
+    table: &str,
+    namespace: &str,
     field: &ResolvedField,
-) -> Result<Option<&'a ResolvedObject>, CodeGenError> {
+) -> Result<Option<usize>, CodeGenError> {
     let Some(name) = field
         .attributes
         .as_ref()
@@ -385,41 +277,20 @@ pub(crate) fn nested_table<'a>(
         return Ok(None);
     };
     let name = name.trim_matches('"');
-    let mut scope = namespace_parts(obj.namespace.as_ref());
-    // Innermost namespace first, then each enclosing one, then the root.
-    loop {
-        let mut candidate = scope.join(".");
-        if !candidate.is_empty() {
-            candidate.push('.');
-        }
-        candidate.push_str(name);
-        if let Some(found) = schema
-            .objects
-            .iter()
-            .find(|o| !o.is_struct && o.fully_qualified_name() == candidate)
-        {
-            return Ok(Some(found));
-        }
-        if scope.pop().is_none() {
-            return Err(CodeGenError::Unsupported(format!(
-                "field '{}.{}': nested_flatbuffer type '{name}' is not a known table",
-                obj.name, field.name
-            )));
-        }
-    }
+    schema
+        .find_table_in_scope(name, namespace)
+        .map(Some)
+        .ok_or_else(|| {
+            CodeGenError::Unsupported(format!(
+                "field '{table}.{}': nested_flatbuffer type '{name}' is not a known table",
+                field.name
+            ))
+        })
 }
 
 // ---------------------------------------------------------------------------
 // Enums
 // ---------------------------------------------------------------------------
-
-/// Largest gap-per-value ratio for which a table of names is generated.
-const MAX_NAME_TABLE_SPARSENESS: u64 = 5;
-
-/// Distance between two enum values, without signed overflow.
-pub(crate) fn enum_distance(from: i64, to: i64) -> u64 {
-    (to as u64).wrapping_sub(from as u64)
-}
 
 /// One enum value, or one member of a union.
 pub(crate) struct EnumMember<'a> {
@@ -447,16 +318,6 @@ pub(crate) fn enum_members(enum_def: &ResolvedEnum) -> Vec<EnumMember<'_>> {
         members.sort_by_key(|m| m.value);
     }
     members
-}
-
-/// Whether the values are dense enough for an array of names.
-pub(crate) fn has_name_table(members: &[EnumMember<'_>]) -> bool {
-    match (members.first(), members.last()) {
-        (Some(min), Some(max)) => {
-            enum_distance(min.value, max.value) / (members.len() as u64) < MAX_NAME_TABLE_SPARSENESS
-        }
-        _ => false,
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -545,7 +406,7 @@ pub(crate) fn check_supported(
             if !obj.is_struct && is_key(field) {
                 let supported = match shape {
                     FieldShape::Single(v) => (v.is_scalar() && !v.is_bool()) || v.is_string(),
-                    FieldShape::Vector(_) | FieldShape::Array(..) => false,
+                    FieldShape::Vector(_) | FieldShape::Array(_) => false,
                 };
                 if !supported {
                     return Err(CodeGenError::Unsupported(format!(
@@ -558,7 +419,7 @@ pub(crate) fn check_supported(
     Ok(())
 }
 
-/// Declared services: none of the three generators emits RPC code.
+/// Declared services, which only `--grpc` generates code for.
 pub(crate) fn service_warnings(
     schema: &ResolvedSchema,
     filter: &Option<HashSet<String>>,
@@ -603,6 +464,48 @@ pub(crate) fn union_warnings(
     warnings
 }
 
+/// Keys that the Kotlin Multiplatform code, which is that of upstream, sorts
+/// differently than the other languages or does not find, without any error.
+pub(crate) fn multiplatform_key_warnings(
+    schema: &ResolvedSchema,
+    filter: &Option<HashSet<String>>,
+) -> Vec<String> {
+    let mut warnings = Vec::new();
+    for obj in schema.objects.iter().filter(|obj| !obj.is_struct) {
+        if !crate::should_generate(obj.declaration_file.as_deref(), filter) {
+            continue;
+        }
+        for field in obj.fields.iter().filter(|field| is_key(field)) {
+            let path = format!("field '{}.{}'", obj.fully_qualified_name(), field.name);
+            let base = field.type_.base_type;
+            let misplaced = match base {
+                // The runtime compares signed bytes.
+                BaseType::BASE_TYPE_STRING => Some("with bytes above 0x7F"),
+                // The code subtracts and converts the result to `Int`.
+                BaseType::BASE_TYPE_INT
+                | BaseType::BASE_TYPE_U_INT
+                | BaseType::BASE_TYPE_LONG
+                | BaseType::BASE_TYPE_U_LONG => Some("that are 2^31 or more apart"),
+                BaseType::BASE_TYPE_FLOAT | BaseType::BASE_TYPE_DOUBLE => Some("less than 1 apart"),
+                _ => None,
+            };
+            if let Some(keys) = misplaced {
+                warnings.push(format!(
+                    "{path}: keys {keys} are sorted differently than in other languages, and a \
+                     lookup may not find them"
+                ));
+            }
+            if base != BaseType::BASE_TYPE_STRING {
+                warnings.push(format!(
+                    "{path}: a lookup does not find an entry whose key is the default and was \
+                     left out by its writer"
+                ));
+            }
+        }
+    }
+    warnings
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -632,17 +535,5 @@ mod tests {
             // Assert
             assert_eq!(actual, expected, "input {input}");
         }
-    }
-
-    #[test]
-    fn enum_distance_does_not_overflow() {
-        // Arrange
-        let (min, max) = (i64::MIN, i64::MAX);
-
-        // Act
-        let distance = enum_distance(min, max);
-
-        // Assert
-        assert_eq!(distance, u64::MAX);
     }
 }

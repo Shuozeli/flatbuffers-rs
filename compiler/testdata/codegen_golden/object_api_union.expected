@@ -126,6 +126,50 @@ impl EquipmentT {
       Self::Shield(v) => Some(v.pack(fbb).as_union_value()),
     }
   }
+
+  /// If the union variant matches, return the owned SwordT, setting the union to NONE.
+  pub fn take_sword(&mut self) -> Option<alloc::boxed::Box<SwordT>> {
+    if let Self::Sword(_) = self {
+      let v = ::core::mem::replace(self, Self::NONE);
+      if let Self::Sword(w) = v {
+        Some(w)
+      } else {
+        unreachable!()
+      }
+    } else {
+      None
+    }
+  }
+  /// If the union variant matches, return a reference to the SwordT.
+  pub fn as_sword(&self) -> Option<&SwordT> {
+    if let Self::Sword(v) = self { Some(v.as_ref()) } else { None }
+  }
+  /// If the union variant matches, return a mutable reference to the SwordT.
+  pub fn as_sword_mut(&mut self) -> Option<&mut SwordT> {
+    if let Self::Sword(v) = self { Some(v.as_mut()) } else { None }
+  }
+
+  /// If the union variant matches, return the owned ShieldT, setting the union to NONE.
+  pub fn take_shield(&mut self) -> Option<alloc::boxed::Box<ShieldT>> {
+    if let Self::Shield(_) = self {
+      let v = ::core::mem::replace(self, Self::NONE);
+      if let Self::Shield(w) = v {
+        Some(w)
+      } else {
+        unreachable!()
+      }
+    } else {
+      None
+    }
+  }
+  /// If the union variant matches, return a reference to the ShieldT.
+  pub fn as_shield(&self) -> Option<&ShieldT> {
+    if let Self::Shield(v) = self { Some(v.as_ref()) } else { None }
+  }
+  /// If the union variant matches, return a mutable reference to the ShieldT.
+  pub fn as_shield_mut(&mut self) -> Option<&mut ShieldT> {
+    if let Self::Shield(v) = self { Some(v.as_mut()) } else { None }
+  }
 }
 
 pub enum SwordOffset {}
@@ -145,6 +189,10 @@ impl<'a> ::flatbuffers::Follow<'a> for Sword<'a> {
 
 impl<'a> Sword<'a> {
   pub const VT_DAMAGE: ::flatbuffers::VOffsetT = 4;
+
+  pub const fn get_fully_qualified_name() -> &'static str {
+    "Sword"
+  }
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -277,6 +325,10 @@ impl<'a> ::flatbuffers::Follow<'a> for Shield<'a> {
 
 impl<'a> Shield<'a> {
   pub const VT_ARMOR: ::flatbuffers::VOffsetT = 4;
+
+  pub const fn get_fully_qualified_name() -> &'static str {
+    "Shield"
+  }
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -411,6 +463,10 @@ impl<'a> Hero<'a> {
   pub const VT_NAME: ::flatbuffers::VOffsetT = 4;
   pub const VT_WEAPON_TYPE: ::flatbuffers::VOffsetT = 6;
   pub const VT_WEAPON: ::flatbuffers::VOffsetT = 8;
+
+  pub const fn get_fully_qualified_name() -> &'static str {
+    "Hero"
+  }
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -611,7 +667,7 @@ impl HeroT {
 
 impl Hero<'_> {
   pub fn unpack(&self) -> HeroT {
-    let name = self.name().map(|x| x.to_string());
+    let name = self.name().map(|x| alloc::string::ToString::to_string(x));
     let weapon = match self.weapon_type() {
       Equipment::NONE => EquipmentT::NONE,
       Equipment::Sword => EquipmentT::Sword(alloc::boxed::Box::new(self.weapon_as_sword().unwrap().unpack())),

@@ -23,6 +23,10 @@ impl<'a> Stats<'a> {
   pub const VT_SPEED: ::flatbuffers::VOffsetT = 8;
   pub const VT_ACTIVE: ::flatbuffers::VOffsetT = 10;
 
+  pub const fn get_fully_qualified_name() -> &'static str {
+    "Stats"
+  }
+
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
     Stats { _tab: table }

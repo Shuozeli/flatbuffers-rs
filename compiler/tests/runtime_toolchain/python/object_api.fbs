@@ -1,0 +1,23 @@
+include "object_api_types.fbs";
+
+namespace app;
+
+table Note { text:string; }
+
+// Neither the case of functions nor that of types.
+union note_or_payload { Note, shared.types.Payload }
+
+table Root {
+  numbers:[int];
+  flags:[bool];
+  names:[string];
+  points:[shared.types.Point];
+  notes:[Note];
+  payload:shared.types.Payload;
+  content:note_or_payload;
+  // One type of this file, one of another file.
+  note_bytes:[ubyte] (nested_flatbuffer: "Note");
+  payload_bytes:[ubyte] (nested_flatbuffer: "shared.types.Payload");
+}
+
+root_type Root;

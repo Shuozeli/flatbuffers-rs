@@ -130,6 +130,50 @@ pub mod a {
         Self::BBar(v) => Some(v.pack(fbb).as_union_value()),
       }
     }
+
+    /// If the union variant matches, return the owned FooT, setting the union to NONE.
+    pub fn take_foo(&mut self) -> Option<alloc::boxed::Box<FooT>> {
+      if let Self::Foo(_) = self {
+        let v = ::core::mem::replace(self, Self::NONE);
+        if let Self::Foo(w) = v {
+          Some(w)
+        } else {
+          unreachable!()
+        }
+      } else {
+        None
+      }
+    }
+    /// If the union variant matches, return a reference to the FooT.
+    pub fn as_foo(&self) -> Option<&FooT> {
+      if let Self::Foo(v) = self { Some(v.as_ref()) } else { None }
+    }
+    /// If the union variant matches, return a mutable reference to the FooT.
+    pub fn as_foo_mut(&mut self) -> Option<&mut FooT> {
+      if let Self::Foo(v) = self { Some(v.as_mut()) } else { None }
+    }
+
+    /// If the union variant matches, return the owned super::b::BarT, setting the union to NONE.
+    pub fn take_b_bar(&mut self) -> Option<alloc::boxed::Box<super::b::BarT>> {
+      if let Self::BBar(_) = self {
+        let v = ::core::mem::replace(self, Self::NONE);
+        if let Self::BBar(w) = v {
+          Some(w)
+        } else {
+          unreachable!()
+        }
+      } else {
+        None
+      }
+    }
+    /// If the union variant matches, return a reference to the super::b::BarT.
+    pub fn as_b_bar(&self) -> Option<&super::b::BarT> {
+      if let Self::BBar(v) = self { Some(v.as_ref()) } else { None }
+    }
+    /// If the union variant matches, return a mutable reference to the super::b::BarT.
+    pub fn as_b_bar_mut(&mut self) -> Option<&mut super::b::BarT> {
+      if let Self::BBar(v) = self { Some(v.as_mut()) } else { None }
+    }
   }
 
   pub enum FooOffset {}
@@ -149,6 +193,10 @@ pub mod a {
 
   impl<'a> Foo<'a> {
     pub const VT_X: ::flatbuffers::VOffsetT = 4;
+
+    pub const fn get_fully_qualified_name() -> &'static str {
+      "A.Foo"
+    }
 
     #[inline]
     pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -282,6 +330,10 @@ pub mod a {
   impl<'a> Root<'a> {
     pub const VT_U_TYPE: ::flatbuffers::VOffsetT = 4;
     pub const VT_U: ::flatbuffers::VOffsetT = 6;
+
+    pub const fn get_fully_qualified_name() -> &'static str {
+      "A.Root"
+    }
 
     #[inline]
     pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -498,6 +550,10 @@ pub mod b {
   impl<'a> Bar<'a> {
     pub const VT_Y: ::flatbuffers::VOffsetT = 4;
 
+    pub const fn get_fully_qualified_name() -> &'static str {
+      "B.Bar"
+    }
+
     #[inline]
     pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
       Bar { _tab: table }
@@ -605,7 +661,7 @@ pub mod b {
 
   impl Bar<'_> {
     pub fn unpack(&self) -> BarT {
-      let y = self.y().map(|x| x.to_string());
+      let y = self.y().map(|x| alloc::string::ToString::to_string(x));
       BarT {
         y,
       }

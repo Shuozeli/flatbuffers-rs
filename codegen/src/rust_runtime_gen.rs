@@ -16,7 +16,8 @@ pub mod __flatc_rs_runtime {
 
     pub struct Vector<'a, B: ?Sized + FlatBufferRead, T> {
         buf: &'a B,
-        loc: usize,
+        /// `None` for the default of a field that is not there.
+        loc: Option<usize>,
         _marker: PhantomData<T>,
     }
 
@@ -35,19 +36,27 @@ pub mod __flatc_rs_runtime {
     impl<'a, B: ?Sized + FlatBufferRead, T> Vector<'a, B, T> {
         #[inline]
         pub unsafe fn new(buf: &'a B, loc: usize) -> Self {
-            Self { buf, loc, _marker: PhantomData }
+            Self { buf, loc: Some(loc), _marker: PhantomData }
         }
 
         #[inline]
-        pub fn len(&self) -> usize { read_uoffset(self.buf, self.loc) as usize }
+        pub fn empty(buf: &'a B) -> Self {
+            Self { buf, loc: None, _marker: PhantomData }
+        }
+
+        #[inline]
+        pub fn len(&self) -> usize {
+            self.loc.map_or(0, |loc| read_uoffset(self.buf, loc) as usize)
+        }
 
         #[inline]
         pub fn is_empty(&self) -> bool { self.len() == 0 }
 
         #[inline]
         pub fn bytes(&self) -> Option<&'a [u8]> {
+            let Some(loc) = self.loc else { return Some(&[]) };
             let len = self.len().checked_mul(core::mem::size_of::<T>())?;
-            self.buf.range(checked_add(self.loc, ::flatbuffers::SIZE_UOFFSET), len)
+            self.buf.range(checked_add(loc, ::flatbuffers::SIZE_UOFFSET), len)
         }
     }
 
@@ -59,14 +68,37 @@ pub mod __flatc_rs_runtime {
         #[inline]
         pub fn get(&self, idx: usize) -> T::Inner {
             assert!(idx < self.len());
+            let start = self.loc.expect("an empty flatbuffer vector has no elements");
             let elem_off = core::mem::size_of::<T>().checked_mul(idx).expect("flatbuffer vector offset overflow");
-            let loc = checked_add(checked_add(self.loc, ::flatbuffers::SIZE_UOFFSET), elem_off);
+            let loc = checked_add(checked_add(start, ::flatbuffers::SIZE_UOFFSET), elem_off);
             unsafe { T::follow_in(self.buf, loc) }
         }
 
         #[inline]
         pub fn iter(&self) -> VectorIter<'a, B, T> {
             VectorIter { vector: *self, index: 0 }
+        }
+
+        /// Binary search by key in a vector that is sorted by it.
+        #[inline]
+        pub fn lookup_by_key<K: Ord>(&self, key: K, f: fn(&T::Inner, &K) -> core::cmp::Ordering) -> Option<T::Inner> {
+            self.lookup_index_by_key(key, f).map(|index| self.get(index))
+        }
+
+        /// Like `lookup_by_key`, but returns the index of the element.
+        #[inline]
+        pub fn lookup_index_by_key<K: Ord>(&self, key: K, f: fn(&T::Inner, &K) -> core::cmp::Ordering) -> Option<usize> {
+            let mut start = 0;
+            let mut end = self.len();
+            while start < end {
+                let middle = start + (end - start) / 2;
+                match f(&self.get(middle), &key) {
+                    core::cmp::Ordering::Equal => return Some(middle),
+                    core::cmp::Ordering::Less => start = middle + 1,
+                    core::cmp::Ordering::Greater => end = middle,
+                }
+            }
+            None
         }
     }
 

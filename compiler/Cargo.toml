@@ -15,13 +15,53 @@ path = "src/main.rs"
 required-features = ["cli"]
 
 [[test]]
+name = "swift_object_api_test"
+path = "tests/swift_object_api_test.rs"
+required-features = ["cli"]
+
+[[test]]
+name = "json_test"
+path = "tests/json_test.rs"
+required-features = ["cli"]
+
+[[test]]
+name = "grpc_codegen_test"
+path = "tests/grpc_codegen_test.rs"
+required-features = ["cli"]
+
+[[test]]
+name = "generated_rust_runtime_test"
+path = "tests/generated_rust_runtime_test.rs"
+required-features = ["cli"]
+
+[[test]]
 name = "cli_language_codegen_test"
 path = "tests/cli_language_codegen_test.rs"
 required-features = ["cli"]
 
 [[test]]
+name = "cli_options_test"
+path = "tests/cli_options_test.rs"
+required-features = ["cli"]
+
+[[test]]
+name = "official_output_test"
+path = "tests/official_output_test.rs"
+required-features = ["cli"]
+
+[[test]]
 name = "official_rust_source_parity_test"
 path = "tests/official_rust_source_parity_test.rs"
+required-features = ["cli"]
+
+[[test]]
+name = "upstream_runtime_language_test"
+path = "tests/upstream_runtime_language_test.rs"
+required-features = ["cli"]
+
+[[test]]
+name = "upstream_cli_test"
+path = "tests/upstream_cli_test.rs"
 required-features = ["cli"]
 
 [[test]]
@@ -34,22 +74,28 @@ name = "runtime_language_codegen_test"
 path = "tests/runtime_language_codegen_test.rs"
 required-features = ["cli"]
 
+[[test]]
+name = "conversion_cli_test"
+path = "tests/conversion_cli_test.rs"
+required-features = ["cli"]
+
 [features]
 default = []
 cli = ["dep:clap", "dep:flatc-rs-annotator"]
 
 [dependencies]
 clap = { version = "4", features = ["derive"], optional = true }
-flatbuffers = { version = "25.12.19" }
+flatbuffers = { version = "26.12.11" }
 flatc-rs-annotator = { path = "../annotator", optional = true }
 flatc-rs-codegen = { path = "../codegen" }
 flatc-rs-parser = { path = "../parser" }
 flatc-rs-schema = { path = "../schema" }
-serde_json = "1"
+serde = "1"
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 thiserror = "2"
 
 [dev-dependencies]
-flatbuffers = { version = "25.12.19", features = ["serialize"] }
+flatbuffers = { version = "26.12.11", features = ["serialize"] }
 flatc-rs-annotator = { path = "../annotator" }
 flatc-rs-runtime = { path = "../runtime" }
 flatc-rs-fbs-gen = { path = "../fbs-gen" }

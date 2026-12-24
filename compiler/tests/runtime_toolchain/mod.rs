@@ -108,12 +108,17 @@ impl Swift {
                                 .components()
                                 .any(|c| c.as_os_str() == "Documentation.docc")
                         });
-                    // Built file by file, the verifier of the 25.12.19 runtime
+                    // Built file by file, the verifier of the 26.12.11 runtime
                     // crashes under Swift 6.3, with official generated code
                     // too. No -O: `require` is an assertion.
                     run(Self::swiftc(out)
-                        .arg("-wmo")
-                        .args(["-emit-library", "-static", "-emit-module", "-module-name"])
+                        .args([
+                            "-wmo",
+                            "-emit-library",
+                            "-static",
+                            "-emit-module",
+                            "-module-name",
+                        ])
                         .arg(module)
                         .arg("-emit-module-path")
                         .arg(out.join(format!("{module}.swiftmodule")))
@@ -216,6 +221,21 @@ impl Toolchain for Java {
     }
 }
 
+/// The Kotlin compiler, to be given sources.
+fn kotlinc(libraries: &[&Path], output: &Path) -> Command {
+    let stdlib = required_path(KOTLIN_STDLIB);
+    let class_path = libraries.iter().copied().chain([stdlib.as_path()]);
+    let mut command = Command::new(required_path(KOTLINC));
+    command
+        .args(["-nowarn", "-no-stdlib"])
+        .arg("-opt-in=kotlin.ExperimentalUnsignedTypes")
+        .arg("-cp")
+        .arg(std::env::join_paths(class_path).unwrap())
+        .arg("-d")
+        .arg(output);
+    command
+}
+
 pub struct Kotlin {
     runtime: &'static Path,
 }
@@ -238,16 +258,59 @@ impl Toolchain for Kotlin {
     }
 
     fn compile_program(&self, sources: &[PathBuf], output: &Path) -> Vec<OsString> {
+        run(kotlinc(&[self.runtime], output).args(sources));
         let stdlib = required_path(KOTLIN_STDLIB);
-        let class_path = std::env::join_paths([self.runtime, &stdlib]).unwrap();
-        run(Command::new(required_path(KOTLINC))
-            .args(["-nowarn", "-no-stdlib"])
-            .arg("-opt-in=kotlin.ExperimentalUnsignedTypes")
-            .arg("-cp")
-            .arg(class_path)
-            .arg("-d")
-            .arg(output)
-            .args(sources));
+        java_command(&[output, self.runtime, &stdlib], sources.last(), "Kt")
+    }
+}
+
+/// Kotlin Multiplatform code, compiled for the JVM.
+pub struct KotlinMultiplatform {
+    runtime: &'static Path,
+}
+
+impl KotlinMultiplatform {
+    pub fn new() -> Self {
+        static RUNTIME: OnceLock<tempfile::TempDir> = OnceLock::new();
+        Self {
+            runtime: runtime(&RUNTIME, |out| {
+                let sources =
+                    required_path(FLATBUFFERS_SOURCE).join("kotlin/flatbuffers-kotlin/src");
+                let common = files_with_extension(&sources.join("commonMain"), "kt");
+                let mut common_list = OsString::from("-Xcommon-sources=");
+                for (index, file) in common.iter().enumerate() {
+                    if index > 0 {
+                        common_list.push(",");
+                    }
+                    common_list.push(file);
+                }
+                // Sources that declare `kotlin.test` need the second option.
+                run(kotlinc(&[], out)
+                    .args(["-Xmulti-platform", "-Xallow-kotlin-package"])
+                    .arg(common_list)
+                    .args(&common)
+                    .args(files_with_extension(&sources.join("jvmMain"), "kt"))
+                    .arg(
+                        Path::new(env!("CARGO_MANIFEST_DIR"))
+                            .join("tests/runtime_toolchain/kotlin/KotlinTest.kt"),
+                    ));
+            }),
+        }
+    }
+}
+
+impl Toolchain for KotlinMultiplatform {
+    fn flag(&self) -> &'static str {
+        "--kotlin-kmp"
+    }
+
+    fn extension(&self) -> &'static str {
+        "kt"
+    }
+
+    fn compile_program(&self, sources: &[PathBuf], output: &Path) -> Vec<OsString> {
+        run(kotlinc(&[self.runtime], output).args(sources));
+        let stdlib = required_path(KOTLIN_STDLIB);
         java_command(&[output, self.runtime, &stdlib], sources.last(), "Kt")
     }
 }

@@ -1,6 +1,7 @@
 use flatc_rs_schema::{BaseType, Documentation};
 
 use crate::code_writer::CodeWriter;
+use crate::type_map;
 
 /// Returns the TypeScript type name for a scalar BaseType.
 ///
@@ -184,7 +185,9 @@ pub use super::type_map::{to_camel_case, to_pascal_case};
 pub fn is_ts_keyword(name: &str) -> bool {
     matches!(
         name,
-        "break"
+        "arguments"
+            | "await"
+            | "break"
             | "case"
             | "catch"
             | "class"
@@ -230,6 +233,7 @@ pub fn is_ts_keyword(name: &str) -> bool {
             | "protected"
             | "public"
             | "type"
+            | "undefined"
     )
 }
 
@@ -240,6 +244,27 @@ pub fn escape_ts_keyword(name: &str) -> String {
     } else {
         name.to_string()
     }
+}
+
+/// The TypeScript string literal for `text`, with its quotes.
+pub fn string_literal(text: &str) -> String {
+    let mut literal = String::with_capacity(text.len() + 2);
+    literal.push('\'');
+    for ch in text.chars() {
+        match ch {
+            '\'' => literal.push_str("\\'"),
+            '\\' => literal.push_str("\\\\"),
+            '\n' => literal.push_str("\\n"),
+            '\r' => literal.push_str("\\r"),
+            '\t' => literal.push_str("\\t"),
+            ch if type_map::must_be_escaped(ch) => {
+                literal.push_str(&format!("\\u{:04x}", u32::from(ch)));
+            }
+            ch => literal.push(ch),
+        }
+    }
+    literal.push('\'');
+    literal
 }
 
 /// Emit a JSDoc comment block if documentation is present.
@@ -253,7 +278,7 @@ pub fn gen_doc_comment(w: &mut CodeWriter, doc: Option<&Documentation>) {
         if line.is_empty() {
             w.line(" *");
         } else {
-            w.line(&format!(" * {line}"));
+            w.line(&format!(" * {}", line.replace("*/", "*\\/")));
         }
     }
     w.line(" */");
@@ -297,6 +322,33 @@ mod tests {
             format_default_ts(100, BaseType::BASE_TYPE_LONG),
             "BigInt('100')"
         );
+    }
+
+    #[test]
+    fn string_literal_escapes_what_a_literal_cannot_hold() {
+        // Arrange
+        let text = "a'b\\c\n\r\t\u{0}1\u{2028}\u{e9}\"";
+
+        // Act
+        let literal = string_literal(text);
+
+        // Assert
+        assert_eq!(literal, "'a\\'b\\\\c\\n\\r\\t\\u00001\\u2028\u{e9}\"'");
+    }
+
+    #[test]
+    fn documentation_does_not_end_its_comment() {
+        // Arrange
+        let mut writer = CodeWriter::new();
+        let documentation = Documentation {
+            lines: vec![" a */ b".to_string()],
+        };
+
+        // Act
+        gen_doc_comment(&mut writer, Some(&documentation));
+
+        // Assert
+        assert_eq!(writer.finish(), "/**\n *  a *\\/ b\n */\n");
     }
 
     #[test]

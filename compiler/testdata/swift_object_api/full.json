@@ -1,0 +1,123 @@
+{
+  "yes": false,
+  "small": -128,
+  "big": 9223372036854775809,
+  "real": 0.0,
+  "kind": "High",
+  "opt_flag": false,
+  "opt_int": 0,
+  "title": "tïtle \"q\"",
+  "greeting": "",
+  "text": "",
+  "point": {
+    "x": 1.5,
+    "kind": "Low",
+    "inner": {
+      "tag": 255,
+      "on": true
+    }
+  },
+  "block": {
+    "cells": [
+      1,
+      -2,
+      3
+    ],
+    "flags": [
+      true,
+      false
+    ]
+  },
+  "circle": {
+    "radius": 0.0
+  },
+  "shape_type": "Point",
+  "shape": {
+    "x": -1.0,
+    "kind": "None",
+    "inner": {
+      "tag": 1,
+      "on": false
+    }
+  },
+  "characters_type": [
+    "Circle",
+    "note",
+    "Label",
+    "Point"
+  ],
+  "characters": [
+    {
+      "radius": 2.0
+    },
+    "a note",
+    {
+      "text": "label"
+    },
+    {
+      "x": 0.5,
+      "kind": "High",
+      "inner": {
+        "tag": 3,
+        "on": true
+      }
+    }
+  ],
+  "flags": [
+    true,
+    false,
+    true
+  ],
+  "bytes": [
+    0,
+    255
+  ],
+  "longs": [
+    0,
+    18446744073709551615
+  ],
+  "kinds": [
+    "Low",
+    "None",
+    "High"
+  ],
+  "names": [
+    "",
+    "你"
+  ],
+  "points": [
+    {
+      "x": 3.0,
+      "kind": "None",
+      "inner": {
+        "tag": 9,
+        "on": true
+      }
+    },
+    {
+      "x": -4.5,
+      "kind": "None",
+      "inner": {
+        "tag": 9,
+        "on": true
+      }
+    }
+  ],
+  "items": [
+    {
+      "name": "a",
+      "amount": 1,
+      "kind": "None"
+    },
+    {
+      "name": "b",
+      "amount": -1,
+      "kind": "Low"
+    }
+  ],
+  "next": {
+    "title": "child",
+    "shape_type": "note",
+    "shape": "text"
+  }
+}

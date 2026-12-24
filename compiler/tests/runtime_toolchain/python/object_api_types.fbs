@@ -1,0 +1,5 @@
+namespace shared.types;
+
+struct Point { x:int; y:int; }
+
+table Payload { text:string; numbers:[int]; }

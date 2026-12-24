@@ -6,6 +6,7 @@ mod reader;
 use flatc_rs_schema::resolved::ResolvedSchema;
 use flatc_rs_schema::BaseType;
 
+use super::ts_names;
 use super::ts_type_map;
 use super::type_map;
 use super::CodeGenError;
@@ -21,7 +22,9 @@ pub fn generate(
 ) -> Result<(), CodeGenError> {
     let gen_object_api = opts.gen_object_api;
     let obj = &schema.objects[index];
-    let name = &obj.name;
+    let name = &ts_names::type_name(&obj.name);
+    // In the names of methods, a keyword is no problem.
+    let method = &obj.name;
     let fqn = ts_type_map::build_fqn(obj);
 
     // Check if this table is the root table using the authoritative index
@@ -30,9 +33,13 @@ pub fn generate(
         .map(|idx| idx == index)
         .unwrap_or(false);
     let file_ident = schema.file_ident.as_deref().unwrap_or("");
+    let identifier = ts_type_map::string_literal(file_ident);
 
     let implements = if gen_object_api {
-        format!(" implements flatbuffers.IUnpackableObject<{name}T>")
+        {
+            let object = ts_names::object_type(name);
+            format!(" implements flatbuffers.IUnpackableObject<{object}>")
+        }
     } else {
         String::new()
     };
@@ -42,7 +49,8 @@ pub fn generate(
 
     w.block(&format!("export class {name}{implements}"), |w| {
         // bb and bb_pos properties
-        w.line("bb: flatbuffers.ByteBuffer|null = null;");
+        let null = ts_names::missing();
+        w.line(&format!("bb: flatbuffers.ByteBuffer|{null} = {null};"));
         w.line("bb_pos = 0;");
         w.blank();
 
@@ -58,11 +66,11 @@ pub fn generate(
         w.blank();
 
         // getRootAsXxx
-        reader::gen_get_root_as(w, name);
+        reader::gen_get_root_as(w, name, method);
         w.blank();
 
         // getSizePrefixedRootAsXxx
-        reader::gen_get_size_prefixed_root_as(w, name);
+        reader::gen_get_size_prefixed_root_as(w, name, method);
         w.blank();
 
         // bufferHasIdentifier (only for root table with file_ident)
@@ -70,7 +78,7 @@ pub fn generate(
             w.block(
                 "static bufferHasIdentifier(bb:flatbuffers.ByteBuffer):boolean",
                 |w| {
-                    w.line(&format!("return bb.__has_identifier('{file_ident}');"));
+                    w.line(&format!("return bb.__has_identifier({identifier});"));
                 },
             );
             w.blank();
@@ -110,14 +118,14 @@ pub fn generate(
         }
 
         // Static builder methods
-        builder::gen_start_method(w, obj, name);
+        builder::gen_start_method(w, obj);
         w.blank();
 
         for field in &obj.fields {
             if field.is_deprecated {
                 continue;
             }
-            builder::gen_add_method(w, schema, obj, field, name);
+            builder::gen_add_method(w, schema, field);
             w.blank();
 
             // Vector create/start helpers
@@ -128,22 +136,22 @@ pub fn generate(
             }
         }
 
-        builder::gen_end_method(w, obj, name);
+        builder::gen_end_method(w, obj);
         w.blank();
 
         // finishXxxBuffer / finishSizePrefixedXxxBuffer (root table with file_ident)
         if is_root && !file_ident.is_empty() {
             w.block(
-                &format!("static finish{name}Buffer(builder:flatbuffers.Builder, offset:flatbuffers.Offset)"),
+                &format!("static finish{method}Buffer(builder:flatbuffers.Builder, offset:flatbuffers.Offset)"),
                 |w| {
-                    w.line(&format!("builder.finish(offset, '{file_ident}');"));
+                    w.line(&format!("builder.finish(offset, {identifier});"));
                 },
             );
             w.blank();
             w.block(
-                &format!("static finishSizePrefixed{name}Buffer(builder:flatbuffers.Builder, offset:flatbuffers.Offset)"),
+                &format!("static finishSizePrefixed{method}Buffer(builder:flatbuffers.Builder, offset:flatbuffers.Offset)"),
                 |w| {
-                    w.line(&format!("builder.finish(offset, '{file_ident}', true);"));
+                    w.line(&format!("builder.finish(offset, {identifier}, true);"));
                 },
             );
             w.blank();
@@ -162,7 +170,7 @@ pub fn generate(
             &format!("static deserialize(buffer: Uint8Array):{name}"),
             |w| {
                 w.line(&format!(
-                    "return {name}.getRootAs{name}(new flatbuffers.ByteBuffer(buffer))"
+                    "return {name}.getRootAs{method}(new flatbuffers.ByteBuffer(buffer))"
                 ));
             },
         );

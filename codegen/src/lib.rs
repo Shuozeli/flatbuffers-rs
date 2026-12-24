@@ -1,15 +1,13 @@
 mod code_writer;
 mod enum_gen;
+mod flatc;
 mod idl_model;
-mod java_gen;
-mod kotlin_gen;
 mod namespace_tree;
 mod python_gen;
 mod rust_gen;
 mod rust_runtime_gen;
 mod rust_table_gen;
 mod struct_gen;
-mod swift_gen;
 mod ts_enum_gen;
 mod ts_gen;
 mod ts_names;
@@ -19,6 +17,9 @@ mod ts_type_map;
 pub mod type_map;
 
 pub use code_writer::CodeWriter;
+pub use flatc::{
+    generate_flatc, generate_grpc, CaseStyle, GrpcLanguage, IdlOptions, Language, MiniReflect,
+};
 
 use std::collections::HashSet;
 
@@ -120,14 +121,40 @@ fn field_id(field: &ResolvedField) -> Result<u32, CodeGenError> {
         .ok_or_else(|| CodeGenError::Internal(format!("field '{}' has no id", field.name)))
 }
 
+/// How the owned types of the Object API are named (--object-prefix,
+/// --object-suffix).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ObjectNames {
+    pub prefix: String,
+    pub suffix: String,
+}
+
+impl Default for ObjectNames {
+    fn default() -> Self {
+        Self {
+            prefix: String::new(),
+            suffix: "T".to_string(),
+        }
+    }
+}
+
+impl ObjectNames {
+    /// The name for the type `name`, which may have a `::` path.
+    pub(crate) fn of(&self, name: &str) -> String {
+        let (path, name) = name.split_at(name.rfind("::").map_or(0, |at| at + 2));
+        format!("{path}{}{name}{}", self.prefix, self.suffix)
+    }
+}
+
 /// Options for Rust code generation.
 #[derive(Default)]
 pub struct CodeGenOptions {
-    /// Generate fully-qualified name constants on tables (--gen-name-strings).
+    /// Generate fully-qualified name constants on tables and structs (--gen-name-strings).
     pub gen_name_constants: bool,
     /// Generate Object API types (owned `*T` structs with `pack`/`unpack` methods).
     /// Requires `--gen-object-api` to enable (matches C++ flatc behavior).
     pub gen_object_api: bool,
+    pub object_names: ObjectNames,
     /// Implement serde::Serialize/Deserialize on generated Rust types (--rust-serialize).
     /// Generates manual Serialize/Deserialize for enums and bitflags, derived impls
     /// for Object API types, and manual Serialize for struct readers.
@@ -165,6 +192,15 @@ pub struct TsCodeGenOptions {
     /// Generate Object API types (`*T` classes with `pack`/`unpack` methods).
     /// Requires `--gen-object-api` to enable (matches C++ flatc behavior).
     pub gen_object_api: bool,
+    pub object_names: ObjectNames,
+    /// Import modules without the extension `.js` (--ts-no-import-ext).
+    pub no_import_ext: bool,
+    /// Don't generate modules that only export other modules
+    /// (--ts-omit-entrypoint).
+    pub omit_entrypoint: bool,
+    /// Give `undefined` instead of `null` for what a buffer does not have
+    /// (--ts-undefined-for-optionals).
+    pub undefined_for_optionals: bool,
     /// When set, only generate code for types whose `declaration_file` matches
     /// one of these paths. When `None`, generate for all types (--gen-all).
     pub gen_only_files: Option<HashSet<String>>,
@@ -190,6 +226,15 @@ pub struct SwiftCodeGenOptions {
     pub gen_mutable: bool,
     /// Don't generate `import` statements (--no-includes).
     pub no_includes: bool,
+    /// Generate the object API: a class per table that owns its values
+    /// (--gen-object-api).
+    pub gen_object_api: bool,
+    pub object_names: ObjectNames,
+    /// Make all types `Encodable`, for `JSONEncoder` (--gen-json-emit).
+    pub gen_json_emit: bool,
+    /// Import the runtime for the implementation only and make all types
+    /// `internal` (--swift-implementation-only).
+    pub implementation_only: bool,
 }
 
 /// Options for Java code generation.
@@ -200,6 +245,26 @@ pub struct JavaCodeGenOptions {
     pub gen_only_files: Option<HashSet<String>>,
     /// Generate `mutate*` methods (--gen-mutable).
     pub gen_mutable: bool,
+    /// Generate the object API: mutable `*T` classes with `pack` and `unpack`
+    /// (--gen-object-api).
+    pub gen_object_api: bool,
+    pub object_names: ObjectNames,
+    /// Name of the file for all types, without extension (--gen-onefile).
+    pub one_file: Option<String>,
+    /// Extension of the files if not the default one (--filename-ext).
+    pub filename_extension: Option<String>,
+    /// Package that contains the packages of all types
+    /// (--java-package-prefix).
+    pub package_prefix: String,
+    /// Annotate accessors with `@Nullable` (--gen-nullable).
+    pub gen_nullable: bool,
+    /// Annotate classes with `@Generated` (--gen-generated).
+    pub gen_generated: bool,
+    /// Annotate accessors with `@Pure` (--java-checkerframework).
+    pub checkerframework: bool,
+    /// Generate constants with the vtable offsets of scalar fields
+    /// (--java-primitive-has-method).
+    pub primitive_has_method: bool,
 }
 
 /// Options for Kotlin code generation.
@@ -210,6 +275,16 @@ pub struct KotlinCodeGenOptions {
     pub gen_only_files: Option<HashSet<String>>,
     /// Generate `mutate*` methods (--gen-mutable).
     pub gen_mutable: bool,
+    /// Generate a table with the names of the values of every enum
+    /// (--reflect-names). Java always has it.
+    pub reflect_names: bool,
+    /// Name of the file for all types, without extension (--gen-onefile).
+    pub one_file: Option<String>,
+    /// Extension of the files if not the default one (--filename-ext).
+    pub filename_extension: Option<String>,
+    /// Annotate the functions of companion objects with `@JvmStatic`
+    /// (--gen-jvmstatic).
+    pub gen_jvmstatic: bool,
 }
 
 /// A generated source file: path relative to the output directory
@@ -232,6 +307,30 @@ fn should_generate(declaration_file: Option<&str>, filter: &Option<HashSet<Strin
     }
 }
 
+/// Reject invalid schemas, and the features that only C++ code can represent.
+fn require_common_features(schema: &ResolvedSchema) -> Result<(), CodeGenError> {
+    schema.validate()?;
+    schema.require_32_bit_offsets()?;
+    schema.require_ubyte_unions()?;
+    Ok(())
+}
+
+/// Like [`require_common_features`], but TypeScript also supports unions with
+/// an underlying type of up to 32 bits. A wider one would be read as a `bigint`
+/// that does not match the values of the generated enum, which are strings.
+fn require_typescript_features(schema: &ResolvedSchema) -> Result<(), CodeGenError> {
+    schema.validate()?;
+    schema.require_32_bit_offsets()?;
+    let mut unions = schema.enums.iter().filter(|enum_def| enum_def.is_union);
+    match unions.find(|union| union.underlying_type.base_type.scalar_byte_size() > 4) {
+        Some(union) => Err(CodeGenError::Unsupported(format!(
+            "union '{}': TypeScript does not support an underlying type of 64 bits",
+            union.name
+        ))),
+        None => Ok(()),
+    }
+}
+
 /// Generate Rust source code from a fully resolved FlatBuffers schema.
 ///
 /// The generated code is compatible with the `flatbuffers` runtime crate and
@@ -240,9 +339,42 @@ pub fn generate_rust(
     schema: &ResolvedSchema,
     opts: &CodeGenOptions,
 ) -> Result<String, CodeGenError> {
-    schema.validate()?;
+    require_common_features(schema)?;
+    require_comparable_keys(schema)?;
     let gen = RustGenerator::new(schema, opts);
     gen.generate()
+}
+
+/// Generate Rust source code as one file per type and a `mod.rs` that contains
+/// them all (`--rust-module-root-file`). Paths are relative to the directory
+/// that becomes the module. Types of several schemas share the tree.
+pub fn generate_rust_modules(
+    schemas: &[(&ResolvedSchema, &CodeGenOptions)],
+) -> Result<Vec<GeneratedFile>, CodeGenError> {
+    for (schema, _) in schemas {
+        require_common_features(schema)?;
+        require_comparable_keys(schema)?;
+    }
+    rust_gen::generate_modules(schemas)
+}
+
+/// Reject keys for which Rust has no order; the code that the official `flatc`
+/// writes for them does not compile.
+fn require_comparable_keys(schema: &ResolvedSchema) -> Result<(), CodeGenError> {
+    for object in &schema.objects {
+        let mut keys = object.fields.iter().filter(|field| field.is_key);
+        if let Some(key) = keys.find(|key| {
+            let base_type = key.type_.base_type;
+            !base_type.is_scalar() && base_type != flatc_rs_schema::BaseType::BASE_TYPE_STRING
+        }) {
+            return Err(CodeGenError::Unsupported(format!(
+                "field '{}.{}': only numeric, enum and string keys are supported for Rust",
+                object.fully_qualified_name(),
+                key.name
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Generate TypeScript source code from a fully resolved FlatBuffers schema.
@@ -253,7 +385,7 @@ pub fn generate_typescript(
     schema: &ResolvedSchema,
     opts: &TsCodeGenOptions,
 ) -> Result<String, CodeGenError> {
-    schema.validate()?;
+    require_typescript_features(schema)?;
     let gen = TsGenerator::new(schema, opts);
     gen.generate()
 }
@@ -270,7 +402,7 @@ pub fn generate_typescript_modules(
     opts: &TsCodeGenOptions,
     root_name: &str,
 ) -> Result<Vec<TsFile>, CodeGenError> {
-    schema.validate()?;
+    require_typescript_features(schema)?;
     ts_gen::generate_modules(schema, opts, root_name)
 }
 
@@ -283,7 +415,7 @@ pub fn generate_python(
     schema: &ResolvedSchema,
     opts: &PythonCodeGenOptions,
 ) -> Result<String, CodeGenError> {
-    schema.validate()?;
+    require_common_features(schema)?;
     let gen = PythonGenerator::new(schema, opts);
     gen.generate()
 }
@@ -295,6 +427,7 @@ pub enum RuntimeLanguage {
     Swift,
     Java,
     Kotlin,
+    KotlinMultiplatform,
 }
 
 /// Describe the parts of `schema` that code generated for `language` cannot
@@ -304,14 +437,39 @@ pub fn runtime_language_warnings(
     language: RuntimeLanguage,
     gen_only_files: &Option<HashSet<String>>,
 ) -> Vec<String> {
-    let mut warnings = idl_model::service_warnings(schema, gen_only_files);
-    warnings.extend(match language {
-        RuntimeLanguage::Swift => swift_gen::enum_warnings(schema, gen_only_files),
+    match language {
+        RuntimeLanguage::Swift => flatc::swift::warnings(schema, gen_only_files),
         RuntimeLanguage::Java | RuntimeLanguage::Kotlin => {
             idl_model::union_warnings(schema, gen_only_files)
         }
-    });
-    warnings
+        RuntimeLanguage::KotlinMultiplatform => {
+            idl_model::multiplatform_key_warnings(schema, gen_only_files)
+        }
+    }
+}
+
+/// Describe the services of `schema`, for a language whose generator leaves
+/// them out.
+pub fn service_warnings(
+    schema: &ResolvedSchema,
+    gen_only_files: &Option<HashSet<String>>,
+) -> Vec<String> {
+    idl_model::service_warnings(schema, gen_only_files)
+}
+
+/// Describe the parts of `schema` for which the code that `opts` ask for does
+/// not compile or work. It is the same as that of the official `flatc`.
+pub fn swift_option_warnings(schema: &ResolvedSchema, opts: &SwiftCodeGenOptions) -> Vec<String> {
+    flatc::swift::option_warnings(schema, opts)
+}
+
+/// Describe what the code of [`generate_grpc`] for Swift gets wrong. It is the
+/// same as that of the official `flatc`.
+pub fn swift_grpc_warnings(
+    schema: &ResolvedSchema,
+    gen_only_files: &Option<HashSet<String>>,
+) -> Vec<String> {
+    flatc::swift_grpc_warnings(schema, gen_only_files)
 }
 
 /// Generate Swift source code from a fully resolved FlatBuffers schema.
@@ -322,8 +480,8 @@ pub fn generate_swift(
     schema: &ResolvedSchema,
     opts: &SwiftCodeGenOptions,
 ) -> Result<String, CodeGenError> {
-    schema.validate()?;
-    swift_gen::generate(schema, opts)
+    require_common_features(schema)?;
+    flatc::swift::generate(schema, opts)
 }
 
 /// Generate Java source code from a fully resolved FlatBuffers schema.
@@ -334,8 +492,24 @@ pub fn generate_java(
     schema: &ResolvedSchema,
     opts: &JavaCodeGenOptions,
 ) -> Result<Vec<GeneratedFile>, CodeGenError> {
-    schema.validate()?;
-    java_gen::generate(schema, opts)
+    require_common_features(schema)?;
+    let options = IdlOptions {
+        gen_only_files: opts.gen_only_files.clone(),
+        mutable_buffer: opts.gen_mutable,
+        generate_object_based_api: opts.gen_object_api,
+        object_prefix: opts.object_names.prefix.clone(),
+        object_suffix: opts.object_names.suffix.clone(),
+        one_file: opts.one_file.is_some(),
+        filename_extension: opts.filename_extension.clone().unwrap_or_default(),
+        java_package_prefix: opts.package_prefix.clone(),
+        gen_nullable: opts.gen_nullable,
+        gen_generated: opts.gen_generated,
+        java_checkerframework: opts.checkerframework,
+        java_primitive_has_method: opts.primitive_has_method,
+        ..IdlOptions::default()
+    };
+    let file_name = opts.one_file.as_deref().unwrap_or_default();
+    generate_flatc(schema, Language::Java, file_name, &options)
 }
 
 /// Generate Kotlin source code from a fully resolved FlatBuffers schema.
@@ -346,6 +520,20 @@ pub fn generate_kotlin(
     schema: &ResolvedSchema,
     opts: &KotlinCodeGenOptions,
 ) -> Result<Vec<GeneratedFile>, CodeGenError> {
-    schema.validate()?;
-    kotlin_gen::generate(schema, opts)
+    require_common_features(schema)?;
+    let options = IdlOptions {
+        gen_only_files: opts.gen_only_files.clone(),
+        mutable_buffer: opts.gen_mutable,
+        mini_reflect: if opts.reflect_names {
+            MiniReflect::TypesAndNames
+        } else {
+            MiniReflect::None
+        },
+        one_file: opts.one_file.is_some(),
+        filename_extension: opts.filename_extension.clone().unwrap_or_default(),
+        gen_jvmstatic: opts.gen_jvmstatic,
+        ..IdlOptions::default()
+    };
+    let file_name = opts.one_file.as_deref().unwrap_or_default();
+    generate_flatc(schema, Language::Kotlin, file_name, &options)
 }

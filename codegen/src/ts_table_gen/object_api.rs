@@ -17,8 +17,9 @@ pub(super) fn gen_unpack(
     name: &str,
 ) {
     let non_deprecated: Vec<_> = obj.fields.iter().filter(|f| !f.is_deprecated).collect();
-    w.block(&format!("unpack():{name}T"), |w| {
-        w.line(&format!("return new {name}T("));
+    let object = ts_names::object_type(name);
+    w.block(&format!("unpack():{object}"), |w| {
+        w.line(&format!("return new {object}("));
         w.indent();
         for (i, field) in non_deprecated.iter().enumerate() {
             let arg = unpack_field_expr(schema, field);
@@ -40,7 +41,8 @@ pub(super) fn gen_unpack_to(
     obj: &ResolvedObject,
     name: &str,
 ) {
-    w.block(&format!("unpackTo(_o:{name}T):void"), |w| {
+    let object = ts_names::object_type(name);
+    w.block(&format!("unpackTo(_o:{object}):void"), |w| {
         for field in &obj.fields {
             if field.is_deprecated {
                 continue;
@@ -55,13 +57,15 @@ pub(super) fn gen_unpack_to(
 fn unpack_field_expr(schema: &ResolvedSchema, field: &ResolvedField) -> String {
     let fname = ts_type_map::escape_ts_keyword(&ts_type_map::to_camel_case(&field.name));
     let bt = field.type_.base_type;
+    let null = ts_names::missing();
+    let accessor = ts_names::list_accessor(&fname);
 
     match bt {
         BaseType::BASE_TYPE_STRUCT => {
-            format!("(this.{fname}() !== null ? this.{fname}()!.unpack() : null)")
+            format!("(this.{fname}() !== {null} ? this.{fname}()!.unpack() : {null})")
         }
         BaseType::BASE_TYPE_TABLE => {
-            format!("(this.{fname}() !== null ? this.{fname}()!.unpack() : null)")
+            format!("(this.{fname}() !== {null} ? this.{fname}()!.unpack() : {null})")
         }
         BaseType::BASE_TYPE_STRING => {
             format!("this.{fname}()")
@@ -72,20 +76,18 @@ fn unpack_field_expr(schema: &ResolvedSchema, field: &ResolvedField) -> String {
                 et if type_map::is_scalar(et) => {
                     let ts_type = helpers::scalar_field_ts_type(schema, field, et);
                     format!(
-                        "this.bb!.createScalarList<{ts_type}>(this.{fname}.bind(this), this.{fname}Length())"
+                        "this.bb!.createScalarList<{ts_type}>({accessor}, this.{fname}Length())"
                     )
                 }
                 BaseType::BASE_TYPE_STRING => {
-                    format!(
-                        "this.bb!.createScalarList<string>(this.{fname}.bind(this), this.{fname}Length())"
-                    )
+                    format!("this.bb!.createScalarList<string>({accessor}, this.{fname}Length())")
                 }
                 BaseType::BASE_TYPE_TABLE => {
                     let idx = field_type_index(field).unwrap();
                     let table_name = ts_names::sym(schema, Sym::Obj(idx));
                     let table_t = ts_names::sym(schema, Sym::ObjT(idx));
                     format!(
-                        "this.bb!.createObjList<{table_name}, {table_t}>(this.{fname}.bind(this), this.{fname}Length())"
+                        "this.bb!.createObjList<{table_name}, {table_t}>({accessor}, this.{fname}Length())"
                     )
                 }
                 BaseType::BASE_TYPE_STRUCT => {
@@ -93,7 +95,7 @@ fn unpack_field_expr(schema: &ResolvedSchema, field: &ResolvedField) -> String {
                     let struct_name = ts_names::sym(schema, Sym::Obj(idx));
                     let struct_t = ts_names::sym(schema, Sym::ObjT(idx));
                     format!(
-                        "this.bb!.createObjList<{struct_name}, {struct_t}>(this.{fname}.bind(this), this.{fname}Length())"
+                        "this.bb!.createObjList<{struct_name}, {struct_t}>({accessor}, this.{fname}Length())"
                     )
                 }
                 BaseType::BASE_TYPE_UNION => unpack_union_vector_expr(schema, field, &fname),
@@ -114,7 +116,7 @@ fn unpack_field_expr(schema: &ResolvedSchema, field: &ResolvedField) -> String {
                     ""
                 };
                 format!(
-                    "(() => {{ const temp = {union_to}(this.{fname}Type(), (obj:any) => this.{fname}(obj)); if (temp === null) {{ return null; }}{string_case} return temp.unpack() }})()"
+                    "(() => {{ const temp = {union_to}(this.{fname}Type(), (obj:any) => this.{fname}(obj)); if (temp === {null}) {{ return {null}; }}{string_case} return temp.unpack() }})()"
                 )
             } else {
                 format!("this.{fname}()")
@@ -129,11 +131,12 @@ fn unpack_union_vector_expr(schema: &ResolvedSchema, field: &ResolvedField, fnam
     let enum_name = ts_names::sym(schema, Sym::Enum(enum_index));
     let union_list_to = ts_names::sym(schema, Sym::UnionListTo(enum_index));
     let mut value_types = helpers::union_object_api_value_types(schema, enum_index);
-    value_types.push("null".to_string());
+    let null = ts_names::missing();
+    value_types.push(null.to_string());
     let value_type = value_types.join("|");
 
     format!(
-        "(() => {{ const values:({value_type})[] = []; for (let i = 0; i < this.{fname}Length(); i++) {{ const type = this.{fname}Type(i); if (type === null || type === {enum_name}.NONE) {{ values.push(null); continue; }} const value = {union_list_to}(type, (index:number, obj:any) => this.{fname}(index, obj), i); values.push(value === null ? null : (typeof value === 'string' ? value : value.unpack())); }} return values; }})()"
+        "(() => {{ const values:({value_type})[] = []; for (let i = 0; i < this.{fname}Length(); i++) {{ const type = this.{fname}Type(i); if (type === {null} || type === {enum_name}.NONE) {{ values.push({null}); continue; }} const value = {union_list_to}(type, (index:number, obj:any) => this.{fname}(index, obj), i); values.push(value === {null} ? {null} : (typeof value === 'string' ? value : value.unpack())); }} return values; }})()"
     )
 }
 
@@ -144,7 +147,9 @@ pub(super) fn gen_object_api_class(
     name: &str,
 ) -> Result<(), CodeGenError> {
     validate_object_api_vectors(obj)?;
-    let t_name = format!("{name}T");
+    let method = &obj.name;
+    let t_name = ts_names::object_type(name);
+    let null = ts_names::missing();
 
     w.block(
         &format!("export class {t_name} implements flatbuffers.IGeneratedObject"),
@@ -180,6 +185,7 @@ pub(super) fn gen_object_api_class(
                 "pack(builder:flatbuffers.Builder):flatbuffers.Offset",
                 |w| {
                     // Pre-create strings and vectors
+                    let mut has_union_vector = false;
                     for field in &obj.fields {
                         if field.is_deprecated {
                             continue;
@@ -190,24 +196,40 @@ pub(super) fn gen_object_api_class(
                         match bt {
                             BaseType::BASE_TYPE_STRING => {
                                 w.line(&format!(
-                                    "const {fname} = (this.{fname} !== null ? builder.createString(this.{fname}!) : 0);"
+                                    "const {fname} = (this.{fname} !== {null} ? builder.createString(this.{fname}!) : 0);"
                                 ));
                             }
                             BaseType::BASE_TYPE_VECTOR => {
-                                gen_pack_vector(w, schema, field, &fname, name);
+                                let is_union =
+                                    field.type_.element_type == Some(BaseType::BASE_TYPE_UNION);
+                                // All union vectors share one scope, so only
+                                // the first one can have the plain name.
+                                let offsets = if is_union && has_union_vector {
+                                    format!("{fname}Offsets")
+                                } else {
+                                    "offsets".to_string()
+                                };
+                                has_union_vector |= is_union;
+                                gen_pack_vector(w, schema, field, &fname, name, &offsets);
                             }
                             // Tables and union values are serialized before
                             // the parent's startObject: the runtime refuses
                             // nested objects (upstream flatc does the same).
                             BaseType::BASE_TYPE_TABLE => {
                                 w.line(&format!(
-                                    "const {fname} = (this.{fname} !== null ? this.{fname}!.pack(builder) : 0);"
+                                    "const {fname} = (this.{fname} !== {null} ? this.{fname}!.pack(builder) : 0);"
                                 ));
                             }
                             BaseType::BASE_TYPE_UNION => {
-                                w.line(&format!(
-                                    "const {fname} = builder.createObjectOffset(this.{fname});"
-                                ));
+                                // Old versions of the runtime do not accept
+                                // `undefined`.
+                                let offset = format!("builder.createObjectOffset(this.{fname})");
+                                w.line(&match null {
+                                    "null" => format!("const {fname} = {offset};"),
+                                    _ => format!(
+                                        "const {fname} = (this.{fname} !== {null} ? {offset} : 0);"
+                                    ),
+                                });
                             }
                             _ => {}
                         }
@@ -215,7 +237,7 @@ pub(super) fn gen_object_api_class(
                     w.blank();
 
                     // Start the table
-                    w.line(&format!("{name}.start{name}(builder);"));
+                    w.line(&format!("{name}.start{method}(builder);"));
 
                     // Add each field
                     for field in &obj.fields {
@@ -232,7 +254,7 @@ pub(super) fn gen_object_api_class(
                             bt if type_map::is_scalar(bt) => {
                                 let is_optional = field.is_optional;
                                 if is_optional {
-                                    w.line(&format!("if (this.{fname} !== null)"));
+                                    w.line(&format!("if (this.{fname} !== {null})"));
                                     w.indent();
                                     w.line(&format!(
                                         "{name}.add{pascal}(builder, this.{fname});"
@@ -252,14 +274,14 @@ pub(super) fn gen_object_api_class(
                             }
                             BaseType::BASE_TYPE_STRUCT => {
                                 w.line(&format!(
-                                    "{name}.add{pascal}(builder, (this.{fname} !== null ? this.{fname}!.pack(builder) : 0));"
+                                    "{name}.add{pascal}(builder, (this.{fname} !== {null} ? this.{fname}!.pack(builder) : 0));"
                                 ));
                             }
                             _ => {}
                         }
                     }
 
-                    w.line(&format!("return {name}.end{name}(builder);"));
+                    w.line(&format!("return {name}.end{method}(builder);"));
                 },
             );
         },
@@ -297,6 +319,7 @@ fn gen_pack_vector(
     field: &ResolvedField,
     fname: &str,
     table_name: &str,
+    offsets: &str,
 ) {
     let et = field.type_.element_type_or_none();
     let pascal = ts_type_map::escape_ts_keyword(&ts_type_map::to_pascal_case(&field.name));
@@ -364,6 +387,7 @@ fn gen_pack_vector(
             let enum_index = field.type_.index.unwrap() as usize;
             let enum_name = ts_names::sym(schema, Sym::Enum(enum_index));
             let type_fname = format!("{fname}Type");
+            let null = ts_names::missing();
             w.block(
                 &format!("if (this.{type_fname}.length !== this.{fname}.length)"),
                 |w| {
@@ -372,33 +396,38 @@ fn gen_pack_vector(
                     ));
                 },
             );
-            w.line("const offsets: flatbuffers.Offset[] = [];");
+            w.line(&format!("const {offsets}: flatbuffers.Offset[] = [];"));
             w.block(&format!("for (let i = 0; i < this.{fname}.length; i++)"), |w| {
                 w.line(&format!("const type = this.{type_fname}[i]!;"));
                 w.line(&format!("const item = this.{fname}[i];"));
                 w.block(&format!("if (type === {enum_name}.NONE)"), |w| {
-                    w.block("if (item !== null)", |w| {
+                    w.block(&format!("if (item !== {null})"), |w| {
                         w.line(&format!(
-                            "throw new Error('{table_name}.{fname} requires null for a NONE union element');"
+                            "throw new Error('{table_name}.{fname} requires {null} for a NONE union element');"
                         ));
                     });
-                    w.line("offsets.push(0);");
+                    w.line(&format!("{offsets}.push(0);"));
                     w.line("continue;");
                 });
-                w.block("if (item === null)", |w| {
+                w.block(&format!("if (item === {null})"), |w| {
                     w.line(&format!(
                         "throw new Error('{table_name}.{fname} requires a value for a non-NONE union element');"
                     ));
                 });
-                w.line("offsets.push(typeof item === 'string' ? builder.createString(item) : item.pack(builder));");
+                w.line(&format!("{offsets}.push(typeof item === 'string' ? builder.createString(item) : item.pack(builder));"));
             });
             w.line(&format!(
-                "{table_name}.start{pascal}Vector(builder, offsets.length);"
+                "{table_name}.start{pascal}Vector(builder, {offsets}.length);"
             ));
-            w.block("for (let i = offsets.length - 1; i >= 0; i--)", |w| {
-                w.line("const offset = offsets[i]!;");
-                w.line("if (offset === 0) builder.addInt32(0); else builder.addOffset(offset);");
-            });
+            w.block(
+                &format!("for (let i = {offsets}.length - 1; i >= 0; i--)"),
+                |w| {
+                    w.line(&format!("const offset = {offsets}[i]!;"));
+                    w.line(
+                        "if (offset === 0) builder.addInt32(0); else builder.addOffset(offset);",
+                    );
+                },
+            );
             w.line(&format!("const {fname} = builder.endVector();"));
         }
         _ => unreachable!("vector element type was validated before generation"),

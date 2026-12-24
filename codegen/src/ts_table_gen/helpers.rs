@@ -13,12 +13,7 @@ pub(super) fn scalar_field_ts_type(
     field: &ResolvedField,
     bt: BaseType,
 ) -> String {
-    if type_map::has_type_index(field) {
-        let enum_idx = field_type_index(field).unwrap();
-        ts_names::sym(schema, Sym::Enum(enum_idx))
-    } else {
-        ts_type_map::scalar_ts_type(bt).to_string()
-    }
+    ts_names::scalar_type(schema, field, bt)
 }
 
 /// Get the TypeScript default value for a scalar field.
@@ -33,7 +28,7 @@ pub(super) fn scalar_default_value(
             .default_real
             .unwrap_or_else(|| field.default_integer.unwrap_or(0) as f64);
         ts_type_map::format_default_real_ts(val, bt)
-    } else if type_map::has_type_index(field) {
+    } else if type_map::has_type_index(field) && !ts_names::is_64_bit(bt) {
         // Enum default: check default_string first (e.g., "Blue"), format as EnumName.ValueName
         let enum_idx = field_type_index(field).unwrap();
         let enum_name = ts_names::sym(schema, Sym::Enum(enum_idx));
@@ -73,60 +68,40 @@ pub(super) fn object_api_field_type_and_default(
 ) -> (String, String) {
     let bt = field.type_.base_type;
     let is_optional = field.is_optional;
+    let null = ts_names::missing();
 
     match bt {
         bt if type_map::is_scalar(bt) => {
-            let ts_type = ts_type_map::scalar_ts_type(bt);
-
-            // Check for enum type
-            let type_name = if type_map::has_type_index(field) {
-                let enum_idx = field_type_index(field).unwrap();
-                ts_names::sym(schema, Sym::Enum(enum_idx))
-            } else {
-                ts_type.to_string()
-            };
+            let type_name = ts_names::scalar_type(schema, field, bt);
 
             if is_optional {
-                (format!("{type_name}|null"), "null".to_string())
+                (format!("{type_name}|{null}"), null.to_string())
             } else {
                 let default = scalar_default_value(field, bt, schema);
                 (type_name, default)
             }
         }
         BaseType::BASE_TYPE_STRING => {
-            let has_default = field.default_string.is_some();
-            if has_default {
-                let default_str = field.default_string.as_deref().unwrap_or("");
-                if default_str.is_empty() {
-                    ("string".to_string(), "''".to_string())
-                } else {
-                    ("string".to_string(), format!("'{default_str}'"))
-                }
+            if let Some(default) = &field.default_string {
+                ("string".to_string(), ts_type_map::string_literal(default))
             } else {
-                ("string|null".to_string(), "null".to_string())
+                (format!("string|{null}"), null.to_string())
             }
         }
         BaseType::BASE_TYPE_STRUCT => {
             let idx = field_type_index(field).unwrap();
             let struct_t = ts_names::sym(schema, Sym::ObjT(idx));
-            (format!("{struct_t}|null"), "null".to_string())
+            (format!("{struct_t}|{null}"), null.to_string())
         }
         BaseType::BASE_TYPE_TABLE => {
             let idx = field_type_index(field).unwrap();
             let table_t = ts_names::sym(schema, Sym::ObjT(idx));
-            (format!("{table_t}|null"), "null".to_string())
+            (format!("{table_t}|{null}"), null.to_string())
         }
         BaseType::BASE_TYPE_VECTOR => {
             let et = field.type_.element_type_or_none();
             let elem_type = match et {
-                et if type_map::is_scalar(et) => {
-                    if type_map::has_type_index(field) {
-                        let enum_idx = field_type_index(field).unwrap();
-                        ts_names::sym(schema, Sym::Enum(enum_idx))
-                    } else {
-                        ts_type_map::scalar_ts_type(et).to_string()
-                    }
-                }
+                et if type_map::is_scalar(et) => ts_names::scalar_type(schema, field, et),
                 BaseType::BASE_TYPE_STRING => "string".to_string(),
                 BaseType::BASE_TYPE_TABLE => {
                     let idx = field_type_index(field).unwrap();
@@ -139,7 +114,7 @@ pub(super) fn object_api_field_type_and_default(
                 BaseType::BASE_TYPE_UNION => {
                     let idx = field_type_index(field).unwrap();
                     let mut types = union_object_api_value_types(schema, idx);
-                    types.push("null".to_string());
+                    types.push(null.to_string());
                     types.join("|")
                 }
                 _ => "unknown".to_string(),
@@ -177,16 +152,16 @@ pub(super) fn object_api_field_type_and_default(
                     })
                     .collect();
                 if variant_types.is_empty() {
-                    ("null".to_string(), "null".to_string())
+                    (null.to_string(), null.to_string())
                 } else {
-                    let type_str = format!("{}|null", variant_types.join("|"));
-                    (type_str, "null".to_string())
+                    let type_str = format!("{}|{null}", variant_types.join("|"));
+                    (type_str, null.to_string())
                 }
             } else {
-                ("null".to_string(), "null".to_string())
+                (null.to_string(), null.to_string())
             }
         }
-        _ => ("unknown".to_string(), "null".to_string()),
+        _ => ("unknown".to_string(), null.to_string()),
     }
 }
 

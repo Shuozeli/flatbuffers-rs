@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::process::Command;
 
 fn run_flatc(test_name: &str, flags: &[&str], expected_files: &[&str]) {
@@ -62,7 +63,36 @@ fn run_flatc(test_name: &str, flags: &[&str], expected_files: &[&str]) {
 
 #[test]
 fn cli_generates_python() {
-    run_flatc("python_codegen", &["--python"], &["monster_generated.py"]);
+    run_flatc(
+        "python_codegen",
+        &["--python-models"],
+        &["monster_generated.py"],
+    );
+}
+
+#[test]
+fn cli_python_finds_nested_tables_in_a_namespace_named_like_a_keyword() {
+    // Arrange: the official compiler crashes on this.
+    let dir = tempfile::tempdir().unwrap();
+    let schema = dir.path().join("nested.fbs");
+    std::fs::write(
+        &schema,
+        r#"namespace lambda; table Inner {} table Outer { bytes:[ubyte] (nested_flatbuffer: "Inner"); }"#,
+    )
+    .unwrap();
+
+    // Act
+    let status = Command::new(env!("CARGO_BIN_EXE_flatc"))
+        .args(["--python", "-o"])
+        .arg(dir.path())
+        .arg(&schema)
+        .status()
+        .unwrap();
+
+    // Assert
+    assert!(status.success());
+    let code = std::fs::read_to_string(dir.path().join("lambda/Outer.py")).unwrap();
+    assert!(code.contains("return Inner.GetRootAs("), "{code}");
 }
 
 #[test]
@@ -144,25 +174,6 @@ fn cli_ts_module_barrels_export_only_their_own_input() {
 }
 
 #[test]
-fn cli_rejects_removed_dart_backend() {
-    // Arrange
-    let tmp = tempfile::tempdir().unwrap();
-    let schema = tmp.path().join("empty.fbs");
-    std::fs::write(&schema, "table Empty {}\n").unwrap();
-
-    // Act
-    let output = Command::new(env!("CARGO_BIN_EXE_flatc"))
-        .arg("--dart")
-        .arg(&schema)
-        .output()
-        .unwrap();
-
-    // Assert
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("unexpected argument '--dart'"));
-}
-
-#[test]
 fn cli_multi_input_codegen_isolates_each_output_for_every_language() {
     // Arrange
     let tmp = tempfile::tempdir().unwrap();
@@ -182,7 +193,7 @@ fn cli_multi_input_codegen_isolates_each_output_for_every_language() {
     for (flag, extension, extra) in [
         ("--rust", "rs", None),
         ("--ts", "ts", Some("--ts-flat-files")),
-        ("--python", "py", None),
+        ("--python-models", "py", None),
     ] {
         let out_dir = tmp.path().join(extension);
 
@@ -389,4 +400,51 @@ fn cli_rust_pluggable_buffer_generates_runtime_adapter() {
     assert!(generated.contains("flatc_rs_runtime"));
     assert!(generated.contains("FlatBufferRead"));
     assert!(generated.contains("root_as_monster_in"));
+}
+
+/// `cross_compat_test.rs` compiles this code, so it has to be what the
+/// compiler generates now. `UPDATE_GOLDEN=1` writes it.
+#[test]
+fn reference_rust_code_is_current() {
+    let reference = Path::new(env!("CARGO_MANIFEST_DIR")).join("../testdata/reference");
+    let schemas = reference.join("schemas");
+    let mut stale = Vec::new();
+    for (name, schema) in [
+        ("arrays_test", "arrays_test"),
+        ("include_test1", "include_test/include_test1"),
+        ("keyword_test", "keyword_test"),
+        ("monster_test", "monster_test"),
+        ("more_defaults", "more_defaults"),
+        ("namespace_test", "namespace_test/namespace_test2"),
+        ("optional_scalars", "optional_scalars"),
+        ("private_annotation_test", "private_annotation_test"),
+        ("rust_namer_test", "rust_namer_test"),
+    ] {
+        // Arrange
+        let out = tempfile::tempdir().unwrap();
+        let checked_in = reference.join(format!("flatc_rs_generated/{name}.rs"));
+
+        // Act
+        let output = Command::new(env!("CARGO_BIN_EXE_flatc"))
+            .args(["--rust", "--gen-object-api", "--gen-all"])
+            .args(["--gen-name-strings", "--no-warnings", "-I"])
+            .arg(schemas.join("include_test"))
+            .arg("-o")
+            .arg(out.path())
+            .arg(schemas.join(format!("{schema}.fbs")))
+            .output()
+            .unwrap();
+
+        // Assert
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{name}: {stderr}");
+        let file = schema.rsplit('/').next().unwrap();
+        let code = std::fs::read(out.path().join(format!("{file}_generated.rs"))).unwrap();
+        if std::env::var_os("UPDATE_GOLDEN").is_some_and(|v| v == "1") {
+            std::fs::write(&checked_in, code).unwrap();
+        } else if std::fs::read(&checked_in).unwrap() != code {
+            stale.push(name);
+        }
+    }
+    assert!(stale.is_empty(), "run with UPDATE_GOLDEN=1: {stale:?}");
 }

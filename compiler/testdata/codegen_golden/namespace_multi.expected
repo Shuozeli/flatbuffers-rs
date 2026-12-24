@@ -24,6 +24,10 @@ pub mod my_game {
   impl<'a> Root<'a> {
     pub const VT_NAME: ::flatbuffers::VOffsetT = 4;
 
+    pub const fn get_fully_qualified_name() -> &'static str {
+      "MyGame.Root"
+    }
+
     #[inline]
     pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
       Root { _tab: table }
@@ -131,7 +135,7 @@ pub mod my_game {
 
   impl Root<'_> {
     pub fn unpack(&self) -> RootT {
-      let name = self.name().map(|x| x.to_string());
+      let name = self.name().map(|x| alloc::string::ToString::to_string(x));
       RootT {
         name,
       }
@@ -251,6 +255,10 @@ pub mod my_game {
 
     impl<'a> Helper<'a> {
       pub const VT_COUNT: ::flatbuffers::VOffsetT = 4;
+
+      pub const fn get_fully_qualified_name() -> &'static str {
+        "MyGame.Example2.Helper"
+      }
 
       #[inline]
       pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {

@@ -2,31 +2,8 @@
 //! format (.bfbs).
 //!
 //! The .bfbs format is defined by `reflection.fbs` and uses the file identifier "BFBS".
-//! Serialization builds the binary using `flatbuffers::FlatBufferBuilder` with manual
-//! vtable field offsets. Deserialization uses the generated reflection reader types.
-//!
-//! ## Index Remapping (Serialization)
-//!
-//! The official `.bfbs` format requires objects and enums sorted alphabetically by
-//! fully-qualified name. However, our internal `Schema` stores them in declaration
-//! order (the order they appear in the `.fbs` file). This creates a mismatch:
-//! `Type.index` values in our schema point to declaration-order positions, but in
-//! the serialized `.bfbs` they must point to sorted positions.
-//!
-//! The remapping works in three steps:
-//!
-//! 1. **Sort**: Create sorted copies of objects and enums (by name).
-//!
-//! 2. **Build maps**: For each original index, record its new sorted position.
-//!    `obj_index_to_sorted[orig_idx] = sorted_pos` (same for enums).
-//!
-//! 3. **Remap on write**: When serializing a `Type`, look at its `base_type` to
-//!    decide which map to use:
-//!    - TABLE/STRUCT -> use `obj_index_to_sorted`
-//!    - UNION -> use `enum_index_to_sorted`
-//!    - VECTOR/ARRAY -> look at `element_type` to decide (e.g., vector-of-table
-//!      uses obj map, vector-of-enum uses enum map)
-//!    - Scalar enum types -> use `enum_index_to_sorted`
+//! `bfbs_writer.rs` has the serialization. Deserialization uses the generated
+//! reflection reader types.
 //!
 //! ## TABLE vs STRUCT Disambiguation (Deserialization)
 //!
@@ -36,13 +13,14 @@
 //! `is_struct` flag on the referenced object and corrects it to `BASE_TYPE_STRUCT`
 //! where needed.
 
-use flatbuffers::{FlatBufferBuilder, TableFinishedWIPOffset, WIPOffset};
-use flatc_rs_schema as schema;
-use flatc_rs_schema::resolved::{
-    ResolvedEnum, ResolvedEnumVal, ResolvedField, ResolvedObject, ResolvedRpcCall, ResolvedSchema,
-    ResolvedService, ResolvedType,
-};
+use std::path::Path;
 
+use flatc_rs_schema as schema;
+use flatc_rs_schema::resolved::ResolvedSchema;
+
+use crate::bfbs_writer;
+pub use crate::bfbs_writer::BfbsOptions;
+use crate::flat_builder::BuilderError;
 use crate::reflection::reflection as refl;
 
 // ---------------------------------------------------------------------------
@@ -55,6 +33,9 @@ pub enum BfbsError {
     #[error("invalid resolved schema: {0}")]
     Schema(#[from] schema::resolved::ResolveError),
 
+    #[error("cannot build the BFBS buffer: {0}")]
+    Build(#[from] BuilderError),
+
     #[error("invalid BFBS buffer: {0}")]
     Invalid(String),
 
@@ -66,617 +47,81 @@ pub enum BfbsError {
 }
 
 // ---------------------------------------------------------------------------
-// Vtable field offset constants (slot = 4 + 2 * field_index)
-// ---------------------------------------------------------------------------
-
-// Type table fields
-const TYPE_BASE_TYPE: flatbuffers::VOffsetT = 4;
-const TYPE_ELEMENT: flatbuffers::VOffsetT = 6;
-const TYPE_INDEX: flatbuffers::VOffsetT = 8;
-const TYPE_FIXED_LENGTH: flatbuffers::VOffsetT = 10;
-const TYPE_BASE_SIZE: flatbuffers::VOffsetT = 12;
-const TYPE_ELEMENT_SIZE: flatbuffers::VOffsetT = 14;
-
-// KeyValue table fields
-const KV_KEY: flatbuffers::VOffsetT = 4;
-const KV_VALUE: flatbuffers::VOffsetT = 6;
-
-// EnumVal table fields
-const ENUMVAL_NAME: flatbuffers::VOffsetT = 4;
-const ENUMVAL_VALUE: flatbuffers::VOffsetT = 6;
-const ENUMVAL_UNION_TYPE: flatbuffers::VOffsetT = 10;
-const ENUMVAL_DOCUMENTATION: flatbuffers::VOffsetT = 12;
-const ENUMVAL_ATTRIBUTES: flatbuffers::VOffsetT = 14;
-
-// Enum table fields
-const ENUM_NAME: flatbuffers::VOffsetT = 4;
-const ENUM_VALUES: flatbuffers::VOffsetT = 6;
-const ENUM_IS_UNION: flatbuffers::VOffsetT = 8;
-const ENUM_UNDERLYING_TYPE: flatbuffers::VOffsetT = 10;
-const ENUM_ATTRIBUTES: flatbuffers::VOffsetT = 12;
-const ENUM_DOCUMENTATION: flatbuffers::VOffsetT = 14;
-const ENUM_DECLARATION_FILE: flatbuffers::VOffsetT = 16;
-
-// Field table fields
-const FIELD_NAME: flatbuffers::VOffsetT = 4;
-const FIELD_TYPE: flatbuffers::VOffsetT = 6;
-const FIELD_ID: flatbuffers::VOffsetT = 8;
-const FIELD_OFFSET: flatbuffers::VOffsetT = 10;
-const FIELD_DEFAULT_INTEGER: flatbuffers::VOffsetT = 12;
-const FIELD_DEFAULT_REAL: flatbuffers::VOffsetT = 14;
-const FIELD_DEPRECATED: flatbuffers::VOffsetT = 16;
-const FIELD_REQUIRED: flatbuffers::VOffsetT = 18;
-const FIELD_KEY: flatbuffers::VOffsetT = 20;
-const FIELD_ATTRIBUTES: flatbuffers::VOffsetT = 22;
-const FIELD_DOCUMENTATION: flatbuffers::VOffsetT = 24;
-const FIELD_OPTIONAL: flatbuffers::VOffsetT = 26;
-const FIELD_PADDING: flatbuffers::VOffsetT = 28;
-const FIELD_OFFSET64: flatbuffers::VOffsetT = 30;
-
-// Object table fields
-const OBJECT_NAME: flatbuffers::VOffsetT = 4;
-const OBJECT_FIELDS: flatbuffers::VOffsetT = 6;
-const OBJECT_IS_STRUCT: flatbuffers::VOffsetT = 8;
-const OBJECT_MINALIGN: flatbuffers::VOffsetT = 10;
-const OBJECT_BYTESIZE: flatbuffers::VOffsetT = 12;
-const OBJECT_ATTRIBUTES: flatbuffers::VOffsetT = 14;
-const OBJECT_DOCUMENTATION: flatbuffers::VOffsetT = 16;
-const OBJECT_DECLARATION_FILE: flatbuffers::VOffsetT = 18;
-
-// RPCCall table fields
-const RPCCALL_NAME: flatbuffers::VOffsetT = 4;
-const RPCCALL_REQUEST: flatbuffers::VOffsetT = 6;
-const RPCCALL_RESPONSE: flatbuffers::VOffsetT = 8;
-const RPCCALL_ATTRIBUTES: flatbuffers::VOffsetT = 10;
-const RPCCALL_DOCUMENTATION: flatbuffers::VOffsetT = 12;
-
-// Service table fields
-const SERVICE_NAME: flatbuffers::VOffsetT = 4;
-const SERVICE_CALLS: flatbuffers::VOffsetT = 6;
-const SERVICE_ATTRIBUTES: flatbuffers::VOffsetT = 8;
-const SERVICE_DOCUMENTATION: flatbuffers::VOffsetT = 10;
-const SERVICE_DECLARATION_FILE: flatbuffers::VOffsetT = 12;
-
-// SchemaFile table fields
-const SCHEMAFILE_FILENAME: flatbuffers::VOffsetT = 4;
-const SCHEMAFILE_INCLUDED_FILENAMES: flatbuffers::VOffsetT = 6;
-
-// Schema table fields
-const SCHEMA_OBJECTS: flatbuffers::VOffsetT = 4;
-const SCHEMA_ENUMS: flatbuffers::VOffsetT = 6;
-const SCHEMA_FILE_IDENT: flatbuffers::VOffsetT = 8;
-const SCHEMA_FILE_EXT: flatbuffers::VOffsetT = 10;
-const SCHEMA_ROOT_TABLE: flatbuffers::VOffsetT = 12;
-const SCHEMA_SERVICES: flatbuffers::VOffsetT = 14;
-const SCHEMA_ADVANCED_FEATURES: flatbuffers::VOffsetT = 16;
-const SCHEMA_FBS_FILES: flatbuffers::VOffsetT = 18;
-
-/// Finished table offset alias.
-type TOff = WIPOffset<TableFinishedWIPOffset>;
-
-/// Index remapping tables for serialization.
-/// BFBS requires objects and enums sorted by name; Type.index values must
-/// reference sorted positions, not original declaration-order positions.
-struct IndexMaps<'a> {
-    obj_index_to_sorted: &'a [usize],
-    enum_index_to_sorted: &'a [usize],
-}
-
-// ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
 
-/// Serialize a compiled Schema into the .bfbs binary format.
+/// Prepare the source file names in a schema for a `.bfbs` file, as `flatc`
+/// does: relative to `project_root`, such as `//dir/file.fbs`, or absolute.
+/// Without a project root they are left out, so that no path of the machine
+/// ends up in the file.
+pub fn set_project_root(
+    schema: &mut ResolvedSchema,
+    project_root: Option<&Path>,
+    absolute_paths: bool,
+) {
+    let rename = |file: &str| -> Option<String> {
+        let root = project_root?;
+        if absolute_paths {
+            return Some(file.to_string());
+        }
+        Some(relative_to_root(root, Path::new(file)))
+    };
+    let objects = schema.objects.iter_mut().map(|o| &mut o.declaration_file);
+    let enums = schema.enums.iter_mut().map(|e| &mut e.declaration_file);
+    let services = schema.services.iter_mut().map(|s| &mut s.declaration_file);
+    for file in objects.chain(enums).chain(services) {
+        *file = file.as_deref().and_then(rename);
+    }
+    if project_root.is_none() {
+        schema.fbs_files.clear();
+    }
+    schema.fbs_files.sort_by(|a, b| a.filename.cmp(&b.filename));
+    for file in &mut schema.fbs_files {
+        file.included_filenames.sort();
+        file.filename = file.filename.as_deref().and_then(rename);
+        file.included_filenames = file
+            .included_filenames
+            .iter()
+            .filter_map(|name| rename(name))
+            .collect();
+    }
+}
+
+/// `//` and the path from `root` to `file`, with `/` between directories.
+fn relative_to_root(root: &Path, file: &Path) -> String {
+    let common = root
+        .components()
+        .zip(file.components())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let up = std::iter::repeat_n("..".to_string(), root.components().count() - common);
+    let down = file
+        .components()
+        .skip(common)
+        .map(|part| part.as_os_str().to_string_lossy().to_string());
+    format!("//{}", up.chain(down).collect::<Vec<_>>().join("/"))
+}
+
+/// Serialize a compiled Schema into the .bfbs binary format, with its doc
+/// comments and all of its attributes.
 ///
 /// The output is a valid FlatBuffer with file identifier "BFBS" conforming to
 /// the official `reflection.fbs` schema.
 pub fn serialize_schema(schema: &ResolvedSchema) -> Result<Vec<u8>, BfbsError> {
+    let options = BfbsOptions {
+        comments: true,
+        builtins: true,
+    };
+    serialize_schema_with_options(schema, options)
+}
+
+/// Like [`serialize_schema`], with only what the options ask for.
+pub fn serialize_schema_with_options(
+    schema: &ResolvedSchema,
+    options: BfbsOptions,
+) -> Result<Vec<u8>, BfbsError> {
     schema.validate()?;
-    let mut b = FlatBufferBuilder::with_capacity(4096);
-
-    // Sort objects and enums by name (reflection.fbs requires sorted vectors).
-    let mut sorted_objects: Vec<(usize, &ResolvedObject)> =
-        schema.objects.iter().enumerate().collect();
-    sorted_objects.sort_by(|a, b| resolved_obj_name(a.1).cmp(resolved_obj_name(b.1)));
-
-    let mut sorted_enums: Vec<(usize, &ResolvedEnum)> = schema.enums.iter().enumerate().collect();
-    sorted_enums.sort_by(|a, b| resolved_enum_name(a.1).cmp(resolved_enum_name(b.1)));
-
-    // Mapping from original index -> sorted position (for Type.index remapping).
-    let mut obj_index_to_sorted: Vec<usize> = vec![0; schema.objects.len()];
-    for (sorted_pos, &(orig_idx, _)) in sorted_objects.iter().enumerate() {
-        obj_index_to_sorted[orig_idx] = sorted_pos;
-    }
-    let mut enum_index_to_sorted: Vec<usize> = vec![0; schema.enums.len()];
-    for (sorted_pos, &(orig_idx, _)) in sorted_enums.iter().enumerate() {
-        enum_index_to_sorted[orig_idx] = sorted_pos;
-    }
-    let index_maps = IndexMaps {
-        obj_index_to_sorted: &obj_index_to_sorted,
-        enum_index_to_sorted: &enum_index_to_sorted,
-    };
-
-    // --- Serialize objects ---
-    let obj_offs: Vec<TOff> = sorted_objects
-        .iter()
-        .map(|(_, obj)| write_resolved_object(&mut b, obj, &index_maps))
-        .collect();
-    let objects_vec = b.create_vector(&obj_offs);
-
-    // --- Serialize enums ---
-    let enum_offs: Vec<TOff> = sorted_enums
-        .iter()
-        .map(|(_, e)| write_resolved_enum(&mut b, e, &index_maps))
-        .collect();
-    let enums_vec = b.create_vector(&enum_offs);
-
-    // --- Serialize services ---
-    let svc_offs: Vec<TOff> = schema
-        .services
-        .iter()
-        .map(|svc| write_resolved_service(&mut b, svc, &schema.objects, &index_maps))
-        .collect();
-    let services_vec = if svc_offs.is_empty() {
-        None
-    } else {
-        Some(b.create_vector(&svc_offs))
-    };
-
-    // --- Serialize fbs_files ---
-    let fbs_offs: Vec<TOff> = schema
-        .fbs_files
-        .iter()
-        .map(|f| write_schema_file(&mut b, f))
-        .collect();
-    let fbs_vec = if fbs_offs.is_empty() {
-        None
-    } else {
-        Some(b.create_vector(&fbs_offs))
-    };
-
-    // --- Serialize string fields ---
-    let file_ident = schema.file_ident.as_deref().map(|s| b.create_string(s));
-    let file_ext = schema.file_ext.as_deref().map(|s| b.create_string(s));
-
-    // --- Find root_table offset ---
-    let root_table_off: Option<TOff> = schema
-        .root_table_index
-        .map(|idx| obj_offs[obj_index_to_sorted[idx]]);
-
-    // --- Build Schema table ---
-    let start = b.start_table();
-    b.push_slot_always(SCHEMA_OBJECTS, objects_vec);
-    b.push_slot_always(SCHEMA_ENUMS, enums_vec);
-    if let Some(fi) = file_ident {
-        b.push_slot_always(SCHEMA_FILE_IDENT, fi);
-    }
-    if let Some(fe) = file_ext {
-        b.push_slot_always(SCHEMA_FILE_EXT, fe);
-    }
-    if let Some(rt) = root_table_off {
-        b.push_slot_always(SCHEMA_ROOT_TABLE, rt);
-    }
-    if let Some(svcs) = services_vec {
-        b.push_slot_always(SCHEMA_SERVICES, svcs);
-    }
-    if schema.advanced_features.0 != 0 {
-        b.push_slot::<u64>(SCHEMA_ADVANCED_FEATURES, schema.advanced_features.0, 0);
-    }
-    if let Some(fbs) = fbs_vec {
-        b.push_slot_always(SCHEMA_FBS_FILES, fbs);
-    }
-    let schema_offset = b.end_table(start);
-
-    b.finish(schema_offset, Some("BFBS"));
-    Ok(b.finished_data().to_vec())
-}
-
-// ---------------------------------------------------------------------------
-// Table writers -- each returns a finished table offset (TOff)
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// Resolved type writers (for serialization from ResolvedSchema)
-// ---------------------------------------------------------------------------
-
-fn write_resolved_type(
-    b: &mut FlatBufferBuilder<'_>,
-    ty: &ResolvedType,
-    maps: &IndexMaps<'_>,
-) -> TOff {
-    let bt = ty.base_type;
-    let et = ty.element_type.unwrap_or(schema::BaseType::BASE_TYPE_NONE);
-
-    // Remap Type.index from declaration order to sorted order.
-    let index = match ty.index {
-        Some(idx) if idx >= 0 => {
-            let i = idx as usize;
-            match bt {
-                schema::BaseType::BASE_TYPE_TABLE | schema::BaseType::BASE_TYPE_STRUCT => {
-                    if i < maps.obj_index_to_sorted.len() {
-                        maps.obj_index_to_sorted[i] as i32
-                    } else {
-                        idx
-                    }
-                }
-                schema::BaseType::BASE_TYPE_UNION => {
-                    if i < maps.enum_index_to_sorted.len() {
-                        maps.enum_index_to_sorted[i] as i32
-                    } else {
-                        idx
-                    }
-                }
-                schema::BaseType::BASE_TYPE_VECTOR
-                | schema::BaseType::BASE_TYPE_ARRAY
-                | schema::BaseType::BASE_TYPE_VECTOR64 => match et {
-                    schema::BaseType::BASE_TYPE_TABLE | schema::BaseType::BASE_TYPE_STRUCT => {
-                        if i < maps.obj_index_to_sorted.len() {
-                            maps.obj_index_to_sorted[i] as i32
-                        } else {
-                            idx
-                        }
-                    }
-                    schema::BaseType::BASE_TYPE_UNION => {
-                        if i < maps.enum_index_to_sorted.len() {
-                            maps.enum_index_to_sorted[i] as i32
-                        } else {
-                            idx
-                        }
-                    }
-                    _ => {
-                        if i < maps.enum_index_to_sorted.len() {
-                            maps.enum_index_to_sorted[i] as i32
-                        } else {
-                            idx
-                        }
-                    }
-                },
-                _ => {
-                    if i < maps.enum_index_to_sorted.len() {
-                        maps.enum_index_to_sorted[i] as i32
-                    } else {
-                        idx
-                    }
-                }
-            }
-        }
-        Some(idx) => idx,
-        None => -1,
-    };
-
-    let start = b.start_table();
-    b.push_slot::<u8>(TYPE_BASE_TYPE, bt.to_reflection_byte(), 0);
-    b.push_slot::<u8>(TYPE_ELEMENT, et.to_reflection_byte(), 0);
-    b.push_slot::<i32>(TYPE_INDEX, index, -1);
-    b.push_slot::<u16>(TYPE_FIXED_LENGTH, ty.fixed_length.unwrap_or(0) as u16, 0);
-    b.push_slot::<u32>(TYPE_BASE_SIZE, ty.base_size.unwrap_or(4), 4);
-    b.push_slot::<u32>(TYPE_ELEMENT_SIZE, ty.element_size.unwrap_or(0), 0);
-    b.end_table(start)
-}
-
-fn write_resolved_enum_val(
-    b: &mut FlatBufferBuilder<'_>,
-    ev: &ResolvedEnumVal,
-    maps: &IndexMaps<'_>,
-) -> TOff {
-    let name = b.create_string(&ev.name);
-    let union_type = ev
-        .union_type
-        .as_ref()
-        .map(|t| write_resolved_type(b, t, maps));
-    let doc = ev.documentation.as_ref().and_then(|d| write_doc_vec(b, d));
-    let attrs = ev.attributes.as_ref().and_then(|a| write_attrs_vec(b, a));
-
-    let start = b.start_table();
-    b.push_slot_always(ENUMVAL_NAME, name);
-    b.push_slot::<i64>(ENUMVAL_VALUE, ev.value, 0);
-    if let Some(ut) = union_type {
-        b.push_slot_always(ENUMVAL_UNION_TYPE, ut);
-    }
-    if let Some(d) = doc {
-        b.push_slot_always(ENUMVAL_DOCUMENTATION, d);
-    }
-    if let Some(a) = attrs {
-        b.push_slot_always(ENUMVAL_ATTRIBUTES, a);
-    }
-    b.end_table(start)
-}
-
-fn write_resolved_enum(
-    b: &mut FlatBufferBuilder<'_>,
-    e: &ResolvedEnum,
-    maps: &IndexMaps<'_>,
-) -> TOff {
-    let fq_name = fq_resolved_enum_name(e);
-    let name = b.create_string(&fq_name);
-
-    let mut sorted_vals: Vec<&ResolvedEnumVal> = e.values.iter().collect();
-    sorted_vals.sort_by_key(|v| v.value);
-    let val_offs: Vec<TOff> = sorted_vals
-        .iter()
-        .map(|v| write_resolved_enum_val(b, v, maps))
-        .collect();
-    let values_vec = b.create_vector(&val_offs);
-
-    let underlying = write_resolved_type(b, &e.underlying_type, maps);
-    let attrs = e.attributes.as_ref().and_then(|a| write_attrs_vec(b, a));
-    let doc = e.documentation.as_ref().and_then(|d| write_doc_vec(b, d));
-    let decl_file = e.declaration_file.as_deref().map(|s| b.create_string(s));
-
-    let start = b.start_table();
-    b.push_slot_always(ENUM_NAME, name);
-    b.push_slot_always(ENUM_VALUES, values_vec);
-    b.push_slot::<bool>(ENUM_IS_UNION, e.is_union, false);
-    b.push_slot_always(ENUM_UNDERLYING_TYPE, underlying);
-    if let Some(a) = attrs {
-        b.push_slot_always(ENUM_ATTRIBUTES, a);
-    }
-    if let Some(d) = doc {
-        b.push_slot_always(ENUM_DOCUMENTATION, d);
-    }
-    if let Some(df) = decl_file {
-        b.push_slot_always(ENUM_DECLARATION_FILE, df);
-    }
-    b.end_table(start)
-}
-
-fn write_resolved_field(
-    b: &mut FlatBufferBuilder<'_>,
-    field: &ResolvedField,
-    maps: &IndexMaps<'_>,
-) -> TOff {
-    let name = b.create_string(&field.name);
-    let field_type = write_resolved_type(b, &field.type_, maps);
-    let attrs = field
-        .attributes
-        .as_ref()
-        .and_then(|a| write_attrs_vec(b, a));
-    let doc = field
-        .documentation
-        .as_ref()
-        .and_then(|d| write_doc_vec(b, d));
-
-    let start = b.start_table();
-    b.push_slot_always(FIELD_NAME, name);
-    b.push_slot_always(FIELD_TYPE, field_type);
-    b.push_slot::<u16>(FIELD_ID, field.id.unwrap_or(0) as u16, 0);
-    b.push_slot::<u16>(FIELD_OFFSET, field.offset.unwrap_or(0) as u16, 0);
-    b.push_slot::<i64>(FIELD_DEFAULT_INTEGER, field.default_integer.unwrap_or(0), 0);
-    b.push_slot::<f64>(FIELD_DEFAULT_REAL, field.default_real.unwrap_or(0.0), 0.0);
-    b.push_slot::<bool>(FIELD_DEPRECATED, field.is_deprecated, false);
-    b.push_slot::<bool>(FIELD_REQUIRED, field.is_required, false);
-    b.push_slot::<bool>(FIELD_KEY, field.is_key, false);
-    if let Some(a) = attrs {
-        b.push_slot_always(FIELD_ATTRIBUTES, a);
-    }
-    if let Some(d) = doc {
-        b.push_slot_always(FIELD_DOCUMENTATION, d);
-    }
-    b.push_slot::<bool>(FIELD_OPTIONAL, field.is_optional, false);
-    b.push_slot::<u16>(FIELD_PADDING, field.padding.unwrap_or(0) as u16, 0);
-    b.push_slot::<bool>(FIELD_OFFSET64, field.is_offset_64, false);
-    b.end_table(start)
-}
-
-fn write_resolved_object(
-    b: &mut FlatBufferBuilder<'_>,
-    obj: &ResolvedObject,
-    maps: &IndexMaps<'_>,
-) -> TOff {
-    let fq_name = fq_resolved_obj_name(obj);
-    let name = b.create_string(&fq_name);
-
-    // Fields sorted by name (reflection.fbs requires sorted fields)
-    let mut sorted_fields: Vec<&ResolvedField> = obj.fields.iter().collect();
-    sorted_fields.sort_by(|a, b| a.name.cmp(&b.name));
-    let field_offs: Vec<TOff> = sorted_fields
-        .iter()
-        .map(|f| write_resolved_field(b, f, maps))
-        .collect();
-    let fields_vec = b.create_vector(&field_offs);
-
-    let attrs = obj.attributes.as_ref().and_then(|a| write_attrs_vec(b, a));
-    let doc = obj.documentation.as_ref().and_then(|d| write_doc_vec(b, d));
-    let decl_file = obj.declaration_file.as_deref().map(|s| b.create_string(s));
-
-    let start = b.start_table();
-    b.push_slot_always(OBJECT_NAME, name);
-    b.push_slot_always(OBJECT_FIELDS, fields_vec);
-    b.push_slot::<bool>(OBJECT_IS_STRUCT, obj.is_struct, false);
-    b.push_slot::<i32>(OBJECT_MINALIGN, obj.min_align.unwrap_or(0), 0);
-    b.push_slot::<i32>(OBJECT_BYTESIZE, obj.byte_size.unwrap_or(0), 0);
-    if let Some(a) = attrs {
-        b.push_slot_always(OBJECT_ATTRIBUTES, a);
-    }
-    if let Some(d) = doc {
-        b.push_slot_always(OBJECT_DOCUMENTATION, d);
-    }
-    if let Some(df) = decl_file {
-        b.push_slot_always(OBJECT_DECLARATION_FILE, df);
-    }
-    b.end_table(start)
-}
-
-fn write_resolved_rpc_call(
-    b: &mut FlatBufferBuilder<'_>,
-    call: &ResolvedRpcCall,
-    objects: &[ResolvedObject],
-    maps: &IndexMaps<'_>,
-) -> TOff {
-    let name = b.create_string(&call.name);
-    let request = write_resolved_object(b, &objects[call.request_index], maps);
-    let response = write_resolved_object(b, &objects[call.response_index], maps);
-    let attrs = call.attributes.as_ref().and_then(|a| write_attrs_vec(b, a));
-    let doc = call
-        .documentation
-        .as_ref()
-        .and_then(|d| write_doc_vec(b, d));
-
-    let start = b.start_table();
-    b.push_slot_always(RPCCALL_NAME, name);
-    b.push_slot_always(RPCCALL_REQUEST, request);
-    b.push_slot_always(RPCCALL_RESPONSE, response);
-    if let Some(a) = attrs {
-        b.push_slot_always(RPCCALL_ATTRIBUTES, a);
-    }
-    if let Some(d) = doc {
-        b.push_slot_always(RPCCALL_DOCUMENTATION, d);
-    }
-    b.end_table(start)
-}
-
-fn write_resolved_service(
-    b: &mut FlatBufferBuilder<'_>,
-    svc: &ResolvedService,
-    objects: &[ResolvedObject],
-    maps: &IndexMaps<'_>,
-) -> TOff {
-    let fq_name = fq_resolved_svc_name(svc);
-    let name = b.create_string(&fq_name);
-
-    let call_offs: Vec<TOff> = svc
-        .calls
-        .iter()
-        .map(|c| write_resolved_rpc_call(b, c, objects, maps))
-        .collect();
-    let calls_vec = if call_offs.is_empty() {
-        None
-    } else {
-        Some(b.create_vector(&call_offs))
-    };
-    let attrs = svc.attributes.as_ref().and_then(|a| write_attrs_vec(b, a));
-    let doc = svc.documentation.as_ref().and_then(|d| write_doc_vec(b, d));
-    let decl_file = svc.declaration_file.as_deref().map(|s| b.create_string(s));
-
-    let start = b.start_table();
-    b.push_slot_always(SERVICE_NAME, name);
-    if let Some(c) = calls_vec {
-        b.push_slot_always(SERVICE_CALLS, c);
-    }
-    if let Some(a) = attrs {
-        b.push_slot_always(SERVICE_ATTRIBUTES, a);
-    }
-    if let Some(d) = doc {
-        b.push_slot_always(SERVICE_DOCUMENTATION, d);
-    }
-    if let Some(df) = decl_file {
-        b.push_slot_always(SERVICE_DECLARATION_FILE, df);
-    }
-    b.end_table(start)
-}
-
-fn write_schema_file(b: &mut FlatBufferBuilder<'_>, sf: &schema::SchemaFile) -> TOff {
-    let filename = sf.filename.as_deref().map(|s| b.create_string(s));
-    let included = if sf.included_filenames.is_empty() {
-        None
-    } else {
-        let strs: Vec<_> = sf
-            .included_filenames
-            .iter()
-            .map(|s| b.create_string(s))
-            .collect();
-        Some(b.create_vector(&strs))
-    };
-
-    let start = b.start_table();
-    if let Some(f) = filename {
-        b.push_slot_always(SCHEMAFILE_FILENAME, f);
-    }
-    if let Some(inc) = included {
-        b.push_slot_always(SCHEMAFILE_INCLUDED_FILENAMES, inc);
-    }
-    b.end_table(start)
-}
-
-// ---------------------------------------------------------------------------
-// Vector helpers for attributes and documentation
-// ---------------------------------------------------------------------------
-
-fn write_key_value(b: &mut FlatBufferBuilder<'_>, kv: &schema::KeyValue) -> TOff {
-    let key = kv.key.as_deref().map(|s| b.create_string(s));
-    let value = kv.value.as_deref().map(|s| b.create_string(s));
-
-    let start = b.start_table();
-    if let Some(k) = key {
-        b.push_slot_always(KV_KEY, k);
-    }
-    if let Some(v) = value {
-        b.push_slot_always(KV_VALUE, v);
-    }
-    b.end_table(start)
-}
-
-/// Serialize an Attributes list into a vector of KeyValue tables.
-/// Returns None if there are no entries.
-fn write_attrs_vec<'a>(
-    b: &mut FlatBufferBuilder<'a>,
-    attrs: &schema::Attributes,
-) -> Option<WIPOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<TableFinishedWIPOffset>>>>
-{
-    if attrs.entries.is_empty() {
-        return None;
-    }
-    let offs: Vec<TOff> = attrs
-        .entries
-        .iter()
-        .map(|kv| write_key_value(b, kv))
-        .collect();
-    Some(b.create_vector(&offs))
-}
-
-/// Serialize a Documentation list into a vector of strings.
-/// Returns None if there are no lines.
-fn write_doc_vec<'a>(
-    b: &mut FlatBufferBuilder<'a>,
-    doc: &schema::Documentation,
-) -> Option<WIPOffset<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<&'a str>>>> {
-    if doc.lines.is_empty() {
-        return None;
-    }
-    let offs: Vec<_> = doc.lines.iter().map(|s| b.create_string(s)).collect();
-    Some(b.create_vector(&offs))
-}
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-fn resolved_obj_name(obj: &ResolvedObject) -> &str {
-    &obj.name
-}
-
-fn resolved_enum_name(e: &ResolvedEnum) -> &str {
-    &e.name
-}
-
-fn fq_resolved_obj_name(obj: &ResolvedObject) -> String {
-    let name = &obj.name;
-    match &obj.namespace {
-        Some(ns) if !ns.namespace.as_deref().unwrap_or("").is_empty() => {
-            format!("{}.{}", ns.namespace.as_deref().unwrap_or(""), name)
-        }
-        _ => name.to_string(),
-    }
-}
-
-fn fq_resolved_enum_name(e: &ResolvedEnum) -> String {
-    let name = &e.name;
-    match &e.namespace {
-        Some(ns) if !ns.namespace.as_deref().unwrap_or("").is_empty() => {
-            format!("{}.{}", ns.namespace.as_deref().unwrap_or(""), name)
-        }
-        _ => name.to_string(),
-    }
-}
-
-fn fq_resolved_svc_name(svc: &ResolvedService) -> String {
-    let name = &svc.name;
-    match &svc.namespace {
-        Some(ns) if !ns.namespace.as_deref().unwrap_or("").is_empty() => {
-            format!("{}.{}", ns.namespace.as_deref().unwrap_or(""), name)
-        }
-        _ => name.to_string(),
-    }
+    Ok(bfbs_writer::write(schema, options)?)
 }
 
 // ---------------------------------------------------------------------------
@@ -735,6 +180,8 @@ pub fn deserialize_resolved_schema(buf: &[u8]) -> Result<ResolvedSchema, BfbsErr
         out_enums.push(read_enum(&enums_vec.get(i), &is_struct_flags)?);
     }
 
+    restore_union_types(&mut out_objects, &out_enums);
+
     // Convert services
     let mut out_services: Vec<schema::Service> = Vec::new();
     if let Some(svcs) = root.services() {
@@ -781,8 +228,8 @@ pub fn deserialize_resolved_schema(buf: &[u8]) -> Result<ResolvedSchema, BfbsErr
     let parsed = schema::Schema {
         objects: out_objects,
         enums: out_enums,
-        file_ident: root.file_ident().map(|s| s.to_string()),
-        file_ext: root.file_ext().map(|s| s.to_string()),
+        file_ident: read_name(root.file_ident()),
+        file_ext: read_name(root.file_ext()),
         root_table,
         root_table_index,
         services: out_services,
@@ -853,6 +300,35 @@ fn resolve_rpc_indices(
         }
     }
     Ok(())
+}
+
+/// The type field of a union is a `UType` in a `.bfbs`, but has the underlying
+/// type of the union in a schema.
+fn restore_union_types(objects: &mut [schema::Object], enums: &[schema::Enum]) {
+    let is_union_type =
+        |ty: Option<schema::BaseType>| ty == Some(schema::BaseType::BASE_TYPE_U_TYPE);
+    let fields = objects.iter_mut().flat_map(|object| &mut object.fields);
+    for ty in fields.filter_map(|field| field.type_.as_mut()) {
+        let index = ty.index.and_then(|index| usize::try_from(index).ok());
+        let enum_def = index.and_then(|index| enums.get(index));
+        let underlying = enum_def.and_then(|enum_def| enum_def.underlying_type.as_ref());
+        let Some(underlying) = underlying.and_then(|underlying| underlying.base_type) else {
+            continue;
+        };
+        let size = underlying.scalar_byte_size() as u32;
+        if is_union_type(ty.base_type) {
+            ty.base_type = Some(underlying);
+            ty.base_size = Some(size);
+        } else if is_union_type(ty.element_type) {
+            ty.element_type = Some(underlying);
+            ty.element_size = Some(size);
+        }
+    }
+}
+
+/// `flatc` writes an empty string for a name that is not set.
+fn read_name(name: Option<&str>) -> Option<String> {
+    name.filter(|name| !name.is_empty()).map(str::to_string)
 }
 
 /// Split a fully-qualified name like "MyGame.Example.Monster" into
@@ -957,6 +433,7 @@ fn read_field(
     let offset = field.offset();
     let default_integer = field.default_integer();
     let default_real = field.default_real();
+    let is_scalar = ty.base_type.is_some_and(|base_type| base_type.is_scalar());
 
     Ok(schema::Field {
         name: Some(field.name().to_string()),
@@ -982,7 +459,8 @@ fn read_field(
         is_deprecated: field.deprecated(),
         is_required: field.required(),
         is_key: field.key(),
-        is_optional: field.optional(),
+        // Only optional scalars are marked in a resolved schema.
+        is_optional: field.optional() && is_scalar,
         attributes: read_attributes(field.attributes()),
         documentation: read_documentation(field.documentation()),
         padding: if field.padding() != 0 {
@@ -1013,6 +491,14 @@ fn read_object(
     }
     // Sort fields by id to restore original declaration order
     fields.sort_by_key(|f| f.id.unwrap_or(0));
+    if let Some(id) = fields.last().and_then(|field| field.id) {
+        if id as usize >= fields.len() {
+            return Err(BfbsError::Invalid(format!(
+                "field id {id} of '{fq_name}' exceeds the field count {}",
+                fields.len()
+            )));
+        }
+    }
 
     let minalign = obj.minalign();
     let bytesize = obj.bytesize();
@@ -1025,7 +511,7 @@ fn read_object(
         byte_size: if bytesize != 0 { Some(bytesize) } else { None },
         attributes: read_attributes(obj.attributes()),
         documentation: read_documentation(obj.documentation()),
-        declaration_file: obj.declaration_file().map(|s| s.to_string()),
+        declaration_file: read_name(obj.declaration_file()),
         namespace: ns.map(|s| schema::Namespace {
             namespace: Some(s.to_string()),
         }),
@@ -1079,7 +565,7 @@ fn read_enum(e: &refl::Enum<'_>, is_struct_flags: &[bool]) -> Result<schema::Enu
         underlying_type: Some(underlying),
         attributes: read_attributes(e.attributes()),
         documentation: read_documentation(e.documentation()),
-        declaration_file: e.declaration_file().map(|s| s.to_string()),
+        declaration_file: read_name(e.declaration_file()),
         namespace: ns.map(|s| schema::Namespace {
             namespace: Some(s.to_string()),
         }),
@@ -1106,7 +592,7 @@ fn read_service(
         calls,
         attributes: read_attributes(svc.attributes()),
         documentation: read_documentation(svc.documentation()),
-        declaration_file: svc.declaration_file().map(|s| s.to_string()),
+        declaration_file: read_name(svc.declaration_file()),
         namespace: ns.map(|s| schema::Namespace {
             namespace: Some(s.to_string()),
         }),
@@ -1149,17 +635,13 @@ fn read_schema_file(sf: &refl::SchemaFile<'_>) -> schema::SchemaFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flatc_rs_schema::resolved::{ResolvedField, ResolvedObject, ResolvedType};
 
     fn compile_to_bfbs(source: &str) -> Vec<u8> {
         let schema = crate::compile_single(source)
             .expect("compile BFBS fixture")
             .schema;
         serialize_schema(&schema).expect("serialize BFBS fixture")
-    }
-
-    fn string_range(buf: &[u8], value: &str) -> std::ops::Range<usize> {
-        let start = value.as_ptr() as usize - buf.as_ptr() as usize;
-        start..start + value.len()
     }
 
     fn table_field_location(
@@ -1204,6 +686,23 @@ mod tests {
         let index_location = table_field_location(buf, type_location, refl::Type::VT_INDEX)
             .expect("serialized type index");
         buf[index_location..index_location + 4].copy_from_slice(&index.to_le_bytes());
+    }
+
+    #[test]
+    fn a_field_id_above_the_field_count_is_an_error() {
+        // Arrange
+        let mut buf = compile_to_bfbs("table T { a:int; b:int; } root_type T;");
+        let root = refl::root_as_schema(&buf).expect("verified BFBS fixture");
+        let field = root.objects().get(0).fields().get(1)._tab.loc();
+        let id = table_field_location(&buf, field, refl::Field::VT_ID).expect("serialized id");
+        buf[id..id + 2].copy_from_slice(&2u16.to_le_bytes());
+
+        // Act
+        let result = deserialize_resolved_schema(&buf);
+
+        // Assert
+        let error = result.unwrap_err().to_string();
+        assert!(error.contains("field id 2 of 'T' exceeds"), "{error}");
     }
 
     #[test]
@@ -1317,37 +816,28 @@ mod tests {
         // Arrange
         let source =
             "table Request {} table Response {} rpc_service Api { Get(Request):Response; }";
-        let mutate_rpc_type = |member: &str, replacement: &[u8]| {
+        // A call refers to the table in the vector of objects. Let that vector
+        // name the other object instead.
+        let without_object = |removed: usize| {
             let mut buf = compile_to_bfbs(source);
             let root = refl::root_as_schema(&buf).expect("verified BFBS fixture");
-            let call = root
-                .services()
-                .expect("services")
-                .get(0)
-                .calls()
-                .expect("calls")
-                .get(0);
-            let object = match member {
-                "request" => call.request(),
-                "response" => call.response(),
-                _ => unreachable!("known RPC member"),
-            };
-            let range = string_range(&buf, object.name());
-            buf[range].copy_from_slice(replacement);
+            let kept = root.objects().get(1 - removed)._tab.loc();
+            let element = root.objects().bytes().as_ptr() as usize - buf.as_ptr() as usize;
+            let element = element + 4 * removed;
+            let offset = u32::try_from(kept - element).unwrap();
+            buf[element..element + 4].copy_from_slice(&offset.to_le_bytes());
             buf
         };
 
         // Act
-        let request_error =
-            deserialize_resolved_schema(&mutate_rpc_type("request", b"Missing")).unwrap_err();
-        let response_error =
-            deserialize_resolved_schema(&mutate_rpc_type("response", b"Absent__")).unwrap_err();
+        let request_error = deserialize_resolved_schema(&without_object(0)).unwrap_err();
+        let response_error = deserialize_resolved_schema(&without_object(1)).unwrap_err();
 
         // Assert
         assert!(request_error.to_string().contains("call 'Get' request"));
-        assert!(request_error.to_string().contains("Missing"));
+        assert!(request_error.to_string().contains("'Request'"));
         assert!(response_error.to_string().contains("call 'Get' response"));
-        assert!(response_error.to_string().contains("Absent__"));
+        assert!(response_error.to_string().contains("'Response'"));
     }
 
     #[test]

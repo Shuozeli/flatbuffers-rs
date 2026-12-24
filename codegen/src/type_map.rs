@@ -185,11 +185,58 @@ pub fn rust_field_offset_name(name: &str) -> String {
     escape_keyword(name).to_ascii_uppercase()
 }
 
+/// The Rust string literal for `text`, with its quotes.
+///
+/// Printable characters outside of ASCII stay as they are, except for the ones
+/// that change the direction of text: rustc rejects them.
+pub(crate) fn rust_string_literal(text: &str) -> String {
+    let mut literal = String::with_capacity(text.len() + 2);
+    literal.push('"');
+    for ch in text.chars() {
+        match ch {
+            '"' => literal.push_str("\\\""),
+            '\\' => literal.push_str("\\\\"),
+            '\n' => literal.push_str("\\n"),
+            '\r' => literal.push_str("\\r"),
+            '\t' => literal.push_str("\\t"),
+            ch if must_be_escaped(ch) => literal.extend(ch.escape_unicode()),
+            ch => literal.push(ch),
+        }
+    }
+    literal.push('"');
+    // With --rust-module-root-file, the generator replaces the paths in the
+    // code. This is not one.
+    literal.replace("super::", "super\\u{3a}:")
+}
+
+/// Whether `ch` is a control character, ends a line in some language, or
+/// changes the direction of the text around it.
+pub(crate) fn must_be_escaped(ch: char) -> bool {
+    ch.is_control()
+        || matches!(
+            ch,
+            '\u{61c}'
+                | '\u{200e}'
+                | '\u{200f}'
+                | '\u{2028}'..='\u{202e}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{feff}'
+        )
+}
+
+/// A line of documentation without line breaks inside, so that it cannot end
+/// the comment that holds it. A file with CRLF line ends has a `\r` at the end.
+pub(crate) fn doc_line(line: &str) -> String {
+    let text = line.strip_suffix('\r').unwrap_or(line);
+    let end = &line[text.len()..];
+    format!("{}{end}", text.replace(['\r', '\n'], " "))
+}
+
 /// Emit schema documentation exactly as the official Rust generator does.
 pub fn gen_rust_doc_comment(w: &mut CodeWriter, documentation: Option<&Documentation>) {
     if let Some(documentation) = documentation {
         for line in &documentation.lines {
-            w.line(&format!("///{line}"));
+            w.line(&format!("///{}", doc_line(line)));
         }
     }
 }
@@ -361,6 +408,15 @@ pub fn object_namespace(obj: &ResolvedObject) -> &str {
         .unwrap_or("")
 }
 
+/// The `--gen-name-strings` constant of a table or struct.
+pub fn gen_fully_qualified_name(w: &mut CodeWriter, name: &str) {
+    w.block(
+        "pub const fn get_fully_qualified_name() -> &'static str",
+        |w| w.line(&format!("\"{name}\"")),
+    );
+    w.blank();
+}
+
 /// Extract the dot-separated namespace string from a resolved enum.
 pub fn enum_namespace(e: &ResolvedEnum) -> &str {
     e.namespace
@@ -513,6 +569,33 @@ mod tests {
             to_snake_case("MyGame_Example2_Monster"),
             "my_game_example2_monster"
         );
+    }
+
+    #[test]
+    fn rust_string_literal_escapes_what_a_literal_cannot_hold() {
+        // Arrange
+        let text = "a\"b\\c\n\r\t\0\u{7f}\u{202e}\u{e9}\u{4ed9}'";
+
+        // Act
+        let literal = rust_string_literal(text);
+
+        // Assert
+        assert_eq!(
+            literal,
+            concat!(
+                "\"a\\\"b\\\\c\\n\\r\\t\\u{0}\\u{7f}\\u{202e}",
+                "\u{e9}\u{4ed9}'\""
+            )
+        );
+    }
+
+    #[test]
+    fn a_line_of_documentation_keeps_only_the_line_end_of_its_file() {
+        // Act
+        let line = doc_line(" a\rb\nc\r");
+
+        // Assert
+        assert_eq!(line, " a b c\r");
     }
 
     #[test]

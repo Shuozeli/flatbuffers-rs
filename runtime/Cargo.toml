@@ -9,4 +9,4 @@ keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
-flatbuffers = { version = "25.12.19" }
+flatbuffers = { version = "26.12.11" }

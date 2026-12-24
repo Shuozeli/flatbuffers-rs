@@ -1,361 +1,310 @@
-use crate::region::{AnnotatedRegion, RegionType};
+//! Writes annotated sections in the `.afb` text format of `flatc`.
 
-/// Format annotated regions into the C++ flatc `.afb` text format.
-///
-/// Output matches:
-/// ```text
-/// +0x0000 | 44 00 00 00             | UOffset32  | 0x00000044 (68) Loc: 0x0044   | offset to root table `Foo`
-/// ```
-pub fn format_afb(
+use crate::sections::{is_printable, Region, Section, SectionType, Status, ValueType};
+
+const BYTES_PER_LINE: usize = 8;
+const MIN_VALUE_WIDTH: usize = 20;
+
+pub(crate) fn format_afb(
     binary: &[u8],
-    regions: &[AnnotatedRegion],
+    sections: &[Section],
     schema_file: &str,
     binary_file: &str,
+    sparse_vectors: bool,
 ) -> String {
-    let mut out = String::new();
-
-    // Header comment
-    out.push_str("// Annotated Flatbuffer Binary\n");
-    out.push_str("//\n");
-    out.push_str(&format!("// Schema file: {schema_file}\n"));
-    out.push_str(&format!("// Binary file: {binary_file}\n"));
-    out.push('\n');
-
-    // Sort regions by byte offset for linear output
-    let mut sorted: Vec<usize> = (0..regions.len()).collect();
-    sorted.sort_by_key(|&i| (regions[i].byte_range.start, regions[i].byte_range.end));
-
-    // Group output by section type
-    let mut current_section: Option<String> = None;
-
-    for &idx in &sorted {
-        let region = &regions[idx];
-
-        // Skip container regions (VTable, StructInline) -- their children carry the data
-        if matches!(
-            region.region_type,
-            RegionType::VTable { .. } | RegionType::StructInline { .. }
-        ) {
-            // Emit section header for vtable/struct
-            let section_name = match &region.region_type {
-                RegionType::VTable { type_name } => format!("vtable ({type_name})"),
-                RegionType::StructInline { type_name } => format!("struct ({type_name})"),
-                _ => unreachable!(),
-            };
-            if current_section.as_deref() != Some(&section_name) {
-                out.push('\n');
-                out.push_str(&format!("{section_name}:\n"));
-                current_section = Some(section_name);
-            }
-            continue;
-        }
-
-        // Determine section header based on region type
-        let section = section_for_region(region);
-        if current_section.as_deref() != Some(&section) {
-            out.push('\n');
-            out.push_str(&format!("{section}:\n"));
-            current_section = Some(section);
-        }
-
-        // Format the line
-        let line = format_region_line(binary, region);
-        out.push_str(&format!("  {line}\n"));
-    }
-
-    out
-}
-
-fn section_for_region(region: &AnnotatedRegion) -> String {
-    match &region.region_type {
-        RegionType::RootOffset | RegionType::FileIdentifier => "header".to_string(),
-        RegionType::VTableSize | RegionType::VTableTableSize | RegionType::VTableEntry { .. } => {
-            // Use field_path to find the type name
-            if let Some(type_name) = region.field_path.first() {
-                format!("vtable ({type_name})")
-            } else {
-                "vtable".to_string()
-            }
-        }
-        RegionType::TableSOffset { type_name } => {
-            if region.depth == 0 {
-                format!("root_table ({type_name})")
-            } else {
-                format!("table ({type_name})")
-            }
-        }
-        RegionType::ScalarField { .. }
-        | RegionType::UnionTypeField { .. }
-        | RegionType::UnionDataOffset { .. }
-        | RegionType::StringOffset { .. }
-        | RegionType::VectorOffset { .. } => {
-            if let Some(type_name) = region.field_path.first() {
-                format!("table ({type_name})")
-            } else {
-                "table".to_string()
-            }
-        }
-        RegionType::StructField { .. } => {
-            if let Some(type_name) = region.field_path.first() {
-                format!("table ({type_name})")
-            } else {
-                "struct".to_string()
-            }
-        }
-        RegionType::StringLength | RegionType::StringData { .. } | RegionType::StringTerminator => {
-            let field = region
-                .field_path
-                .iter()
-                .skip(1)
-                .cloned()
-                .collect::<Vec<_>>()
-                .join(".");
-            let type_name = region.field_path.first().cloned().unwrap_or_default();
-            if field.is_empty() {
-                format!("string ({type_name})")
-            } else {
-                format!("string ({type_name}.{field})")
-            }
-        }
-        RegionType::VectorLength | RegionType::VectorElement { .. } => {
-            let field = region
-                .field_path
-                .iter()
-                .skip(1)
-                .cloned()
-                .collect::<Vec<_>>()
-                .join(".");
-            let type_name = region.field_path.first().cloned().unwrap_or_default();
-            if field.is_empty() {
-                format!("vector ({type_name})")
-            } else {
-                format!("vector ({type_name}.{field})")
-            }
-        }
-        RegionType::Padding => "padding".to_string(),
-        _ => "unknown".to_string(),
-    }
-}
-
-fn format_region_line(binary: &[u8], region: &AnnotatedRegion) -> String {
-    let start = region.byte_range.start;
-    let end = region.byte_range.end;
-    let size = end - start;
-
-    // Hex bytes column (up to 16 bytes shown)
-    let hex_bytes: String = if size <= 16 {
-        binary[start..end]
-            .iter()
-            .map(|b| format!("{b:02X}"))
-            .collect::<Vec<_>>()
-            .join(" ")
-    } else {
-        let shown: String = binary[start..start + 16]
-            .iter()
-            .map(|b| format!("{b:02X}"))
-            .collect::<Vec<_>>()
-            .join(" ");
-        format!("{shown} ...")
+    let offset_width = match binary.len() {
+        0..=0xFF => 2,
+        0x100..=0xFFFF => 4,
+        0x1_0000..=0xFF_FFFF => 6,
+        _ => 8,
+    };
+    let regions = || sections.iter().flat_map(|section| &section.regions);
+    let mut writer = Writer {
+        binary,
+        offset_width,
+        type_width: regions()
+            .map(|region| type_text(region).len())
+            .max()
+            .unwrap_or(0),
+        // The value of an array is split in lines.
+        value_width: regions()
+            .filter(|region| region.array_length == 0)
+            .map(|region| value_text(binary, region, offset_width).len())
+            .fold(MIN_VALUE_WIDTH, usize::max),
+        out: Vec::new(),
     };
 
-    // Type column
-    let type_str = type_string_for_region(region, size);
-
-    // Value column
-    let value_str = value_string_for_region(binary, region, start, size);
-
-    // Description column
-    let desc = description_for_region(region);
-
-    format!("+0x{start:04X} | {hex_bytes:<24}| {type_str:<11}| {value_str:<30}| {desc}",)
+    writer.text("// Annotated Flatbuffer Binary\n//\n");
+    if !schema_file.is_empty() {
+        writer.text(&format!("// Schema file: {schema_file}\n"));
+    }
+    writer.text(&format!("// Binary file: {binary_file}\n"));
+    for section in sections {
+        writer.section(section, sparse_vectors);
+    }
+    // A string may be invalid UTF-8, or be split inside of a character.
+    String::from_utf8_lossy(&writer.out).into_owned()
 }
 
-fn type_string_for_region(region: &AnnotatedRegion, size: usize) -> String {
-    use flatc_rs_schema::BaseType;
-    match &region.region_type {
-        RegionType::RootOffset => "UOffset32".to_string(),
-        RegionType::FileIdentifier => "char[4]".to_string(),
-        RegionType::VTableSize | RegionType::VTableTableSize => "uint16_t".to_string(),
-        RegionType::VTableEntry { .. } => "VOffset16".to_string(),
-        RegionType::TableSOffset { .. } => "SOffset32".to_string(),
-        RegionType::ScalarField { base_type, .. } | RegionType::StructField { base_type, .. } => {
-            match base_type {
-                BaseType::BASE_TYPE_BOOL => "uint8_t".to_string(),
-                BaseType::BASE_TYPE_BYTE => "int8_t".to_string(),
-                BaseType::BASE_TYPE_U_BYTE => "uint8_t".to_string(),
-                BaseType::BASE_TYPE_SHORT => "int16_t".to_string(),
-                BaseType::BASE_TYPE_U_SHORT => "uint16_t".to_string(),
-                BaseType::BASE_TYPE_INT => "int32_t".to_string(),
-                BaseType::BASE_TYPE_U_INT => "uint32_t".to_string(),
-                BaseType::BASE_TYPE_LONG => "int64_t".to_string(),
-                BaseType::BASE_TYPE_U_LONG => "uint64_t".to_string(),
-                BaseType::BASE_TYPE_FLOAT => "float".to_string(),
-                BaseType::BASE_TYPE_DOUBLE => "double".to_string(),
-                _ => format!("{size}B"),
+struct Writer<'a> {
+    binary: &'a [u8],
+    offset_width: usize,
+    type_width: usize,
+    value_width: usize,
+    out: Vec<u8>,
+}
+
+impl Writer<'_> {
+    fn text(&mut self, text: &str) {
+        self.out.extend_from_slice(text.as_bytes());
+    }
+
+    fn padded(&mut self, text: &[u8], width: usize) {
+        self.out.extend_from_slice(text);
+        self.spaces(width.saturating_sub(text.len()));
+    }
+
+    fn spaces(&mut self, count: usize) {
+        self.out.resize(self.out.len() + count, b' ');
+    }
+
+    fn section(&mut self, section: &Section, sparse_vectors: bool) {
+        self.text(&format!("\n{}", section_text(section.section_type)));
+        if !section.name.is_empty() {
+            self.text(&format!(" ({})", section.name));
+        }
+        self.text(":");
+        let is_vector = matches!(
+            section.section_type,
+            SectionType::Vector | SectionType::Vector64
+        );
+        match section.regions.as_slice() {
+            // Only the length, and the first and the last element.
+            [length, first, omitted @ .., last]
+                if sparse_vectors && is_vector && omitted.len() > 1 =>
+            {
+                self.region(length);
+                self.region(first);
+                self.text(&format!("\n  <{} regions omitted>", omitted.len()));
+                self.region(last);
+            }
+            regions => {
+                for region in regions {
+                    self.region(region);
+                }
             }
         }
-        RegionType::UnionTypeField { .. } => "UType8".to_string(),
-        RegionType::StringOffset { .. }
-        | RegionType::VectorOffset { .. }
-        | RegionType::UnionDataOffset { .. } => "UOffset32".to_string(),
-        RegionType::StringLength | RegionType::VectorLength => "uint32_t".to_string(),
-        RegionType::StringData { .. } => format!("char[{size}]"),
-        RegionType::StringTerminator => "char".to_string(),
-        RegionType::VectorElement { .. } => format!("{size}B"),
-        RegionType::Padding => format!("uint8_t[{size}]"),
-        _ => format!("{size}B"),
+        self.text("\n");
+    }
+
+    fn region(&mut self, region: &Region) {
+        let start = region.offset as usize;
+        let bytes = &self.binary[start..start + region.length as usize];
+        let value = value_text(self.binary, region, self.offset_width);
+        for (line, chunk) in bytes.chunks(BYTES_PER_LINE).enumerate() {
+            let position = line * BYTES_PER_LINE;
+            let offset = start + position;
+            let width = self.offset_width;
+            self.text(&format!("\n  +0x{offset:0width$X} |"));
+            for byte in chunk {
+                self.text(&format!(" {byte:02X}"));
+            }
+            self.spaces((BYTES_PER_LINE - chunk.len()) * 3);
+            self.text(" |");
+            if line == 0 {
+                let type_width = self.type_width;
+                self.text(" ");
+                self.padded(type_text(region).as_bytes(), type_width);
+                self.text(" | ");
+                let is_array = region.array_length > 0;
+                let first = if is_array {
+                    &value[..value.len().min(BYTES_PER_LINE)]
+                } else {
+                    &value[..]
+                };
+                self.padded(first, self.value_width);
+                self.text(&format!(" | {}", comment_text(region)));
+            } else {
+                let rest = value.get(position..).unwrap_or_default();
+                self.text(" ");
+                self.spaces(self.type_width + 1);
+                self.text("| ");
+                self.out
+                    .extend_from_slice(&rest[..rest.len().min(BYTES_PER_LINE)]);
+            }
+        }
     }
 }
 
-fn value_string_for_region(
-    binary: &[u8],
-    region: &AnnotatedRegion,
-    start: usize,
-    size: usize,
-) -> String {
-    match &region.region_type {
-        RegionType::RootOffset => {
-            if size == 4 && start + 4 <= binary.len() {
-                let val = u32::from_le_bytes([
-                    binary[start],
-                    binary[start + 1],
-                    binary[start + 2],
-                    binary[start + 3],
-                ]);
-                let loc = start + val as usize;
-                format!("0x{val:08X} ({val}) Loc: 0x{loc:04X}")
-            } else {
-                region.value_display.clone()
-            }
-        }
-        RegionType::FileIdentifier => {
-            let bytes = &binary[start..start + size.min(4)];
-            String::from_utf8_lossy(bytes).into_owned()
-        }
-        RegionType::TableSOffset { .. } => {
-            if size == 4 && start + 4 <= binary.len() {
-                let val = i32::from_le_bytes([
-                    binary[start],
-                    binary[start + 1],
-                    binary[start + 2],
-                    binary[start + 3],
-                ]);
-                let loc = (start as i64 - val as i64) as usize;
-                format!("0x{:08X} ({val}) Loc: 0x{loc:04X}", val as u32)
-            } else {
-                region.value_display.clone()
-            }
-        }
-        RegionType::VTableSize | RegionType::VTableTableSize => {
-            if size == 2 && start + 2 <= binary.len() {
-                let val = u16::from_le_bytes([binary[start], binary[start + 1]]);
-                format!("0x{val:04X} ({val})")
-            } else {
-                region.value_display.clone()
-            }
-        }
-        RegionType::VTableEntry { .. } => {
-            if size == 2 && start + 2 <= binary.len() {
-                let val = u16::from_le_bytes([binary[start], binary[start + 1]]);
-                format!("0x{val:04X} ({val})")
-            } else {
-                region.value_display.clone()
-            }
-        }
-        RegionType::StringOffset { .. }
-        | RegionType::VectorOffset { .. }
-        | RegionType::UnionDataOffset { .. } => {
-            if size == 4 && start + 4 <= binary.len() {
-                let val = u32::from_le_bytes([
-                    binary[start],
-                    binary[start + 1],
-                    binary[start + 2],
-                    binary[start + 3],
-                ]);
-                let loc = start + val as usize;
-                format!("0x{val:08X} ({val}) Loc: 0x{loc:04X}")
-            } else {
-                region.value_display.clone()
-            }
-        }
-        RegionType::Padding => {
-            let bytes = &binary[start..start + size.min(16)];
-            let s: String = bytes
+fn section_text(section_type: SectionType) -> &'static str {
+    match section_type {
+        SectionType::Unknown => "unknown",
+        SectionType::Header => "header",
+        SectionType::Table => "table",
+        SectionType::RootTable => "root_table",
+        SectionType::VTable => "vtable",
+        SectionType::String => "string",
+        SectionType::Vector => "vector",
+        SectionType::Vector64 => "vector64",
+        SectionType::Union => "union",
+        SectionType::Padding => "padding",
+    }
+}
+
+fn type_text(region: &Region) -> String {
+    let name = match region.value_type {
+        ValueType::Unknown => "?uint8_t",
+        ValueType::UOffset => "UOffset32",
+        ValueType::UOffset64 => "UOffset64",
+        ValueType::SOffset => "SOffset32",
+        ValueType::VOffset => "VOffset16",
+        ValueType::Char => "char",
+        ValueType::U8 => "uint8_t",
+        ValueType::U16 => "uint16_t",
+        ValueType::I16 => "int16_t",
+        ValueType::U32 => "uint32_t",
+        ValueType::I64 => "int64_t",
+        ValueType::U64 => "uint64_t",
+        ValueType::F32 => "float",
+        ValueType::F64 => "double",
+        ValueType::UType => "UType8",
+    };
+    match region.array_length {
+        0 => name.to_string(),
+        length => format!("{name}[{length}]"),
+    }
+}
+
+fn value_text(binary: &[u8], region: &Region, offset_width: usize) -> Vec<u8> {
+    let start = region.offset as usize;
+    let bytes = &binary[start..start + region.length as usize];
+    if region.array_length > 0 {
+        return match region.value_type {
+            ValueType::Char => bytes.to_vec(),
+            _ => bytes
                 .iter()
-                .map(|&b| {
-                    if b.is_ascii_graphic() || b == b' ' {
-                        b as char
-                    } else {
-                        '.'
-                    }
-                })
-                .collect();
-            s
-        }
-        RegionType::StringData { .. } => {
-            let bytes = &binary[start..start + size.min(40)];
-            let s = String::from_utf8_lossy(bytes);
-            if size > 40 {
-                format!("{s}...")
-            } else {
-                s.to_string()
-            }
-        }
-        _ => region.value_display.clone(),
+                .map(|byte| if is_printable(*byte) { *byte } else { b'.' })
+                .collect(),
+        };
+    }
+
+    // Regions with a single value have the size of their type.
+    let mut raw = [0; 8];
+    raw[..bytes.len()].copy_from_slice(bytes);
+    let unsigned = u64::from_le_bytes(raw);
+    let value = match region.value_type {
+        ValueType::Unknown => return Vec::new(),
+        ValueType::Char => (unsigned as i8).to_string(),
+        ValueType::I16 => (unsigned as i16).to_string(),
+        ValueType::SOffset => (unsigned as i32).to_string(),
+        ValueType::I64 => (unsigned as i64).to_string(),
+        ValueType::F32 => float_text(f32::from_bits(unsigned as u32).into()),
+        ValueType::F64 => float_text(f64::from_bits(unsigned)),
+        _ => unsigned.to_string(),
+    };
+    let hex_width = bytes.len() * 2;
+    let mut text = format!("0x{unsigned:0hex_width$X} ({value})");
+    if matches!(
+        region.value_type,
+        ValueType::UOffset | ValueType::UOffset64 | ValueType::SOffset
+    ) {
+        text.push_str(&format!(" Loc: 0x{:0offset_width$X}", region.points_to));
+    }
+    text.into_bytes()
+}
+
+/// Writes a number with six significant digits, like `%g` of C.
+fn float_text(value: f64) -> String {
+    const DIGITS: i32 = 6;
+    if value.is_nan() {
+        return "nan".to_string();
+    }
+    if value.is_infinite() || value == 0.0 {
+        return value.to_string();
+    }
+    let scientific = format!("{value:.*e}", DIGITS as usize - 1);
+    let (mantissa, exponent) = scientific
+        .split_once('e')
+        .expect("`e` format has an exponent");
+    let exponent: i32 = exponent.parse().expect("an exponent is an integer");
+    let trim = |text: &str| match text.contains('.') {
+        true => text.trim_end_matches('0').trim_end_matches('.').to_string(),
+        false => text.to_string(),
+    };
+    if (-4..DIGITS).contains(&exponent) {
+        let decimals = (DIGITS - 1 - exponent) as usize;
+        trim(&format!("{value:.decimals$}"))
+    } else {
+        let sign = if exponent < 0 { '-' } else { '+' };
+        format!("{}e{sign}{:02}", trim(mantissa), exponent.abs())
     }
 }
 
-fn description_for_region(region: &AnnotatedRegion) -> String {
-    match &region.region_type {
-        RegionType::RootOffset => {
-            let root_type = region.field_path.first().cloned().unwrap_or_default();
-            format!("offset to root table `{root_type}`")
+fn comment_text(region: &Region) -> String {
+    let comment = &region.comment;
+    match &region.status {
+        Status::Ok => comment.clone(),
+        Status::NoReferences => "WARN: nothing refers to this section.".to_string(),
+        Status::CorruptedPadding => "WARN: could be corrupted padding region.".to_string(),
+        Status::PaddingLength => "WARN: padding is longer than expected.".to_string(),
+        Status::OffsetOutOfBinary => {
+            format!("ERROR: {comment}. Invalid offset, points outside the binary.")
         }
-        RegionType::FileIdentifier => "File Identifier".to_string(),
-        RegionType::VTableSize => "size of this vtable".to_string(),
-        RegionType::VTableTableSize => "size of referring table".to_string(),
-        RegionType::VTableEntry {
-            field_name,
-            field_id,
-        } => {
-            format!("offset to field `{field_name}` (id: {field_id})")
+        Status::Incomplete(expected) => {
+            format!("ERROR: {comment}. Incomplete binary, expected to read {expected} bytes.")
         }
-        RegionType::TableSOffset { type_name } => {
-            format!("offset to vtable for `{type_name}`")
+        Status::TooLong => format!("ERROR: {comment}. Longer than the binary."),
+        Status::TooShort => format!("ERROR: {comment}. Shorter than the minimum length: "),
+        Status::RequiredFieldNotPresent => {
+            format!("ERROR: {comment}. Required field is not present.")
         }
-        RegionType::ScalarField {
-            field_name,
-            base_type,
-        } => {
-            format!("table field `{field_name}` ({base_type:?})")
-        }
-        RegionType::StructField {
-            field_name: _,
-            base_type,
-        } => {
-            let path = region.field_path.join(".");
-            format!("struct field `{path}` ({base_type:?})")
-        }
-        RegionType::UnionTypeField { field_name } => {
-            format!("table field `{field_name}` (UType)")
-        }
-        RegionType::StringOffset { field_name } => {
-            format!("offset to field `{field_name}` (string)")
-        }
-        RegionType::VectorOffset { field_name } => {
-            format!("offset to field `{field_name}` (vector)")
-        }
-        RegionType::UnionDataOffset { field_name } => {
-            format!("offset to field `{field_name}` (union)")
-        }
-        RegionType::StringLength => "length of string".to_string(),
-        RegionType::StringData { field_name } => {
-            format!("string data `{field_name}`")
-        }
-        RegionType::StringTerminator => "null terminator".to_string(),
-        RegionType::VectorLength => "length of vector".to_string(),
-        RegionType::VectorElement { index } => format!("element [{index}]"),
-        RegionType::Padding => "padding".to_string(),
-        _ => region.label.clone(),
+        Status::InvalidUnionType => format!("ERROR: {comment}. Invalid union type value."),
+        Status::Cycle => format!("ERROR: {comment}. Invalid offset, cycle detected."),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_number_is_written_with_six_significant_digits() {
+        // Arrange
+        let values = [
+            1.0,
+            0.0,
+            -2.5,
+            3.14159265,
+            98.6,
+            1234567.0,
+            100000.0,
+            0.0001,
+            0.00001234,
+            1e300,
+            f64::INFINITY,
+            f64::NAN,
+        ];
+
+        // Act
+        let text = values.map(float_text);
+
+        // Assert
+        assert_eq!(
+            text,
+            [
+                "1",
+                "0",
+                "-2.5",
+                "3.14159",
+                "98.6",
+                "1.23457e+06",
+                "100000",
+                "0.0001",
+                "1.234e-05",
+                "1e+300",
+                "inf",
+                "nan",
+            ]
+        );
     }
 }

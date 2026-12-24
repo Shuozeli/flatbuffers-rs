@@ -6,8 +6,10 @@
 
 use flatc_rs_compiler::{
     analyze, check_private_leak,
-    codegen::{generate_rust, CodeGenOptions},
+    codegen::{generate_rust, generate_rust_modules, CodeGenOptions, ObjectNames},
+    compile_inputs,
     parser::FbsParser,
+    CompilerOptions,
 };
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -41,6 +43,18 @@ fn assert_compiles(schema_source: &str, opts: &CodeGenOptions, test_name: &str) 
     let src_path = dir.path().join(format!("{test_name}.rs"));
     std::fs::write(&src_path, full_source.as_bytes()).unwrap();
 
+    if let Err(stderr) = run_rustc(&src_path, dir.path(), test_name) {
+        panic!(
+            "[{test_name}] generated code failed to compile:\n\
+             --- rustc stderr ---\n{stderr}\n\
+             --- generated code (first 100 lines) ---\n{}",
+            full_source.lines().take(100).collect::<Vec<_>>().join("\n")
+        );
+    }
+}
+
+/// Compile the library crate `src_path`; the error is what rustc prints.
+fn run_rustc(src_path: &Path, out_dir: &Path, test_name: &str) -> Result<(), String> {
     // Find compiled dependency rlibs across both legacy `deps/` and newer
     // Cargo `build/<pkg>/<hash>/out/` layouts.
     let search_dirs = find_dep_search_dirs();
@@ -56,7 +70,7 @@ fn assert_compiles(schema_source: &str, opts: &CodeGenOptions, test_name: &str) 
         .arg("--crate-name")
         .arg(test_name)
         .arg("-o")
-        .arg(dir.path().join("out.rlib"));
+        .arg(out_dir.join("out.rlib"));
 
     for search_dir in search_dirs {
         cmd.arg("-L")
@@ -73,20 +87,16 @@ fn assert_compiles(schema_source: &str, opts: &CodeGenOptions, test_name: &str) 
         cmd.arg("--extern").arg(format!("{crate_name}={rlib}"));
     }
 
-    cmd.arg(&src_path);
+    cmd.arg(src_path);
 
     let output = cmd.output().unwrap_or_else(|e| {
         panic!("[{test_name}] failed to run rustc: {e}");
     });
 
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        panic!(
-            "[{test_name}] generated code failed to compile:\n\
-             --- rustc stderr ---\n{stderr}\n\
-             --- generated code (first 100 lines) ---\n{}",
-            full_source.lines().take(100).collect::<Vec<_>>().join("\n")
-        );
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&output.stderr).into_owned())
     }
 }
 
@@ -295,6 +305,83 @@ file_identifier "MONS";
         &pluggable_buffer_opts(),
         "rust_pluggable_buffer_readers",
     );
+}
+
+/// Generate one file per type for schemas of `testdata/upstream`, and compile
+/// the module.
+fn assert_modules_compile(schemas: &[&str], opts: &CodeGenOptions, test_name: &str) {
+    let upstream = Path::new(env!("CARGO_MANIFEST_DIR")).join("../testdata/upstream");
+    let files: Vec<PathBuf> = schemas.iter().map(|name| upstream.join(name)).collect();
+    let options = CompilerOptions {
+        include_paths: vec![upstream.join("include_test")],
+    };
+    let results = compile_inputs(&files, &options).unwrap();
+    let inputs: Vec<_> = results.iter().map(|input| (&input.schema, opts)).collect();
+    let generated = generate_rust_modules(&inputs).unwrap();
+
+    let dir = tempfile::tempdir().unwrap();
+    for file in &generated {
+        let path = dir.path().join("generated").join(&file.path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, &file.code).unwrap();
+    }
+    let root = dir.path().join("lib.rs");
+    let preamble = "#![allow(warnings)]\nextern crate flatbuffers;\npub mod generated;\n";
+    std::fs::write(&root, preamble).unwrap();
+    if let Err(stderr) = run_rustc(&root, dir.path(), test_name) {
+        panic!("[{test_name}] generated modules failed to compile:\n{stderr}");
+    }
+}
+
+#[test]
+fn a_module_tree_of_several_schemas_compiles() {
+    let opts = CodeGenOptions {
+        object_names: ObjectNames {
+            prefix: "Owned".to_string(),
+            suffix: String::new(),
+        },
+        ..default_opts()
+    };
+    assert_modules_compile(
+        &[
+            "monster_test.fbs",
+            "namespace_test/namespace_test2.fbs",
+            "arrays_test.fbs",
+        ],
+        &opts,
+        "module_tree",
+    );
+}
+
+#[test]
+fn a_module_tree_with_pluggable_buffers_compiles() {
+    assert_modules_compile(
+        &["namespace_test/namespace_test2.fbs"],
+        &pluggable_buffer_opts(),
+        "module_tree_pluggable",
+    );
+}
+
+#[test]
+fn compile_with_other_object_api_names() {
+    let opts = CodeGenOptions {
+        object_names: ObjectNames {
+            prefix: "My".to_string(),
+            suffix: "Data".to_string(),
+        },
+        ..default_opts()
+    };
+    let schema = r#"
+namespace A;
+struct S { x:int; }
+struct Outer { inner:S; many:[S:2]; }
+namespace B;
+table T { a:int; }
+union U { T, A.Outer }
+table Root { s:A.S; o:A.Outer; t:T; ts:[T]; ss:[A.S]; u:U; }
+root_type Root;
+"#;
+    assert_compiles(schema, &opts, "object_names");
 }
 
 #[test]

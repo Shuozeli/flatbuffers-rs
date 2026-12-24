@@ -170,6 +170,10 @@ pub mod game {
         s
       }
 
+      pub const fn get_fully_qualified_name() -> &'static str {
+        "Game.Items.ItemStats"
+      }
+
       pub fn attack(&self) -> i32 {
         let mut mem = ::core::mem::MaybeUninit::<<i32 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
         // Safety:
@@ -270,6 +274,10 @@ pub mod game {
       pub const VT_NAME: ::flatbuffers::VOffsetT = 4;
       pub const VT_RARITY: ::flatbuffers::VOffsetT = 6;
       pub const VT_STATS: ::flatbuffers::VOffsetT = 8;
+
+      pub const fn get_fully_qualified_name() -> &'static str {
+        "Game.Items.Item"
+      }
 
       #[inline]
       pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -419,7 +427,7 @@ pub mod game {
 
     impl Item<'_> {
       pub fn unpack(&self) -> ItemT {
-        let name = self.name().map(|x| x.to_string());
+        let name = self.name().map(|x| alloc::string::ToString::to_string(x));
         let rarity = self.rarity();
         let stats = self.stats().map(|x| x.unpack());
         ItemT {
@@ -455,6 +463,10 @@ pub mod game {
       pub const VT_OWNER: ::flatbuffers::VOffsetT = 4;
       pub const VT_ITEMS: ::flatbuffers::VOffsetT = 6;
       pub const VT_FAVORITE: ::flatbuffers::VOffsetT = 8;
+
+      pub const fn get_fully_qualified_name() -> &'static str {
+        "Game.Player.Inventory"
+      }
 
       #[inline]
       pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -606,7 +618,7 @@ pub mod game {
 
     impl Inventory<'_> {
       pub fn unpack(&self) -> InventoryT {
-        let owner = self.owner().map(|x| x.to_string());
+        let owner = self.owner().map(|x| alloc::string::ToString::to_string(x));
         let items = self.items().map(|x| x.iter().map(|t| t.unpack()).collect());
         let favorite = self.favorite().map(|x| alloc::boxed::Box::new(x.unpack()));
         InventoryT {

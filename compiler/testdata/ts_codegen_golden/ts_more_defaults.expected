@@ -39,9 +39,9 @@ export class MoreDefaults implements flatbuffers.IUnpackableObject<MoreDefaultsT
     return offset ? this.bb!.readInt32(this.bb!.__vector(this.bb_pos + offset) + index * 4) : 0;
   }
 
-  intsArray():Int32Array|null {
+  intsArray():Int32Array {
     const offset = this.bb!.__offset(this.bb_pos, 4);
-    return offset ? new Int32Array(this.bb!.bytes().buffer, this.bb!.bytes().byteOffset + this.bb!.__vector(this.bb_pos + offset), this.bb!.__vector_len(this.bb_pos + offset)) : null;
+    return offset ? new Int32Array(this.bb!.bytes().buffer, this.bb!.bytes().byteOffset + this.bb!.__vector(this.bb_pos + offset), this.bb!.__vector_len(this.bb_pos + offset)) : new Int32Array();
   }
 
   intsLength():number {
@@ -54,9 +54,9 @@ export class MoreDefaults implements flatbuffers.IUnpackableObject<MoreDefaultsT
     return offset ? this.bb!.readFloat32(this.bb!.__vector(this.bb_pos + offset) + index * 4) : 0;
   }
 
-  floatsArray():Float32Array|null {
+  floatsArray():Float32Array {
     const offset = this.bb!.__offset(this.bb_pos, 6);
-    return offset ? new Float32Array(this.bb!.bytes().buffer, this.bb!.bytes().byteOffset + this.bb!.__vector(this.bb_pos + offset), this.bb!.__vector_len(this.bb_pos + offset)) : null;
+    return offset ? new Float32Array(this.bb!.bytes().buffer, this.bb!.bytes().byteOffset + this.bb!.__vector(this.bb_pos + offset), this.bb!.__vector_len(this.bb_pos + offset)) : new Float32Array();
   }
 
   floatsLength():number {
@@ -64,14 +64,18 @@ export class MoreDefaults implements flatbuffers.IUnpackableObject<MoreDefaultsT
     return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
   }
 
-  emptyString():string {
+  emptyString():string
+  emptyString(optionalEncoding:flatbuffers.Encoding):string|Uint8Array
+  emptyString(optionalEncoding?:any):string|Uint8Array {
     const offset = this.bb!.__offset(this.bb_pos, 8);
-    return offset ? this.bb!.__string(this.bb_pos + offset)! : '';
+    return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : '';
   }
 
-  someString():string {
+  someString():string
+  someString(optionalEncoding:flatbuffers.Encoding):string|Uint8Array
+  someString(optionalEncoding?:any):string|Uint8Array {
     const offset = this.bb!.__offset(this.bb_pos, 10);
-    return offset ? this.bb!.__string(this.bb_pos + offset)! : 'some';
+    return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : 'some';
   }
 
   abcs(index: number):ABC|null {
@@ -79,9 +83,9 @@ export class MoreDefaults implements flatbuffers.IUnpackableObject<MoreDefaultsT
     return offset ? this.bb!.readInt32(this.bb!.__vector(this.bb_pos + offset) + index * 4) : 0;
   }
 
-  abcsArray():Int32Array|null {
+  abcsArray():Int32Array {
     const offset = this.bb!.__offset(this.bb_pos, 12);
-    return offset ? new Int32Array(this.bb!.bytes().buffer, this.bb!.bytes().byteOffset + this.bb!.__vector(this.bb_pos + offset), this.bb!.__vector_len(this.bb_pos + offset)) : null;
+    return offset ? new Int32Array(this.bb!.bytes().buffer, this.bb!.bytes().byteOffset + this.bb!.__vector(this.bb_pos + offset), this.bb!.__vector_len(this.bb_pos + offset)) : new Int32Array();
   }
 
   abcsLength():number {
@@ -94,9 +98,9 @@ export class MoreDefaults implements flatbuffers.IUnpackableObject<MoreDefaultsT
     return offset ? !!this.bb!.readInt8(this.bb!.__vector(this.bb_pos + offset) + index * 1) : false;
   }
 
-  boolsArray():Uint8Array|null {
+  boolsArray():Uint8Array {
     const offset = this.bb!.__offset(this.bb_pos, 14);
-    return offset ? new Uint8Array(this.bb!.bytes().buffer, this.bb!.bytes().byteOffset + this.bb!.__vector(this.bb_pos + offset), this.bb!.__vector_len(this.bb_pos + offset)) : null;
+    return offset ? new Uint8Array(this.bb!.bytes().buffer, this.bb!.bytes().byteOffset + this.bb!.__vector(this.bb_pos + offset), this.bb!.__vector_len(this.bb_pos + offset)) : new Uint8Array();
   }
 
   boolsLength():number {
@@ -171,7 +175,7 @@ export class MoreDefaults implements flatbuffers.IUnpackableObject<MoreDefaultsT
   static createBoolsVector(builder:flatbuffers.Builder, data:boolean[]|Uint8Array):flatbuffers.Offset {
     builder.startVector(1, data.length, 1);
     for (let i = data.length - 1; i >= 0; i--) {
-      builder.addInt8(data[i]!);
+      builder.addInt8(+data[i]!);
     }
     return builder.endVector();
   }

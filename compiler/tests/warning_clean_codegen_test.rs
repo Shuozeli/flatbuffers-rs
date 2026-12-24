@@ -81,7 +81,7 @@ version = "0.0.0"
 edition = "2021"
 
 [dependencies]
-flatbuffers = { version = "25.12.19", features = ["serialize"] }
+flatbuffers = { version = "26.12.11", features = ["serialize"] }
 serde = { version = "1", features = ["derive"] }
 "#,
     )

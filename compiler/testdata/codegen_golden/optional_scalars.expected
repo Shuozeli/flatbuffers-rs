@@ -25,6 +25,10 @@ impl<'a> ScalarStuff<'a> {
   pub const VT_MAYBE_BOOL: ::flatbuffers::VOffsetT = 12;
   pub const VT_DEFAULT_BOOL: ::flatbuffers::VOffsetT = 14;
 
+  pub const fn get_fully_qualified_name() -> &'static str {
+    "ScalarStuff"
+  }
+
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
     ScalarStuff { _tab: table }

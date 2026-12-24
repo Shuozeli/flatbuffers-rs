@@ -9,10 +9,10 @@ use crate::{field_id, field_type_index, obj_byte_size};
 
 use super::helpers;
 
-pub(super) fn gen_get_root_as(w: &mut CodeWriter, name: &str) {
+pub(super) fn gen_get_root_as(w: &mut CodeWriter, name: &str, method: &str) {
     w.block(
         &format!(
-            "static getRootAs{name}(bb:flatbuffers.ByteBuffer, obj?:{name}):{name}"
+            "static getRootAs{method}(bb:flatbuffers.ByteBuffer, obj?:{name}):{name}"
         ),
         |w| {
             w.line(&format!(
@@ -22,10 +22,10 @@ pub(super) fn gen_get_root_as(w: &mut CodeWriter, name: &str) {
     );
 }
 
-pub(super) fn gen_get_size_prefixed_root_as(w: &mut CodeWriter, name: &str) {
+pub(super) fn gen_get_size_prefixed_root_as(w: &mut CodeWriter, name: &str, method: &str) {
     w.block(
         &format!(
-            "static getSizePrefixedRootAs{name}(bb:flatbuffers.ByteBuffer, obj?:{name}):{name}"
+            "static getSizePrefixedRootAs{method}(bb:flatbuffers.ByteBuffer, obj?:{name}):{name}"
         ),
         |w| {
             w.line("bb.setPosition(bb.position() + flatbuffers.SIZE_PREFIX_LENGTH);");
@@ -94,13 +94,13 @@ fn gen_scalar_accessor(
     let is_optional = field.is_optional;
 
     let default_val = if is_optional {
-        "null".to_string()
+        ts_names::missing().to_string()
     } else {
         helpers::scalar_default_value(field, bt, schema)
     };
 
     let return_type = if is_optional {
-        format!("{ts_type}|null")
+        format!("{ts_type}|{default_val}")
     } else {
         ts_type.to_string()
     };
@@ -127,13 +127,18 @@ fn gen_enum_accessor(
     field: &ResolvedField,
     vt_offset: u32,
 ) {
-    let enum_idx = field_type_index(field).unwrap();
-    let enum_name = ts_names::sym(schema, Sym::Enum(enum_idx));
+    let enum_name = ts_names::scalar_type(schema, field, bt);
     let read_method = ts_type_map::bb_read_method(bt);
 
-    let default_val = helpers::scalar_default_value(field, bt, schema);
+    let (return_type, default_val) = if field.is_optional {
+        let null = ts_names::missing();
+        (format!("{enum_name}|{null}"), null.to_string())
+    } else {
+        let default = helpers::scalar_default_value(field, bt, schema);
+        (enum_name, default)
+    };
 
-    w.block(&format!("{fname}():{enum_name}"), |w| {
+    w.block(&format!("{fname}():{return_type}"), |w| {
         w.line(&format!(
             "const offset = this.bb!.__offset(this.bb_pos, {vt_offset});"
         ));
@@ -144,36 +149,27 @@ fn gen_enum_accessor(
 }
 
 fn gen_string_accessor(w: &mut CodeWriter, fname: &str, field: &ResolvedField, vt_offset: u32) {
-    let has_default = field.default_string.is_some();
-
-    if has_default {
-        let default_str = field.default_string.as_deref().unwrap_or("");
-        w.block(&format!("{fname}():string"), |w| {
+    let null = ts_names::missing();
+    // A string that has a default is never missing.
+    let (or_missing, default) = match &field.default_string {
+        Some(default) => (String::new(), ts_type_map::string_literal(default)),
+        None => (format!("|{null}"), null.to_string()),
+    };
+    w.line(&format!("{fname}():string{or_missing}"));
+    w.line(&format!(
+        "{fname}(optionalEncoding:flatbuffers.Encoding):string|Uint8Array{or_missing}"
+    ));
+    w.block(
+        &format!("{fname}(optionalEncoding?:any):string|Uint8Array{or_missing}"),
+        |w| {
             w.line(&format!(
                 "const offset = this.bb!.__offset(this.bb_pos, {vt_offset});"
             ));
             w.line(&format!(
-                "return offset ? this.bb!.__string(this.bb_pos + offset)! : '{default_str}';"
+                "return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : {default};"
             ));
-        });
-    } else {
-        // Regular nullable string
-        w.line(&format!("{fname}():string|null"));
-        w.line(&format!(
-            "{fname}(optionalEncoding:flatbuffers.Encoding):string|Uint8Array|null"
-        ));
-        w.block(
-            &format!("{fname}(optionalEncoding?:any):string|Uint8Array|null"),
-            |w| {
-                w.line(&format!(
-                    "const offset = this.bb!.__offset(this.bb_pos, {vt_offset});"
-                ));
-                w.line(
-                    "return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : null;",
-                );
-            },
-        );
-    }
+        },
+    );
 }
 
 fn gen_struct_accessor(
@@ -185,15 +181,16 @@ fn gen_struct_accessor(
 ) {
     let idx = field_type_index(field).unwrap();
     let struct_name = ts_names::sym(schema, Sym::Obj(idx));
+    let null = ts_names::missing();
 
     w.block(
-        &format!("{fname}(obj?:{struct_name}):{struct_name}|null"),
+        &format!("{fname}(obj?:{struct_name}):{struct_name}|{null}"),
         |w| {
             w.line(&format!(
                 "const offset = this.bb!.__offset(this.bb_pos, {vt_offset});"
             ));
             w.line(&format!(
-                "return offset ? (obj || new {struct_name}()).__init(this.bb_pos + offset, this.bb!) : null;"
+                "return offset ? (obj || new {struct_name}()).__init(this.bb_pos + offset, this.bb!) : {null};"
             ));
         },
     );
@@ -208,15 +205,16 @@ fn gen_table_accessor(
 ) {
     let idx = field_type_index(field).unwrap();
     let table_name = ts_names::sym(schema, Sym::Obj(idx));
+    let null = ts_names::missing();
 
     w.block(
-        &format!("{fname}(obj?:{table_name}):{table_name}|null"),
+        &format!("{fname}(obj?:{table_name}):{table_name}|{null}"),
         |w| {
             w.line(&format!(
                 "const offset = this.bb!.__offset(this.bb_pos, {vt_offset});"
             ));
             w.line(&format!(
-                "return offset ? (obj || new {table_name}()).__init(this.bb!.__indirect(this.bb_pos + offset), this.bb!) : null;"
+                "return offset ? (obj || new {table_name}()).__init(this.bb!.__indirect(this.bb_pos + offset), this.bb!) : {null};"
             ));
         },
     );
@@ -259,7 +257,10 @@ fn gen_union_accessor(
 /// Structural constraint satisfied by every generated table class. The
 /// runtime's `flatbuffers.Table` requires a non-null `bb`, which generated
 /// classes (`bb: ByteBuffer|null`) do not satisfy under `strict`.
-pub(super) const UNION_MEMBER_BOUND: &str = "{bb: flatbuffers.ByteBuffer|null, bb_pos: number}";
+fn union_member_bound() -> String {
+    let null = ts_names::missing();
+    format!("{{bb: flatbuffers.ByteBuffer|{null}, bb_pos: number}}")
+}
 
 /// Emit a typed union accessor: callers pass a fresh member instance and get
 /// the same type back; string-capable unions add a `string` overload.
@@ -271,20 +272,21 @@ fn gen_union_accessor_body(
     has_string: bool,
     vt_offset: u32,
 ) {
-    let bound = UNION_MEMBER_BOUND;
+    let bound = union_member_bound();
+    let null = ts_names::missing();
     let body = |w: &mut CodeWriter, call: &str| {
         w.line(&format!(
             "const offset = this.bb!.__offset(this.bb_pos, {vt_offset});"
         ));
-        w.line(&format!("return offset ? {call} : null;"));
+        w.line(&format!("return offset ? {call} : {null};"));
     };
     if has_string {
-        w.line(&format!("{fname}({index_param}obj:string):string|null;"));
+        w.line(&format!("{fname}({index_param}obj:string):string|{null};"));
         w.line(&format!(
-            "{fname}<T extends {bound}>({index_param}obj:T):T|null;"
+            "{fname}<T extends {bound}>({index_param}obj:T):T|{null};"
         ));
         w.block(
-            &format!("{fname}({index_param}obj:{bound}|string):{bound}|string|null"),
+            &format!("{fname}({index_param}obj:{bound}|string):{bound}|string|{null}"),
             |w| {
                 body(
                     w,
@@ -296,7 +298,7 @@ fn gen_union_accessor_body(
         );
     } else {
         w.block(
-            &format!("{fname}<T extends {bound}>({index_param}obj:T):T|null"),
+            &format!("{fname}<T extends {bound}>({index_param}obj:T):T|{null}"),
             |w| {
                 body(
                     w,
@@ -353,17 +355,10 @@ fn gen_scalar_vector_accessor(
     et: BaseType,
     vt_offset: u32,
 ) {
-    let ts_type = ts_type_map::scalar_ts_type(et);
+    let return_type = ts_names::scalar_type(schema, field, et);
     let read_method = ts_type_map::bb_read_method(et);
     let elem_size = et.scalar_byte_size();
-
-    // Check for enum element type
-    let return_type = if type_map::has_type_index(field) {
-        let enum_idx = field_type_index(field).unwrap();
-        ts_names::sym(schema, Sym::Enum(enum_idx))
-    } else {
-        ts_type.to_string()
-    };
+    let null = ts_names::missing();
 
     // Element accessor
     let (read_prefix, default_val) = match et {
@@ -373,7 +368,7 @@ fn gen_scalar_vector_accessor(
         _ => ("", "0".to_string()),
     };
 
-    w.block(&format!("{fname}(index: number):{return_type}|null"), |w| {
+    w.block(&format!("{fname}(index: number):{return_type}|{null}"), |w| {
         w.line(&format!(
             "const offset = this.bb!.__offset(this.bb_pos, {vt_offset});"
         ));
@@ -385,28 +380,35 @@ fn gen_scalar_vector_accessor(
     // Typed array accessor
     let array_name = ts_type_map::typed_array_name(et);
     w.blank();
-    w.block(&format!("{fname}Array():{array_name}|null"), |w| {
+    let (or_missing, default) = match field.default_string {
+        Some(_) => (String::new(), format!("new {array_name}()")),
+        None => (format!("|{null}"), null.to_string()),
+    };
+    w.block(&format!("{fname}Array():{array_name}{or_missing}"), |w| {
         w.line(&format!(
             "const offset = this.bb!.__offset(this.bb_pos, {vt_offset});"
         ));
         w.line(&format!(
-            "return offset ? new {array_name}(this.bb!.bytes().buffer, this.bb!.bytes().byteOffset + this.bb!.__vector(this.bb_pos + offset), this.bb!.__vector_len(this.bb_pos + offset)) : null;"
+            "return offset ? new {array_name}(this.bb!.bytes().buffer, this.bb!.bytes().byteOffset + this.bb!.__vector(this.bb_pos + offset), this.bb!.__vector_len(this.bb_pos + offset)) : {default};"
         ));
     });
 }
 
 fn gen_string_vector_accessor(w: &mut CodeWriter, fname: &str, vt_offset: u32) {
+    let null = ts_names::missing();
     w.line(&format!("{fname}(index: number):string"));
     w.line(&format!(
         "{fname}(index: number, optionalEncoding:flatbuffers.Encoding):string|Uint8Array"
     ));
     w.block(
-        &format!("{fname}(index: number, optionalEncoding?:any):string|Uint8Array|null"),
+        &format!("{fname}(index: number, optionalEncoding?:any):string|Uint8Array|{null}"),
         |w| {
             w.line(&format!(
                 "const offset = this.bb!.__offset(this.bb_pos, {vt_offset});"
             ));
-            w.line("return offset ? this.bb!.__string(this.bb!.__indirect(this.bb!.__vector(this.bb_pos + offset) + index * 4), optionalEncoding) : null;");
+            w.line(&format!(
+                "return offset ? this.bb!.__string(this.bb!.__vector(this.bb_pos + offset) + index * 4, optionalEncoding) : {null};"
+            ));
         },
     );
 }
@@ -420,15 +422,16 @@ fn gen_table_vector_accessor(
 ) {
     let idx = field_type_index(field).unwrap();
     let table_name = ts_names::sym(schema, Sym::Obj(idx));
+    let null = ts_names::missing();
 
     w.block(
-        &format!("{fname}(index: number, obj?:{table_name}):{table_name}|null"),
+        &format!("{fname}(index: number, obj?:{table_name}):{table_name}|{null}"),
         |w| {
             w.line(&format!(
                 "const offset = this.bb!.__offset(this.bb_pos, {vt_offset});"
             ));
             w.line(&format!(
-                "return offset ? (obj || new {table_name}()).__init(this.bb!.__indirect(this.bb!.__vector(this.bb_pos + offset) + index * 4), this.bb!) : null;"
+                "return offset ? (obj || new {table_name}()).__init(this.bb!.__indirect(this.bb!.__vector(this.bb_pos + offset) + index * 4), this.bb!) : {null};"
             ));
         },
     );
@@ -443,16 +446,17 @@ fn gen_struct_vector_accessor(
 ) {
     let idx = field_type_index(field).unwrap();
     let struct_name = ts_names::sym(schema, Sym::Obj(idx));
+    let null = ts_names::missing();
     let struct_size = obj_byte_size(&schema.objects[idx]).unwrap();
 
     w.block(
-        &format!("{fname}(index: number, obj?:{struct_name}):{struct_name}|null"),
+        &format!("{fname}(index: number, obj?:{struct_name}):{struct_name}|{null}"),
         |w| {
             w.line(&format!(
                 "const offset = this.bb!.__offset(this.bb_pos, {vt_offset});"
             ));
             w.line(&format!(
-                "return offset ? (obj || new {struct_name}()).__init(this.bb!.__vector(this.bb_pos + offset) + index * {struct_size}, this.bb!) : null;"
+                "return offset ? (obj || new {struct_name}()).__init(this.bb!.__vector(this.bb_pos + offset) + index * {struct_size}, this.bb!) : {null};"
             ));
         },
     );

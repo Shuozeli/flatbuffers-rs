@@ -3,7 +3,6 @@ use flatc_rs_schema::BaseType;
 
 use super::ts_names::{self, Sym};
 use super::ts_type_map;
-use super::type_map;
 use super::union_variant_type_index;
 use super::CodeGenError;
 use crate::code_writer::CodeWriter;
@@ -28,13 +27,13 @@ pub fn generate(
 
 /// Generate a regular TypeScript enum.
 fn generate_regular_enum(w: &mut CodeWriter, enum_def: &ResolvedEnum) {
-    let name = &enum_def.name;
+    let name = &ts_names::type_name(&enum_def.name);
 
     ts_type_map::gen_doc_comment(w, enum_def.documentation.as_ref());
     w.block(&format!("export enum {name}"), |w| {
         for (i, val) in enum_def.values.iter().enumerate() {
             let vname = ts_names::enum_member(&val.name);
-            let vval = type_map::integer_text(val.value, enum_def.underlying_type.base_type);
+            let vval = ts_names::enum_member_value(val.value, enum_def.underlying_type.base_type);
             let comma = if i < enum_def.values.len() - 1 {
                 ","
             } else {
@@ -54,14 +53,14 @@ fn generate_union_enum(
     gen_object_api: bool,
 ) -> Result<(), CodeGenError> {
     let enum_def = &schema.enums[index];
-    let name = &enum_def.name;
+    let name = &ts_names::type_name(&enum_def.name);
 
     // Generate the union discriminator enum
     ts_type_map::gen_doc_comment(w, enum_def.documentation.as_ref());
     w.block(&format!("export enum {name}"), |w| {
         for (i, val) in enum_def.values.iter().enumerate() {
             let vname = ts_names::enum_member(&val.name);
-            let vval = type_map::integer_text(val.value, enum_def.underlying_type.base_type);
+            let vval = ts_names::enum_member_value(val.value, enum_def.underlying_type.base_type);
             let comma = if i < enum_def.values.len() - 1 {
                 ","
             } else {
@@ -134,6 +133,7 @@ fn gen_union_to_helper(
     }
 
     let union_type = variant_types.join("|");
+    let null = ts_names::missing();
 
     // Collect variant data before the closure to avoid borrow issues.
     let mut variant_lines: Vec<String> = Vec::new();
@@ -168,15 +168,15 @@ fn gen_union_to_helper(
 
     w.block(
         &format!(
-            "export function unionTo{name}(\n  type: {name},\n  accessor: (obj:{union_type}) => {union_type}|null\n): {union_type}|null"
+            "export function unionTo{name}(\n  type: {name},\n  accessor: (obj:{union_type}) => {union_type}|{null}\n): {union_type}|{null}"
         ),
         |w| {
             w.block(&format!("switch({name}[type])"), |w| {
-                w.line("case 'NONE': return null;");
+                w.line(&format!("case 'NONE': return {null};"));
                 for line in &variant_lines {
                     w.line(line);
                 }
-                w.line("default: return null;");
+                w.line(&format!("default: return {null};"));
             });
         },
     );
@@ -196,6 +196,7 @@ fn gen_union_list_to_helper(
     }
 
     let union_type = variant_types.join("|");
+    let null = ts_names::missing();
 
     // Collect variant data before the closure to avoid borrow issues.
     let mut variant_lines: Vec<String> = Vec::new();
@@ -230,15 +231,15 @@ fn gen_union_list_to_helper(
 
     w.block(
         &format!(
-            "export function unionListTo{name}(\n  type: {name},\n  accessor: (index: number, obj:{union_type}) => {union_type}|null,\n  index: number\n): {union_type}|null"
+            "export function unionListTo{name}(\n  type: {name},\n  accessor: (index: number, obj:{union_type}) => {union_type}|{null},\n  index: number\n): {union_type}|{null}"
         ),
         |w| {
             w.block(&format!("switch({name}[type])"), |w| {
-                w.line("case 'NONE': return null;");
+                w.line(&format!("case 'NONE': return {null};"));
                 for line in &variant_lines {
                     w.line(line);
                 }
-                w.line("default: return null;");
+                w.line(&format!("default: return {null};"));
             });
         },
     );
@@ -252,8 +253,8 @@ fn gen_union_object_api(
     index: usize,
 ) -> Result<(), CodeGenError> {
     let enum_def = &schema.enums[index];
-    let name = &enum_def.name;
-    let t_name = format!("{name}T");
+    let name = &ts_names::type_name(&enum_def.name);
+    let t_name = ts_names::object_type(name);
 
     // Collect variant info: (variant_name, type_name, base_type)
     let mut variants: Vec<(String, String, BaseType)> = Vec::new();
@@ -292,17 +293,15 @@ fn gen_union_object_api(
             variant_t_types.push(t_type);
         }
     }
-    let value_type = if variant_t_types.is_empty() {
-        "null".to_string()
-    } else {
-        format!("{}|null", variant_t_types.join("|"))
-    };
+    variant_t_types.push(ts_names::missing().to_string());
+    let value_type = variant_t_types.join("|");
+    let null = ts_names::missing();
 
     w.block(
         &format!("export class {t_name} implements flatbuffers.IGeneratedObject"),
         |w| {
             w.line(&format!(
-                "constructor(\n  public type: {name} = {name}.NONE,\n  public value: {value_type} = null\n) {{}}"
+                "constructor(\n  public type: {name} = {name}.NONE,\n  public value: {value_type} = {null}\n) {{}}"
             ));
             w.blank();
 

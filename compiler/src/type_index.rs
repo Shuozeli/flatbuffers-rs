@@ -86,38 +86,60 @@ impl TypeIndex {
     }
 
     /// Resolve a type name, trying in order:
-    /// 1. Exact FQN match
-    /// 2. Prepend `current_namespace` (e.g. "Monster" -> "MyGame.Sample.Monster")
-    /// 3. Short name match (only if unambiguous)
+    /// 1. The current namespace and its parents, from the innermost to the
+    ///    global one: for `Name` in `A.B`, `A.B.Name`, `A.Name`, and `Name`
+    /// 2. Short name match (only if unambiguous)
     pub fn resolve(&self, name: &str, current_namespace: Option<&str>) -> Option<TypeRef> {
-        // Try exact FQN match first
-        if let Some(&r) = self.fqn_types.get(name) {
-            return Some(r);
-        }
-        // Try prepending the current namespace, then walk parent namespaces.
-        // G3.6: For "A.B.C", try "A.B.C.Name", then "A.B.Name", then "A.Name".
-        if let Some(ns) = current_namespace {
-            if !ns.is_empty() {
-                let qualified = format!("{ns}.{name}");
-                if let Some(&r) = self.fqn_types.get(&qualified) {
-                    return Some(r);
-                }
-                // Walk parent namespaces
-                let mut parent = ns;
-                while let Some(dot_pos) = parent.rfind('.') {
-                    parent = &parent[..dot_pos];
-                    let qualified = format!("{parent}.{name}");
-                    if let Some(&r) = self.fqn_types.get(&qualified) {
-                        return Some(r);
-                    }
-                }
+        self.resolve_in_scope(name, current_namespace, |_| true)
+            .or_else(|| self.short_types.get(name).copied().flatten())
+    }
+
+    /// Like [`Self::resolve`] for a field of the object with the index `user`.
+    ///
+    /// Like upstream, a table or struct that is already declared wins over one
+    /// of a more specific namespace that is declared later.
+    pub fn resolve_for_object(
+        &self,
+        name: &str,
+        current_namespace: Option<&str>,
+        user: usize,
+    ) -> Option<TypeRef> {
+        self.resolve_declared(name, current_namespace, user)
+            .or_else(|| self.resolve(name, current_namespace))
+    }
+
+    /// The type that `name` refers to if only the objects up to the index
+    /// `user` are declared.
+    pub fn resolve_declared(
+        &self,
+        name: &str,
+        current_namespace: Option<&str>,
+        user: usize,
+    ) -> Option<TypeRef> {
+        self.resolve_in_scope(name, current_namespace, |type_ref| match type_ref {
+            TypeRef::Object(index) => index <= user,
+            TypeRef::Enum(_) => true,
+        })
+    }
+
+    fn resolve_in_scope(
+        &self,
+        name: &str,
+        current_namespace: Option<&str>,
+        is_visible: impl Fn(TypeRef) -> bool,
+    ) -> Option<TypeRef> {
+        let lookup = |name: &str| {
+            let found = self.fqn_types.get(name).copied();
+            found.filter(|type_ref| is_visible(*type_ref))
+        };
+        let mut scope = current_namespace.filter(|ns| !ns.is_empty());
+        while let Some(ns) = scope {
+            if let Some(type_ref) = lookup(&format!("{ns}.{name}")) {
+                return Some(type_ref);
             }
+            scope = ns.rfind('.').map(|dot| &ns[..dot]);
         }
-        // Try unambiguous short name
-        if let Some(Some(r)) = self.short_types.get(name) {
-            return Some(*r);
-        }
-        None
+        lookup(name)
     }
 }
 
@@ -209,6 +231,42 @@ mod tests {
             index.resolve("Weapon", Some("X.Y")),
             Some(TypeRef::Object(0))
         );
+    }
+
+    fn schema_with_two_monsters() -> schema::Schema {
+        let monster = |ns: &str| schema::Object {
+            name: Some("Monster".to_string()),
+            namespace: make_namespace(ns),
+            ..schema::Object::default()
+        };
+        schema::Schema {
+            objects: vec![monster(""), monster("A")],
+            ..schema::Schema::default()
+        }
+    }
+
+    #[test]
+    fn a_type_of_the_own_namespace_wins_over_a_global_one() {
+        // Arrange
+        let index = TypeIndex::build(&schema_with_two_monsters()).unwrap();
+
+        // Act
+        let found = index.resolve("Monster", Some("A.B"));
+
+        // Assert
+        assert_eq!(found, Some(TypeRef::Object(1)));
+    }
+
+    #[test]
+    fn a_declared_type_wins_over_one_that_is_declared_later() {
+        // Arrange
+        let index = TypeIndex::build(&schema_with_two_monsters()).unwrap();
+
+        // Act
+        let found = index.resolve_for_object("Monster", Some("A.B"), 0);
+
+        // Assert
+        assert_eq!(found, Some(TypeRef::Object(0)));
     }
 
     #[test]

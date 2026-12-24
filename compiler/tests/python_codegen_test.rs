@@ -83,7 +83,7 @@ fn python_gen_enum_basic_and_bitflags() {
         r#"
             enum Color: byte { Red = 1, Green = 2, Blue = 8 }
             enum Equipment: byte (bit_flags) { None = 0, Weapon = 1 }
-            table Monster { color: Color; equipment: Equipment; }
+            table Monster { color: Color = Red; equipment: Equipment; }
             root_type Monster;
         "#,
     );
@@ -95,7 +95,7 @@ fn python_gen_enum_basic_and_bitflags() {
     assert!(code.contains("class Equipment(IntEnum):"));
     assert!(code.contains("NONE = 1"));
     assert!(code.contains("WEAPON = 2"));
-    assert!(code.contains("color: Color = 0"));
+    assert!(code.contains("color: Color = Color.RED"));
     assert!(code.contains("equipment: Equipment = 0"));
 }
 

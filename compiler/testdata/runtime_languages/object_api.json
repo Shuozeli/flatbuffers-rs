@@ -1,0 +1,31 @@
+{
+  "title": "oak",
+  "color": "Red",
+  "size": 18446744073709551615,
+  "ratio": 0.25,
+  "maybe": -5,
+  "grid": {
+    "origin": { "x": 1, "y": 2.5 },
+    "steps": [ -1, 0, 32767 ],
+    "corners": [ { "x": 3, "y": 4.5 }, { "x": -5, "y": -6.5 } ]
+  },
+  "node_type": "Second",
+  "node": { "name": "second" },
+  "nodes_type": [ "Branch", "Leaf" ],
+  "nodes": [ { "leaves": [ { "name": "a" }, { "name": "é" } ] }, { "name": "b" } ],
+  "points": [ { "x": 7, "y": 8.5 }, { "x": 9, "y": 10.5 } ],
+  "names": [ "", "你好" ],
+  "bytes": [ 0, 200, 255 ],
+  "flags": [ true, false ],
+  "colors": [ "Green", "Red" ],
+  "child": {
+    "title": "acorn",
+    "nodes_type": [],
+    "nodes": [],
+    "points": [],
+    "names": [],
+    "bytes": [],
+    "flags": [],
+    "colors": []
+  }
+}

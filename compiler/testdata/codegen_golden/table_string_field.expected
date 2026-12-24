@@ -21,6 +21,10 @@ impl<'a> Greeting<'a> {
   pub const VT_MESSAGE: ::flatbuffers::VOffsetT = 4;
   pub const VT_NAME: ::flatbuffers::VOffsetT = 6;
 
+  pub const fn get_fully_qualified_name() -> &'static str {
+    "Greeting"
+  }
+
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
     Greeting { _tab: table }
@@ -149,8 +153,8 @@ impl GreetingT {
 
 impl Greeting<'_> {
   pub fn unpack(&self) -> GreetingT {
-    let message = self.message().map(|x| x.to_string());
-    let name = self.name().to_string();
+    let message = self.message().map(|x| alloc::string::ToString::to_string(x));
+    let name = alloc::string::ToString::to_string(self.name());
     GreetingT {
       message,
       name,

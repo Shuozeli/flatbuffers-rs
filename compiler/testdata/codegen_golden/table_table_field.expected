@@ -20,6 +20,10 @@ impl<'a> ::flatbuffers::Follow<'a> for Child<'a> {
 impl<'a> Child<'a> {
   pub const VT_VALUE: ::flatbuffers::VOffsetT = 4;
 
+  pub const fn get_fully_qualified_name() -> &'static str {
+    "Child"
+  }
+
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
     Child { _tab: table }
@@ -153,6 +157,10 @@ impl<'a> Parent<'a> {
   pub const VT_CHILD: ::flatbuffers::VOffsetT = 4;
   pub const VT_LABEL: ::flatbuffers::VOffsetT = 6;
 
+  pub const fn get_fully_qualified_name() -> &'static str {
+    "Parent"
+  }
+
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
     Parent { _tab: table }
@@ -281,7 +289,7 @@ impl ParentT {
 impl Parent<'_> {
   pub fn unpack(&self) -> ParentT {
     let child = self.child().map(|x| alloc::boxed::Box::new(x.unpack()));
-    let label = self.label().map(|x| x.to_string());
+    let label = self.label().map(|x| alloc::string::ToString::to_string(x));
     ParentT {
       child,
       label,

@@ -37,6 +37,18 @@ struct WalkFieldContext<'a> {
 
 const MAX_DEPTH: usize = 64;
 
+pub(crate) fn find_object_index(index: &ObjectIndex, name: &str) -> Result<usize, WalkError> {
+    index.resolve(name).map_err(|error| match error {
+        ObjectLookupError::NotFound { .. } => WalkError::RootTypeNotFound {
+            name: name.to_string(),
+        },
+        ObjectLookupError::Ambiguous { candidates, .. } => WalkError::AmbiguousRootType {
+            name: name.to_string(),
+            candidates,
+        },
+    })
+}
+
 pub struct BinaryWalker<'a> {
     reader: BufReader<'a>,
     schema: &'a ResolvedSchema,
@@ -98,7 +110,7 @@ impl<'a> BinaryWalker<'a> {
         }
 
         // 3. Find root table
-        let root_obj_idx = self.find_object_index(root_type_name)?;
+        let root_obj_idx = find_object_index(&self.object_index, root_type_name)?;
 
         // 4. Walk root table
         let path = vec![root_type_name.to_string()];
@@ -108,20 +120,6 @@ impl<'a> BinaryWalker<'a> {
         self.fill_padding();
 
         Ok(self.regions)
-    }
-
-    fn find_object_index(&self, name: &str) -> Result<usize, WalkError> {
-        self.object_index
-            .resolve(name)
-            .map_err(|error| match error {
-                ObjectLookupError::NotFound { .. } => WalkError::RootTypeNotFound {
-                    name: name.to_string(),
-                },
-                ObjectLookupError::Ambiguous { candidates, .. } => WalkError::AmbiguousRootType {
-                    name: name.to_string(),
-                    candidates,
-                },
-            })
     }
 
     fn get_object(&self, idx: usize) -> Result<&ResolvedObject, WalkError> {
@@ -1102,10 +1100,16 @@ mod tests {
         };
         let walker = BinaryWalker::new(&[], &schema);
 
-        assert_eq!(walker.find_object_index("A.Nested.Root").unwrap(), 0);
-        assert_eq!(walker.find_object_index("B.Root").unwrap(), 1);
+        assert_eq!(
+            find_object_index(&walker.object_index, "A.Nested.Root").unwrap(),
+            0
+        );
+        assert_eq!(
+            find_object_index(&walker.object_index, "B.Root").unwrap(),
+            1
+        );
         assert!(matches!(
-            walker.find_object_index("Root"),
+            find_object_index(&walker.object_index, "Root"),
             Err(WalkError::AmbiguousRootType {
                 ref name,
                 ref candidates,

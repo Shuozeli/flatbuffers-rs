@@ -216,7 +216,7 @@ pub(super) fn scalar_builder_default(
         let enum_name = type_map::resolve_enum_name(schema, current_ns, idx);
         let is_bitflags = type_map::is_bitflags_enum(schema, idx);
         if let Some(ref ds) = field.default_string {
-            Ok(format!("{enum_name}::{ds}"))
+            Ok(format!("{enum_name}::{}", type_map::escape_keyword(ds)))
         } else {
             let dv = field.default_integer.unwrap_or(0);
             let text = type_map::format_default_integer(dv, bt);
@@ -307,25 +307,11 @@ pub(super) fn args_field_default(
     }
 }
 
-/// Extract the `nested_flatbuffer` attribute value from a field, if present.
-/// The value is the type name of the nested table (e.g., "Monster").
-pub(super) fn get_nested_flatbuffer_attr(field: &ResolvedField) -> Option<String> {
-    field
-        .attributes
-        .as_ref()
-        .and_then(|attrs| attrs.get("nested_flatbuffer"))
-        .map(|v| {
-            // Strip surrounding quotes if present (parser preserves them)
-            v.trim_matches('"').to_string()
-        })
-}
-
-/// Find a table in the schema by its short name (not FQN).
-pub(super) fn find_table_by_name(schema: &ResolvedSchema, name: &str) -> Option<usize> {
-    schema
-        .objects
-        .iter()
-        .position(|obj| !obj.is_struct && obj.name == name)
+/// The accessor of the discriminator that belongs to a union field.
+///
+/// The suffix goes on the schema name, so an escaped `type_` gives `type_type`.
+pub(super) fn union_type_name(field: &ResolvedField) -> String {
+    type_map::rust_field_name(&format!("{}_type", field.name))
 }
 
 /// Check if a field has the `key` attribute.

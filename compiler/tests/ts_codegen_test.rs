@@ -22,6 +22,7 @@ fn run_single_ts_codegen_golden(name: &str) {
             gen_object_api: true,
             gen_only_files: None,
             gen_mutable: true,
+            ..Default::default()
         };
         match generate_typescript(&schema, &opts) {
             Ok(code) => code,
@@ -59,6 +60,7 @@ fn run_single_ts_modules_golden(name: &str) {
             gen_object_api: true,
             gen_only_files: None,
             gen_mutable: false,
+            ..Default::default()
         };
         match generate_typescript_modules(&schema, &opts, &root_name) {
             Ok(files) => files
@@ -99,6 +101,7 @@ fn generate_ts_default(schema_src: &str) -> String {
             gen_object_api: true,
             gen_only_files: None,
             gen_mutable: true,
+            ..Default::default()
         },
     )
 }
@@ -309,6 +312,7 @@ fn gen_mutable_generates_mutate_methods() {
         gen_object_api: false,
         gen_only_files: None,
         gen_mutable: true,
+        ..Default::default()
     };
     let code = generate_ts(schema, &opts);
     assert!(
@@ -329,6 +333,7 @@ fn gen_mutable_off_omits_mutate_methods() {
         gen_object_api: false,
         gen_only_files: None,
         gen_mutable: false,
+        ..Default::default()
     };
     let code = generate_ts(schema, &opts);
     assert!(
@@ -339,4 +344,33 @@ fn gen_mutable_off_omits_mutate_methods() {
         !code.contains("mutateMana"),
         "without --gen-mutable, should not generate mutateMana method"
     );
+}
+
+#[test]
+fn a_union_may_have_an_underlying_type_of_up_to_32_bits() {
+    // Arrange
+    let schema = "table A {} union U:int { A = 555 } table T { u:U; v:[U]; } root_type T;";
+
+    // Act
+    let code = generate_ts_default(schema);
+
+    // Assert
+    assert!(code.contains("A = 555"), "{code}");
+    assert!(code.contains("readInt32("), "{code}");
+    assert!(code.contains("addFieldInt32(0, uType"), "{code}");
+}
+
+/// The number is a `bigint`, which the enum of the union can't hold.
+#[test]
+fn a_union_with_an_underlying_type_of_64_bits_is_rejected() {
+    // Arrange
+    let source = "table A {} union U:long { A = 5 } table T { u:U; } root_type T;";
+    let schema = flatc_rs_compiler::compile_single(source).unwrap().schema;
+
+    // Act
+    let result = generate_typescript(&schema, &TsCodeGenOptions::default());
+
+    // Assert
+    let error = result.unwrap_err().to_string();
+    assert!(error.contains("underlying type of 64 bits"), "{error}");
 }

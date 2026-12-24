@@ -2,29 +2,25 @@ use flatc_rs_schema::resolved::{ResolvedField, ResolvedObject, ResolvedSchema};
 use flatc_rs_schema::BaseType;
 
 use crate::code_writer::CodeWriter;
+use crate::ts_names;
 use crate::ts_type_map;
 use crate::type_map;
 use crate::{field_id, field_type_index, obj_byte_size};
 
 use super::helpers;
 
-pub(super) fn gen_start_method(w: &mut CodeWriter, obj: &ResolvedObject, name: &str) {
+pub(super) fn gen_start_method(w: &mut CodeWriter, obj: &ResolvedObject) {
+    let method = &obj.name;
     let field_count = obj.fields.len();
     w.block(
-        &format!("static start{name}(builder:flatbuffers.Builder)"),
+        &format!("static start{method}(builder:flatbuffers.Builder)"),
         |w| {
             w.line(&format!("builder.startObject({field_count});"));
         },
     );
 }
 
-pub(super) fn gen_add_method(
-    w: &mut CodeWriter,
-    schema: &ResolvedSchema,
-    _obj: &ResolvedObject,
-    field: &ResolvedField,
-    _table_name: &str,
-) {
+pub(super) fn gen_add_method(w: &mut CodeWriter, schema: &ResolvedSchema, field: &ResolvedField) {
     let fname = ts_type_map::escape_ts_keyword(&ts_type_map::to_camel_case(&field.name));
     let pascal = ts_type_map::escape_ts_keyword(&ts_type_map::to_pascal_case(&field.name));
     let bt = field.type_.base_type;
@@ -38,6 +34,8 @@ pub(super) fn gen_add_method(
             // Use enum type name if this is an enum field
             let param_type = helpers::scalar_field_ts_type(schema, field, bt);
 
+            // The runtime only compares the default with the value. Old versions
+            // of its declarations do not accept `undefined`.
             let default_val = if is_optional {
                 "null".to_string()
             } else {
@@ -139,7 +137,8 @@ pub(super) fn gen_vector_helpers(
                 w.block(
                     "for (let i = data.length - 1; i >= 0; i--)",
                     |w| {
-                        w.line(&format!("builder.{add_method}(data[i]!);"));
+                        let sign = if et == BaseType::BASE_TYPE_BOOL { "+" } else { "" };
+                        w.line(&format!("builder.{add_method}({sign}data[i]!);"));
                     },
                 );
                 w.line("return builder.endVector();");
@@ -199,9 +198,10 @@ pub(super) fn gen_vector_helpers(
     );
 }
 
-pub(super) fn gen_end_method(w: &mut CodeWriter, obj: &ResolvedObject, name: &str) {
+pub(super) fn gen_end_method(w: &mut CodeWriter, obj: &ResolvedObject) {
+    let method = &obj.name;
     w.block(
-        &format!("static end{name}(builder:flatbuffers.Builder):flatbuffers.Offset"),
+        &format!("static end{method}(builder:flatbuffers.Builder):flatbuffers.Offset"),
         |w| {
             w.line("const offset = builder.endObject();");
             // Add required field checks
@@ -226,6 +226,8 @@ pub(super) fn gen_create_fn(
     obj: &ResolvedObject,
     name: &str,
 ) {
+    let method = &obj.name;
+    let null = ts_names::missing();
     // Build parameter list (skip deprecated fields)
     let params: Vec<String> = obj
         .fields
@@ -237,7 +239,7 @@ pub(super) fn gen_create_fn(
             let is_optional = f.is_optional;
             let param_type = helpers::create_fn_param_type(schema, f, bt);
             if is_optional && type_map::is_scalar(bt) {
-                format!("{fname}:{param_type}|null")
+                format!("{fname}:{param_type}|{null}")
             } else {
                 format!("{fname}:{param_type}")
             }
@@ -246,10 +248,10 @@ pub(super) fn gen_create_fn(
 
     if params.is_empty() {
         w.block(
-            &format!("static create{name}(builder:flatbuffers.Builder):flatbuffers.Offset"),
+            &format!("static create{method}(builder:flatbuffers.Builder):flatbuffers.Offset"),
             |w| {
-                w.line(&format!("{name}.start{name}(builder);"));
-                w.line(&format!("return {name}.end{name}(builder);"));
+                w.line(&format!("{name}.start{method}(builder);"));
+                w.line(&format!("return {name}.end{method}(builder);"));
             },
         );
         return;
@@ -257,11 +259,11 @@ pub(super) fn gen_create_fn(
 
     w.block(
         &format!(
-            "static create{name}(builder:flatbuffers.Builder, {}):flatbuffers.Offset",
+            "static create{method}(builder:flatbuffers.Builder, {}):flatbuffers.Offset",
             params.join(", ")
         ),
         |w| {
-            w.line(&format!("{name}.start{name}(builder);"));
+            w.line(&format!("{name}.start{method}(builder);"));
             for field in &obj.fields {
                 if field.is_deprecated {
                     continue;
@@ -276,8 +278,8 @@ pub(super) fn gen_create_fn(
                 match bt {
                     bt if type_map::is_scalar(bt) => {
                         if is_optional {
-                            // Optional scalars: only add if not null
-                            w.line(&format!("if ({fname} !== null)"));
+                            // Optional scalars: only add if there is a value
+                            w.line(&format!("if ({fname} !== {null})"));
                             w.indent();
                             w.line(&format!("{name}.add{pascal}(builder, {fname});"));
                             w.dedent();
@@ -295,7 +297,7 @@ pub(super) fn gen_create_fn(
                     _ => {}
                 }
             }
-            w.line(&format!("return {name}.end{name}(builder);"));
+            w.line(&format!("return {name}.end{method}(builder);"));
         },
     );
 }

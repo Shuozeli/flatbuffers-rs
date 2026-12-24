@@ -1,0 +1,14 @@
+struct In { a:ubyte; b:ulong; }
+struct Big (force_align:16) { x:float; i:In; }
+table K { id:ushort (key); s:string; b:Big; }
+table N { name:string (key); v:[double]; sh:string (shared); sh2:string(shared);}
+struct KS { v:ubyte; k:int (key); }
+table Inner { d:double; n:string; }
+union U { K, N, In, S:string }
+enum E:byte { A=1, B=-2 }
+table R {
+  a:byte; b:double=-0.0; c:[K]; d:[N]; e:[KS]; f:U; g:[U]; h:[ubyte] (nested_flatbuffer:"Inner"); i:[ubyte](force_align:32); j:[string]; k:E=B; l:float=nan; m:Big; n:[Big]; o:long=null; p:bool; q:In; r:[E]; u:[ulong]; w:[ushort](force_align:8); t:R;
+}
+table O (original_order) { a:byte; b:double; c:string; d:short; r:R; }
+root_type O;
+file_identifier "ABCD";

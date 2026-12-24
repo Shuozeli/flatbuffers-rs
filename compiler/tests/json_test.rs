@@ -3,8 +3,9 @@
 use flatc_rs_compiler::{
     compile_single,
     json::{
-        binary_to_json, json_to_binary, json_to_binary_with_opts, parse_json_text, EncoderOptions,
-        JsonError, JsonOptions,
+        binary_to_json, format_json_with_layout, json_to_binary, json_to_binary_with_opts,
+        object_to_json, parse_json_text, EncoderOptions, JsonError, JsonLayout, JsonOptions,
+        JsonTextOptions,
     },
 };
 use serde_json::{json, Value};
@@ -48,6 +49,26 @@ fn official_json_fixture_is_compatible_in_both_directions() {
     // Assert
     assert_eq!(decoded_official, official_json);
     assert_eq!(decoded_by_us, official_json);
+}
+
+/// The order of fields, the padding and the sharing of vtables, too.
+#[test]
+fn json_becomes_the_bytes_of_the_official_compiler() {
+    // Arrange
+    let schema_source = include_str!("../testdata/official_json_layout/schema.fbs");
+    let input_source = include_str!("../testdata/official_json_layout/input.json");
+    let schema = compile_single(schema_source).unwrap().schema;
+    let root = schema.objects[schema.root_table_index.unwrap()].fully_qualified_name();
+    let input = parse_json_text(input_source, false).unwrap();
+
+    // Act
+    let binary = json_to_binary(&input, &schema, &root).unwrap();
+
+    // Assert
+    assert_eq!(
+        binary,
+        include_bytes!("../testdata/official_json_layout/official.bin")
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -326,6 +347,26 @@ fn round_trip_with_defaults_option() {
     // With defaults enabled, missing fields should appear with default values
     assert_eq!(output["hp"], 100);
     assert_eq!(output["mana"], 150);
+}
+
+#[test]
+fn a_float_default_has_the_precision_of_the_field() {
+    // Arrange
+    let schema = "table T { single:float = 2020038038; short:float = 0.1; \
+                  double:double = 2020038038; } root_type T;";
+    let schema = compile_single(schema).unwrap().schema;
+    let binary = json_to_binary(&json!({}), &schema, "T").unwrap();
+    let options = JsonOptions {
+        output_defaults: true,
+        ..default_opts()
+    };
+
+    // Act
+    let output = binary_to_json(&binary, &schema, "T", &options).unwrap();
+
+    // Assert
+    let expected = json!({"single": 2020038000.0, "short": 0.1, "double": 2020038038.0});
+    assert_eq!(output, expected);
 }
 
 #[test]
@@ -1394,6 +1435,31 @@ fn size_prefixed_binary_decode() {
 }
 
 #[test]
+fn size_prefixed_binary_encode() {
+    // Arrange
+    let schema = compile_single("table T { x:long; } root_type T; file_identifier \"ABCD\";")
+        .unwrap()
+        .schema;
+    let options = EncoderOptions {
+        size_prefixed: true,
+        ..EncoderOptions::default()
+    };
+
+    // Act
+    let buffer = json_to_binary_with_opts(&json!({ "x": 5 }), &schema, "T", &options).unwrap();
+
+    // Assert
+    let size = u32::from_le_bytes(buffer[..4].try_into().unwrap());
+    assert_eq!(size as usize, buffer.len() - 4);
+    assert_eq!(&buffer[8..12], b"ABCD");
+    assert_eq!(buffer.len() % 8, 0);
+    let mut options = default_opts();
+    options.size_prefixed = true;
+    let value = binary_to_json(&buffer, &schema, "T", &options).unwrap();
+    assert_eq!(value, json!({ "x": 5 }));
+}
+
+#[test]
 fn size_prefixed_false_rejects_prefixed_binary() {
     let result =
         compile_single("table Monster { name:string; hp:int; } root_type Monster;").unwrap();
@@ -1467,24 +1533,24 @@ fn eight_byte_fields_land_on_eight_byte_boundaries() {
 
         // Every eight-byte-wide field this table stores must be 8-aligned.
         let mut checked = 0;
-        for slot in (4..vtable_len).step_by(2) {
+        for field in &schema.objects[0].fields {
+            let slot = 4 + 2 * field.id.unwrap() as usize;
+            if field.type_.base_type.scalar_byte_size() != 8 || slot >= vtable_len {
+                continue;
+            }
             let off = u16::from_le_bytes(bin[vtable + slot..vtable + slot + 2].try_into().unwrap())
                 as usize;
             if off == 0 {
                 continue;
             }
-            // Only the 8-byte fields carry the constraint; offsets that are
-            // multiples of 8 inside the table are the ones at risk.
-            if off.is_multiple_of(8) && off >= 8 {
-                assert_eq!(
-                    (root + off) % 8,
-                    0,
-                    "{name}: field at table offset {off} sits at absolute {} ({} mod 8)",
-                    root + off,
-                    (root + off) % 8
-                );
-                checked += 1;
-            }
+            assert_eq!(
+                (root + off) % 8,
+                0,
+                "{name}: field at table offset {off} sits at absolute {} ({} mod 8)",
+                root + off,
+                (root + off) % 8
+            );
+            checked += 1;
         }
         assert!(
             checked > 0,
@@ -1652,4 +1718,94 @@ fn bit_flags_are_stored_by_value() {
     assert_eq!(output["small"], 128);
     assert_eq!(output["wide"], 1u64 << 63);
     assert_eq!(output["default_top"], 128);
+}
+
+#[test]
+fn elements_are_sorted_by_struct_and_array_keys() {
+    // Arrange
+    let source = "struct Pair { a:int; b:int; }
+        struct Row { cells:[int:3] (key); n:int; }
+        table Entry { pair:Pair (key); n:int; }
+        table Root { rows:[Row]; entries:[Entry]; }
+        root_type Root;";
+    let schema = compile_single(source).unwrap().schema;
+    let data = serde_json::json!({
+        "rows": [
+            { "cells": [3, 1, 1], "n": 3 },
+            { "cells": [1, -2, 3], "n": 2 },
+            { "cells": [1, -3, 3], "n": 1 },
+        ],
+        "entries": [
+            { "pair": { "a": 2, "b": 1 }, "n": 3 },
+            { "pair": { "a": 1, "b": 9 }, "n": 2 },
+            { "pair": { "a": 1, "b": -9 }, "n": 1 },
+        ],
+    });
+
+    // Act
+    let buffer = json_to_binary(&data, &schema, "Root").unwrap();
+
+    // Assert
+    let decoded = binary_to_json(&buffer, &schema, "Root", &JsonOptions::default()).unwrap();
+    for name in ["rows", "entries"] {
+        let elements = decoded[name].as_array().unwrap();
+        let numbers: Vec<_> = elements.iter().map(|e| e["n"].as_i64().unwrap()).collect();
+        assert_eq!(numbers, [1, 2, 3], "{name}");
+    }
+}
+
+#[test]
+fn a_table_inside_of_a_buffer_can_be_decoded() {
+    // Arrange
+    let schema = compile_single("table A { x:int; } table T { a:A; } root_type T;")
+        .unwrap()
+        .schema;
+    let mut buffer = vec![0xFF; 8];
+    buffer.extend(json_to_binary(&json!({ "a": { "x": 5 } }), &schema, "T").unwrap());
+    let root = 8 + u32::from_le_bytes(buffer[8..12].try_into().unwrap()) as usize;
+
+    // Act
+    let value = object_to_json(&buffer, root, &schema, 1, &default_opts()).unwrap();
+
+    // Assert
+    assert_eq!(value, json!({ "a": { "x": 5 } }));
+}
+
+#[test]
+fn an_unknown_union_type_is_an_error() {
+    // Arrange
+    let source = |members: &str| {
+        format!("table A {{ x:int; }} union U {{ {members} }} table T {{ u:U; }} root_type T;")
+    };
+    let new = compile_single(&source("A, B:A")).unwrap().schema;
+    let old = compile_single(&source("A")).unwrap().schema;
+    let value = json!({ "u_type": "B", "u": { "x": 1 } });
+    let buffer = json_to_binary(&value, &new, "T").unwrap();
+
+    // Act
+    let error = binary_to_json(&buffer, &old, "T", &default_opts()).unwrap_err();
+
+    // Assert
+    assert!(matches!(
+        error,
+        JsonError::UnknownUnionType { value: 2, .. }
+    ));
+}
+
+#[test]
+fn the_layout_of_json_text_can_be_chosen() {
+    // Arrange
+    let value = json!({ "a": [1, 2], "b": { "c": "d" } });
+    let options = JsonTextOptions::default();
+    let layouts = [Some(0), None].map(|indent| JsonLayout {
+        indent,
+        ..JsonLayout::default()
+    });
+
+    // Act
+    let texts = layouts.map(|layout| format_json_with_layout(&value, &options, &layout).unwrap());
+
+    // Assert
+    assert_eq!(texts[0], "{\na: [\n1,\n2\n],\nb: {\nc: \"d\"\n}\n}");
+    assert_eq!(texts[1], "{a: [1,2],b: {c: \"d\"}}");
 }

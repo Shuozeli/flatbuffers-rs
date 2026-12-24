@@ -22,6 +22,10 @@ impl<'a> Inventory<'a> {
   pub const VT_NAMES: ::flatbuffers::VOffsetT = 6;
   pub const VT_SCORES: ::flatbuffers::VOffsetT = 8;
 
+  pub const fn get_fully_qualified_name() -> &'static str {
+    "Inventory"
+  }
+
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
     Inventory { _tab: table }
@@ -173,7 +177,7 @@ impl InventoryT {
 impl Inventory<'_> {
   pub fn unpack(&self) -> InventoryT {
     let slots = self.slots().map(|x| x.into_iter().collect());
-    let names = self.names().map(|x| x.iter().map(|s| s.to_string()).collect());
+    let names = self.names().map(|x| x.iter().map(|s| alloc::string::ToString::to_string(s)).collect());
     let scores = self.scores().map(|x| x.into_iter().collect());
     InventoryT {
       slots,

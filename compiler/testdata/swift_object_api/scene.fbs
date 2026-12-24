@@ -1,0 +1,45 @@
+// Schema of compiler/tests/swift_object_api_test.rs.
+namespace Scene;
+
+enum Kind : short { None = 0, Low = -3, High = 7 }
+
+struct Inner { tag:ubyte; on:bool; }
+struct Point { x:float; kind:Kind; inner:Inner; }
+struct Block { cells:[int:3]; flags:[bool:2]; }
+
+table Circle { radius:float = 1.5; }
+table Label { text:string (required); }
+
+union Shape { Circle, Label, Point, note:string }
+
+table Item { name:string (key); amount:int; kind:Kind = High; }
+
+table Root {
+  yes:bool = true;
+  small:byte = -8;
+  big:ulong = 18446744073709551615;
+  real:double = -2.5;
+  kind:Kind = Low;
+  opt_flag:bool = null;
+  opt_int:int = null;
+  title:string (required);
+  greeting:string = "hello";
+  text:string;
+  point:Point;
+  block:Block;
+  circle:Circle;
+  shape:Shape;
+  // The JSON code of upstream only compiles for a vector with this name.
+  characters:[Shape];
+  flags:[bool];
+  bytes:[ubyte];
+  longs:[ulong];
+  kinds:[Kind];
+  names:[string];
+  points:[Point];
+  items:[Item];
+  next:Root;
+}
+
+root_type Root;
+file_identifier "SCNE";

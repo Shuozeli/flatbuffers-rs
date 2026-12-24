@@ -112,6 +112,10 @@ impl<'a> KWTable<'a> {
   pub const VT_WHERE_: ::flatbuffers::VOffsetT = 8;
   pub const VT_GEN_: ::flatbuffers::VOffsetT = 10;
 
+  pub const fn get_fully_qualified_name() -> &'static str {
+    "KWTable"
+  }
+
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
     KWTable { _tab: table }
@@ -280,7 +284,7 @@ impl KWTableT {
 impl KWTable<'_> {
   pub fn unpack(&self) -> KWTableT {
     let type_ = self.type_();
-    let is = self.is().map(|x| x.to_string());
+    let is = self.is().map(|x| alloc::string::ToString::to_string(x));
     let where_ = self.where_();
     let gen_ = self.gen_();
     KWTableT {

@@ -436,6 +436,39 @@ fn service_multiple_methods() {
     assert_eq!(svc.calls[2].name.as_str(), "Delete");
 }
 
+#[test]
+fn service_types_can_have_a_namespace() {
+    // Arrange
+    let schema = "namespace A.B; table Req { x:int; }\n\
+                  namespace A; table Req { y:int; }\n\
+                  rpc_service Svc { Get(B.Req):A.B.Req; }";
+
+    // Act
+    let s = analyze(schema);
+
+    // Assert
+    let call = &s.services[0].calls[0];
+    assert_eq!((call.request_index, call.response_index), (0, 0));
+}
+
+#[test]
+fn service_attributes() {
+    // Arrange
+    let schema = "table T { x:int; } rpc_service Svc (private) { Get(T):T; }";
+
+    // Act
+    let s = analyze(schema);
+
+    // Assert
+    let attributes = s.services[0].attributes.as_ref().unwrap();
+    let keys: Vec<_> = attributes
+        .entries
+        .iter()
+        .map(|entry| entry.key.as_deref())
+        .collect();
+    assert_eq!(keys, [Some("private")]);
+}
+
 // ---------------------------------------------------------------------------
 // Attributes
 // ---------------------------------------------------------------------------

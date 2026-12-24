@@ -231,6 +231,7 @@ impl Builder {
                 &CodeGenOptions {
                     gen_name_constants: self.gen_name_constants,
                     gen_object_api: self.gen_object_api,
+                    object_names: Default::default(),
                     rust_serialize: self.rust_serialize,
                     gen_only_files,
                     no_includes: self.no_includes,

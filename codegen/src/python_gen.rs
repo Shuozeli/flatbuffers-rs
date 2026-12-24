@@ -369,7 +369,7 @@ fn gen_doc_comment(w: &mut CodeWriter, doc: Option<&Documentation>) {
         return;
     };
     for line in &doc.lines {
-        w.line(&format!("# {line}"));
+        w.line(&format!("# {}", type_map::doc_line(line)));
     }
 }
 

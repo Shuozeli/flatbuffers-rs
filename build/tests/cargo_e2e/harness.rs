@@ -319,7 +319,7 @@ fn manifest(package_name: &str, needs_runtime: bool) -> String {
     let build_crate = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let build_crate = build_crate.to_string_lossy().replace('\\', "/");
     let dependencies = if needs_runtime {
-        "[dependencies]\nflatbuffers = \"25.12.19\"\n\n"
+        "[dependencies]\nflatbuffers = \"26.12.11\"\n\n"
     } else {
         ""
     };

@@ -21,7 +21,7 @@ use flatc_rs_schema::resolved::{ResolvedField, ResolvedSchema};
 use flatc_rs_schema::BaseType;
 
 use crate::namespace_tree::namespace_str;
-use crate::{field_type_index, type_map};
+use crate::{field_type_index, ts_type_map, type_map, ObjectNames, TsCodeGenOptions};
 
 /// A referenceable generated symbol.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -53,10 +53,10 @@ impl Sym {
         }
     }
 
-    fn derive(self, base: &str) -> String {
+    fn derive(self, base: &str, object_names: &ObjectNames) -> String {
         match self {
             Sym::Obj(_) | Sym::Enum(_) => base.to_string(),
-            Sym::ObjT(_) => format!("{base}T"),
+            Sym::ObjT(_) => object_names.of(base),
             Sym::UnionTo(_) => format!("unionTo{base}"),
             Sym::UnionListTo(_) => format!("unionListTo{base}"),
         }
@@ -74,6 +74,18 @@ pub fn owner_name_ns(schema: &ResolvedSchema, owner: Owner) -> (String, String) 
             let e = &schema.enums[i];
             (e.name.clone(), namespace_str(e.namespace.as_ref()))
         }
+    }
+}
+
+/// The class of a type. A name that TypeScript reserves gets a `_`, as in
+/// upstream flatc.
+pub fn type_name(name: &str) -> String {
+    // A class may have the name of these keywords.
+    let is_allowed = matches!(name, "type");
+    if name == "Object" || (!is_allowed && ts_type_map::is_ts_keyword(name)) {
+        format!("{name}_")
+    } else {
+        name.to_string()
     }
 }
 
@@ -159,8 +171,44 @@ enum Mode {
     },
 }
 
+struct ActiveScope {
+    mode: Mode,
+    object_names: ObjectNames,
+    undefined_for_optionals: bool,
+}
+
 thread_local! {
-    static SCOPE: RefCell<Option<Mode>> = const { RefCell::new(None) };
+    static SCOPE: RefCell<Option<ActiveScope>> = const { RefCell::new(None) };
+}
+
+/// The name of the Object API class of the type `name` of this module.
+pub fn object_type(name: &str) -> String {
+    SCOPE.with(|s| match s.borrow().as_ref() {
+        Some(scope) => scope.object_names.of(name),
+        None => ObjectNames::default().of(name),
+    })
+}
+
+/// The value, and its type, of what a buffer does not have.
+pub fn missing() -> &'static str {
+    let is_undefined = SCOPE.with(|s| {
+        let scope = s.borrow();
+        scope.as_ref().is_some_and(|s| s.undefined_for_optionals)
+    });
+    if is_undefined {
+        "undefined"
+    } else {
+        "null"
+    }
+}
+
+/// The accessor of the elements of `field` for `createObjList` and
+/// `createScalarList`, whose type has `null` for a missing element.
+pub fn list_accessor(field: &str) -> String {
+    match missing() {
+        "null" => format!("this.{field}.bind(this)"),
+        _ => format!("(i:number) => this.{field}(i) ?? null"),
+    }
 }
 
 /// RAII guard for an active resolution scope.
@@ -171,10 +219,14 @@ pub struct Scope {
 impl Scope {
     /// Flat single-file layout; `current_ns` is the dotted namespace the
     /// code is being emitted into.
-    pub fn flat(current_ns: &str) -> Scope {
+    pub fn flat(current_ns: &str, opts: &TsCodeGenOptions) -> Scope {
         SCOPE.with(|s| {
-            *s.borrow_mut() = Some(Mode::Flat {
-                current_ns: current_ns.to_string(),
+            *s.borrow_mut() = Some(ActiveScope {
+                mode: Mode::Flat {
+                    current_ns: current_ns.to_string(),
+                },
+                object_names: opts.object_names.clone(),
+                undefined_for_optionals: opts.undefined_for_optionals,
             })
         });
         Scope { _private: () }
@@ -182,20 +234,29 @@ impl Scope {
 
     /// One-module-per-type layout for the file that defines `owner`.
     /// `own_exports` are the names the file itself exports.
-    pub fn module(schema: &ResolvedSchema, owner: Owner, own_exports: &[String]) -> Scope {
-        let (name, _) = owner_name_ns(schema, owner);
+    pub fn module(
+        schema: &ResolvedSchema,
+        owner: Owner,
+        own_exports: &[String],
+        opts: &TsCodeGenOptions,
+    ) -> Scope {
+        let name = type_name(&owner_name_ns(schema, owner).0);
         let mut taken: BTreeSet<String> = own_exports.iter().cloned().collect();
         taken.insert(name.clone());
         taken.insert("flatbuffers".to_string());
         let mut bases = HashMap::new();
         bases.insert(owner, name);
         SCOPE.with(|s| {
-            *s.borrow_mut() = Some(Mode::Module {
-                self_owner: owner,
-                self_path: owner_module_path(schema, owner),
-                taken,
-                bases,
-                imports: BTreeMap::new(),
+            *s.borrow_mut() = Some(ActiveScope {
+                mode: Mode::Module {
+                    self_owner: owner,
+                    self_path: owner_module_path(schema, owner),
+                    taken,
+                    bases,
+                    imports: BTreeMap::new(),
+                },
+                object_names: opts.object_names.clone(),
+                undefined_for_optionals: opts.undefined_for_optionals,
             })
         });
         Scope { _private: () }
@@ -203,7 +264,7 @@ impl Scope {
 
     /// Import statements recorded so far (module scope only), sorted.
     pub fn import_lines(&self) -> Vec<String> {
-        SCOPE.with(|s| match s.borrow().as_ref() {
+        SCOPE.with(|s| match s.borrow().as_ref().map(|scope| &scope.mode) {
             Some(Mode::Module { imports, .. }) => imports
                 .iter()
                 .map(|(spec, names)| {
@@ -235,26 +296,32 @@ impl Drop for Scope {
 pub fn sym(schema: &ResolvedSchema, sym: Sym) -> String {
     let owner = sym.owner();
     let (name, ns) = owner_name_ns(schema, owner);
+    let name = type_name(&name);
     SCOPE.with(|s| {
         let mut guard = s.borrow_mut();
-        match guard.as_mut() {
-            None => sym.derive(&name),
-            Some(Mode::Flat { current_ns }) => {
+        let Some(ActiveScope {
+            mode, object_names, ..
+        }) = guard.as_mut()
+        else {
+            return sym.derive(&name, &ObjectNames::default());
+        };
+        match mode {
+            Mode::Flat { current_ns } => {
                 if ns.is_empty() || ns == *current_ns {
-                    sym.derive(&name)
+                    sym.derive(&name, object_names)
                 } else {
-                    format!("{ns}.{}", sym.derive(&name))
+                    format!("{ns}.{}", sym.derive(&name, object_names))
                 }
             }
-            Some(Mode::Module {
+            Mode::Module {
                 self_owner,
                 self_path,
                 taken,
                 bases,
                 imports,
-            }) => {
+            } => {
                 if owner == *self_owner {
-                    return sym.derive(&name);
+                    return sym.derive(&name, object_names);
                 }
                 let base = match bases.get(&owner) {
                     Some(b) => b.clone(),
@@ -273,12 +340,12 @@ pub fn sym(schema: &ResolvedSchema, sym: Sym) -> String {
                         base
                     }
                 };
-                let local = sym.derive(&base);
+                let local = sym.derive(&base, object_names);
                 let spec = relative_specifier(self_path, &owner_module_path(schema, owner));
                 imports
                     .entry(spec)
                     .or_default()
-                    .insert((sym.derive(&name), local.clone()));
+                    .insert((sym.derive(&name, object_names), local.clone()));
                 local
             }
         }
@@ -291,23 +358,56 @@ pub fn enum_member(name: &str) -> String {
     name.replace('.', "_")
 }
 
+/// The type of a scalar value of base type `bt` that `field` holds.
+///
+/// It is the enum of the field, if it has one. TypeScript has no enums of
+/// `bigint`, so a value of a 64-bit enum is a plain `bigint`, as in upstream
+/// flatc.
+pub(crate) fn scalar_type(schema: &ResolvedSchema, field: &ResolvedField, bt: BaseType) -> String {
+    if type_map::has_type_index(field) && !is_64_bit(bt) {
+        sym(schema, Sym::Enum(field_type_index(field).unwrap()))
+    } else {
+        ts_type_map::scalar_ts_type(bt).to_string()
+    }
+}
+
+/// Whether values of the type are `bigint`s.
+pub(crate) fn is_64_bit(bt: BaseType) -> bool {
+    matches!(bt, BaseType::BASE_TYPE_LONG | BaseType::BASE_TYPE_U_LONG)
+}
+
+/// The value of an enum member in its declaration. The ones of a 64-bit enum
+/// are strings, to be given to `BigInt`.
+pub(crate) fn enum_member_value(value: i64, bt: BaseType) -> String {
+    let text = type_map::integer_text(value, bt);
+    if is_64_bit(bt) {
+        format!("'{text}'")
+    } else {
+        text
+    }
+}
+
 /// A number used where the enum type of `field` is expected.
 ///
 /// TypeScript rejects a literal that is not a member of the enum. That is the
 /// normal case for `bit_flags`, where 0 and combinations of flags have no name.
+/// A 64-bit enum is a `bigint`; see [`scalar_type`].
 pub(crate) fn enum_literal(
     schema: &ResolvedSchema,
     field: &ResolvedField,
     bt: BaseType,
     value: i64,
 ) -> String {
+    if is_64_bit(bt) {
+        return ts_type_map::format_default_ts(value, bt);
+    }
     let text = type_map::integer_text(value, bt);
     let enum_idx = field_type_index(field).unwrap();
     let is_member = schema.enums[enum_idx]
         .values
         .iter()
         .any(|member| member.value == value);
-    if is_member || !type_map::is_bitflags_enum(schema, enum_idx) {
+    if is_member {
         text
     } else {
         let enum_name = sym(schema, Sym::Enum(enum_idx));

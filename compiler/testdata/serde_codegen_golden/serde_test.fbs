@@ -18,7 +18,7 @@ table Monster {
   pos: Vec3;
   hp: short = 100;
   name: string;
-  color: Color;
+  color: Color = Red;
   inventory: [ubyte];
   flags: Flags;
 }

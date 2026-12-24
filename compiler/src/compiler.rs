@@ -3,6 +3,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::analyzer;
+use crate::bfbs;
 use crate::error::AnalyzeError;
 use flatc_rs_parser::{FbsParser, ParseOutput, ParserState};
 use flatc_rs_schema as schema;
@@ -41,6 +42,9 @@ pub enum CompilerError {
 
     #[error("include depth limit exceeded ({depth} levels) while processing {file}")]
     IncludeDepthLimit { depth: usize, file: PathBuf },
+
+    #[error("invalid binary schema {file}: {message}")]
+    BinarySchema { file: PathBuf, message: String },
 
     #[error("included file limit exceeded: {count} files exceeds limit of {limit}")]
     IncludedFileLimit { count: usize, limit: usize },
@@ -102,10 +106,16 @@ pub struct InputCompilationResult {
 // Internal types
 // ---------------------------------------------------------------------------
 
-struct ParsedFile {
-    path: PathBuf,
-    schema: schema::Schema,
-    state: ParserState,
+pub(crate) struct ParsedFile {
+    pub path: PathBuf,
+    pub schema: schema::Schema,
+    pub state: ParserState,
+    /// The canonical path and the `include` statement of every file it includes.
+    includes: Vec<(String, String)>,
+    /// The path before it was made canonical.
+    opened_path: String,
+    /// The canonical path of every `include` statement, in order.
+    include_order: Vec<PathBuf>,
 }
 
 struct ResolvedFiles {
@@ -137,7 +147,81 @@ pub fn compile(
 /// All files are parsed once, even when direct inputs share includes. Unlike
 /// [`compile`], independent direct inputs are not merged before analysis, so
 /// their root metadata and declarations cannot affect each other.
+///
+/// A binary schema (`.bfbs`) is one input without includes.
 pub fn compile_inputs(
+    input_files: &[PathBuf],
+    options: &CompilerOptions,
+) -> Result<Vec<InputCompilationResult>, CompilerError> {
+    let is_binary = |file: &&PathBuf| file.extension().is_some_and(|ext| ext == "bfbs");
+    let sources: Vec<PathBuf> = input_files
+        .iter()
+        .filter(|file| !is_binary(file))
+        .cloned()
+        .collect();
+    let mut compiled = compile_sources(&sources, options)?.into_iter();
+    let mut results = Vec::with_capacity(input_files.len());
+    for file in input_files {
+        if is_binary(&file) {
+            results.push(read_binary_schema(file)?);
+        } else {
+            results.extend(compiled.next());
+        }
+    }
+    Ok(results)
+}
+
+/// Read a binary schema. All its types belong to it, wherever they were
+/// declared, so code is generated for all of them, as upstream does.
+fn read_binary_schema(file: &Path) -> Result<InputCompilationResult, CompilerError> {
+    let path =
+        std::fs::canonicalize(file).map_err(|_| CompilerError::FileNotFound(file.to_path_buf()))?;
+    let bytes = std::fs::read(&path).map_err(|source| CompilerError::IoError {
+        path: path.clone(),
+        source,
+    })?;
+    let mut schema =
+        bfbs::deserialize_resolved_schema(&bytes).map_err(|error| CompilerError::BinarySchema {
+            file: path.clone(),
+            message: error.to_string(),
+        })?;
+    let name = path.to_string_lossy().into_owned();
+    for object in &mut schema.objects {
+        object.declaration_file = Some(name.clone());
+        for field in &mut object.fields {
+            // Binary schemas have only the number of an enum default.
+            let enum_def = field
+                .type_
+                .index
+                .filter(|_| field.type_.base_type.is_scalar())
+                .and_then(|index| schema.enums.get(usize::try_from(index).ok()?));
+            field.default_string = field.default_string.take().or_else(|| {
+                let default = field.default_integer?;
+                let mut values = enum_def?.values.iter();
+                let value = values.find(|value| value.value == default)?;
+                Some(value.name.clone())
+            });
+        }
+    }
+    for enum_def in &mut schema.enums {
+        enum_def.declaration_file = Some(name.clone());
+    }
+    for service in &mut schema.services {
+        service.declaration_file = Some(name.clone());
+    }
+    schema.fbs_files = vec![schema::SchemaFile {
+        filename: Some(name),
+        opened_path: posix_path(file),
+        ..Default::default()
+    }];
+    Ok(InputCompilationResult {
+        input_file: path.clone(),
+        source_files: vec![path],
+        schema,
+    })
+}
+
+fn compile_sources(
     input_files: &[PathBuf],
     options: &CompilerOptions,
 ) -> Result<Vec<InputCompilationResult>, CompilerError> {
@@ -204,7 +288,7 @@ fn resolve_files_with<F: SchemaFileSystem>(
 
     let mut resolver = IncludeResolver {
         file_system,
-        include_paths,
+        include_path: &|index| include_paths.get(index).cloned(),
         parsed_files: Vec::new(),
         dependencies: HashMap::new(),
         seen: HashSet::new(),
@@ -213,7 +297,7 @@ fn resolve_files_with<F: SchemaFileSystem>(
     // Parse each input file and its transitive includes.
     let mut canonical_inputs = Vec::with_capacity(input_files.len());
     for file in input_files {
-        canonical_inputs.push(resolver.resolve_file(file, 0)?);
+        canonical_inputs.push(resolver.resolve_file(file, &posix_path(file), 0)?);
     }
 
     let (parsed_files, dependencies) = resolver.into_parts();
@@ -289,13 +373,19 @@ pub fn compile_virtual(
 // Include resolver
 // ---------------------------------------------------------------------------
 
-trait SchemaFileSystem {
+pub(crate) trait SchemaFileSystem {
     fn canonicalize(&self, path: &Path) -> io::Result<PathBuf>;
     fn exists(&self, path: &Path) -> bool;
     fn read_to_string(&self, path: &Path) -> io::Result<String>;
+
+    /// The path of a file that is known under `name` wherever it is included
+    /// from.
+    fn find_in_memory(&self, _name: &str) -> Option<PathBuf> {
+        None
+    }
 }
 
-struct NativeFileSystem;
+pub(crate) struct NativeFileSystem;
 
 impl SchemaFileSystem for NativeFileSystem {
     fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
@@ -410,16 +500,35 @@ fn invalid_virtual_path(path: &Path, reason: impl Into<String>) -> CompilerError
     }
 }
 
-struct IncludeResolver<'a, F> {
-    file_system: &'a F,
-    include_paths: Vec<PathBuf>,
+pub(crate) fn posix_path(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
+/// Join like upstream's `ConCatPathFileName`, which drops a leading `./`.
+fn join_opened_path(directory: &str, name: &str) -> String {
+    let separator = if directory.is_empty() || directory.ends_with('/') {
+        ""
+    } else {
+        "/"
+    };
+    let path = format!("{directory}{separator}{}", name.replace('\\', "/"));
+    match path.strip_prefix("./") {
+        Some(rest) => rest.to_string(),
+        None => path,
+    }
+}
+
+pub(crate) struct IncludeResolver<'a, F> {
+    pub file_system: &'a F,
+    /// The include path with an index. No more are asked for than needed.
+    pub include_path: &'a dyn Fn(usize) -> Option<PathBuf>,
     /// Parsed files in dependency order (includes before includers).
-    parsed_files: Vec<ParsedFile>,
+    pub parsed_files: Vec<ParsedFile>,
     /// Canonical include targets keyed by canonical including file.
-    dependencies: HashMap<PathBuf, Vec<PathBuf>>,
+    pub dependencies: HashMap<PathBuf, Vec<PathBuf>>,
     /// Canonical paths of files already parsed or being parsed. Files may
     /// include each other, so a file is entered here before its includes.
-    seen: HashSet<PathBuf>,
+    pub seen: HashSet<PathBuf>,
 }
 
 /// Maximum include depth to prevent stack overflow from deep include chains.
@@ -429,7 +538,12 @@ const MAX_INCLUDE_DEPTH: usize = 64;
 const MAX_INCLUDED_FILES: usize = 1000;
 
 impl<F: SchemaFileSystem> IncludeResolver<'_, F> {
-    fn resolve_file(&mut self, file_path: &Path, depth: usize) -> Result<PathBuf, CompilerError> {
+    pub fn resolve_file(
+        &mut self,
+        file_path: &Path,
+        opened_path: &str,
+        depth: usize,
+    ) -> Result<PathBuf, CompilerError> {
         // G3.8: Prevent stack overflow from deep (non-circular) include chains
         if depth > MAX_INCLUDE_DEPTH {
             return Err(CompilerError::IncludeDepthLimit {
@@ -466,18 +580,31 @@ impl<F: SchemaFileSystem> IncludeResolver<'_, F> {
 
         // Recursively resolve includes.
         let mut dependencies = Vec::new();
+        let mut includes = Vec::new();
         for fbs_file in &output.schema.fbs_files {
             if let Some(include_name) = &fbs_file.filename {
-                let include_path = self.find_include(include_name, &canonical)?;
-                dependencies.push(self.resolve_file(&include_path, depth + 1)?);
+                let (include_path, include_opened_path) =
+                    self.find_include(include_name, &canonical, opened_path)?;
+                let dependency =
+                    self.resolve_file(&include_path, &include_opened_path, depth + 1)?;
+                includes.push((
+                    dependency.to_string_lossy().to_string(),
+                    include_name.clone(),
+                ));
+                dependencies.push(dependency);
             }
         }
-
-        self.dependencies.insert(canonical.clone(), dependencies);
+        includes.sort_by(|a, b| a.0.cmp(&b.0));
+        includes.dedup_by(|a, b| a.0 == b.0);
+        self.dependencies
+            .insert(canonical.clone(), dependencies.clone());
         self.parsed_files.push(ParsedFile {
+            includes,
+            include_order: dependencies,
             path: canonical.clone(),
             schema: output.schema,
             state: output.state,
+            opened_path: opened_path.to_string(),
         });
 
         // G3.20: Limit total number of included files to prevent OOM
@@ -491,7 +618,13 @@ impl<F: SchemaFileSystem> IncludeResolver<'_, F> {
         Ok(canonical)
     }
 
-    fn find_include(&self, name: &str, from_file: &Path) -> Result<PathBuf, CompilerError> {
+    /// The canonical path of an included file, and the path that finds it.
+    fn find_include(
+        &self,
+        name: &str,
+        from_file: &Path,
+        from_opened_path: &str,
+    ) -> Result<(PathBuf, String), CompilerError> {
         // Reject absolute include paths -- includes must be relative.
         if Path::new(name).is_absolute() {
             return Err(CompilerError::AbsoluteIncludePath {
@@ -504,16 +637,25 @@ impl<F: SchemaFileSystem> IncludeResolver<'_, F> {
         if let Some(parent) = from_file.parent() {
             let relative = parent.join(name);
             if self.file_system.exists(&relative) {
-                return self.validate_no_traversal(name, &relative, parent, from_file);
+                let directory = from_opened_path.rsplit_once('/').map_or("", |(dir, _)| dir);
+                let resolved = self.validate_no_traversal(name, &relative, parent, from_file)?;
+                return Ok((resolved, join_opened_path(directory, name)));
             }
         }
 
         // 2. Try each include search path.
-        for path in &self.include_paths {
+        for path in (0..).map_while(self.include_path) {
             let candidate = path.join(name);
             if self.file_system.exists(&candidate) {
-                return self.validate_no_traversal(name, &candidate, path, from_file);
+                let resolved = self.validate_no_traversal(name, &candidate, &path, from_file)?;
+                return Ok((resolved, join_opened_path(&posix_path(&path), name)));
             }
+        }
+
+        // 3. A file that is only in memory.
+        if let Some(path) = self.file_system.find_in_memory(name) {
+            let opened_path = posix_path(&path);
+            return Ok((path, opened_path));
         }
 
         Err(CompilerError::IncludeNotFound {
@@ -547,15 +689,18 @@ impl<F: SchemaFileSystem> IncludeResolver<'_, F> {
             .canonicalize(search_root)
             .map_err(|_| not_found())?;
 
+        if canonical_resolved.starts_with(&canonical_root) {
+            return Ok(canonical_resolved);
+        }
         let is_within_another_root = from_file
             .parent()
+            .map(Path::to_path_buf)
             .into_iter()
-            .chain(self.include_paths.iter().map(PathBuf::as_path))
-            .filter(|root| *root != search_root)
-            .filter_map(|root| self.file_system.canonicalize(root).ok())
+            .chain((0..).map_while(self.include_path))
+            .filter(|root| root != search_root)
+            .filter_map(|root| self.file_system.canonicalize(&root).ok())
             .any(|root| canonical_resolved.starts_with(root));
-
-        if canonical_resolved.starts_with(&canonical_root) || is_within_another_root {
+        if is_within_another_root {
             return Ok(canonical_resolved);
         }
 
@@ -575,12 +720,40 @@ impl<F: SchemaFileSystem> IncludeResolver<'_, F> {
 // Schema merging
 // ---------------------------------------------------------------------------
 
+/// Collect the `native_include` statements like upstream's parser, which starts
+/// a file again after each file that it includes for the first time. So the
+/// statements before that `include` count again.
+fn add_native_includes<'a>(
+    file: &'a ParsedFile,
+    by_path: &HashMap<&PathBuf, &'a ParsedFile>,
+    seen: &mut HashSet<&'a PathBuf>,
+    found: &mut Vec<String>,
+) {
+    seen.insert(&file.path);
+    let statements = || {
+        file.state
+            .native_includes
+            .iter()
+            .zip(&file.state.includes_before_native)
+    };
+    for (position, path) in file.include_order.iter().enumerate() {
+        let Some(included) = by_path.get(path).filter(|file| !seen.contains(&file.path)) else {
+            continue;
+        };
+        let before = statements().filter(|(_, includes)| **includes <= position);
+        found.extend(before.map(|(name, _)| name.clone()));
+        add_native_includes(included, by_path, seen, found);
+    }
+    found.extend(statements().map(|(name, _)| name.clone()));
+}
+
 /// Merge schemas from multiple parsed files into a single `ParseOutput`.
-fn merge_schemas<'a>(files: impl IntoIterator<Item = &'a ParsedFile>) -> ParseOutput {
+pub(crate) fn merge_schemas<'a>(files: impl IntoIterator<Item = &'a ParsedFile>) -> ParseOutput {
+    let files: Vec<_> = files.into_iter().collect();
     let mut merged_schema = schema::Schema::default();
     let mut merged_state = ParserState::default();
 
-    for file in files {
+    for file in &files {
         let decl_file = file.path.to_string_lossy().to_string();
 
         for obj in &file.schema.objects {
@@ -601,9 +774,14 @@ fn merge_schemas<'a>(files: impl IntoIterator<Item = &'a ParsedFile>) -> ParseOu
             merged_schema.services.push(service);
         }
 
-        for fbs_file in &file.schema.fbs_files {
-            merged_schema.fbs_files.push(fbs_file.clone());
-        }
+        merged_schema.fbs_files.push(schema::SchemaFile {
+            filename: Some(decl_file),
+            included_filenames: file.includes.iter().map(|i| i.0.clone()).collect(),
+            include_statements: file.includes.iter().map(|i| i.1.clone()).collect(),
+            native_includes: Vec::new(),
+            opened_path: file.opened_path.clone(),
+            last_namespace: file.state.last_namespace.clone(),
+        });
 
         // Files are in dependency order, with the entry schema last. FlatBuffers
         // file metadata belongs to that entry schema and is not inherited from
@@ -617,6 +795,15 @@ fn merge_schemas<'a>(files: impl IntoIterator<Item = &'a ParsedFile>) -> ParseOu
         merged_state
             .declared_attributes
             .extend(file.state.declared_attributes.iter().cloned());
+    }
+    if let (Some(entry), Some(merged)) = (files.last(), merged_schema.fbs_files.last_mut()) {
+        let by_path = files.iter().map(|file| (&file.path, *file)).collect();
+        add_native_includes(
+            entry,
+            &by_path,
+            &mut HashSet::new(),
+            &mut merged.native_includes,
+        );
     }
 
     ParseOutput {

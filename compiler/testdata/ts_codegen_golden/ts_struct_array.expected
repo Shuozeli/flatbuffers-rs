@@ -126,7 +126,7 @@ export class ArrayStruct implements flatbuffers.IUnpackableObject<ArrayStructT> 
         item.pack(builder);
         continue;
       }
-      new InnerStructT().pack(builder);
+      InnerStruct.createInnerStruct(builder, (item?.x ?? 0), (item?.y ?? 0));
     }
     for (let i = 2; i >= 0; --i) {
       builder.writeInt32(b?.[i] ?? 0);

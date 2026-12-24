@@ -298,6 +298,10 @@ where S: ::serde::Serializer {
       s
     }
 
+    pub const fn get_fully_qualified_name() -> &'static str {
+      "serde_test.Vec3"
+    }
+
     pub fn x(&self) -> f32 {
       let mut mem = ::core::mem::MaybeUninit::<<f32 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
       // Safety:
@@ -433,6 +437,10 @@ where S: ::serde::Serializer {
     pub const VT_INVENTORY: ::flatbuffers::VOffsetT = 12;
     pub const VT_FLAGS: ::flatbuffers::VOffsetT = 14;
 
+    pub const fn get_fully_qualified_name() -> &'static str {
+      "serde_test.Monster"
+    }
+
     #[inline]
     pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
       Monster { _tab: table }
@@ -479,7 +487,7 @@ where S: ::serde::Serializer {
       // Safety:
       // Created from valid Table for this object
       // which contains a valid value in this slot
-      unsafe { self._tab.get::<Color>(Monster::VT_COLOR, Some(Color(0))).unwrap()}
+      unsafe { self._tab.get::<Color>(Monster::VT_COLOR, Some(Color::Red)).unwrap()}
     }
     #[inline]
     pub fn inventory(&self) -> Option<::flatbuffers::Vector<'a, u8>> {
@@ -528,7 +536,7 @@ where S: ::serde::Serializer {
         pos: None,
         hp: 100,
         name: None,
-        color: Color(0),
+        color: Color::Red,
         inventory: None,
         flags: Flags::from_bits_retain(0),
       }
@@ -554,7 +562,7 @@ where S: ::serde::Serializer {
     }
     #[inline]
     pub fn add_color(&mut self, color: Color) {
-      self.fbb_.push_slot::<Color>(Monster::VT_COLOR, color, Color(0));
+      self.fbb_.push_slot::<Color>(Monster::VT_COLOR, color, Color::Red);
     }
     #[inline]
     pub fn add_inventory(&mut self, inventory: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , u8>>) {
@@ -625,7 +633,7 @@ where S: ::serde::Serializer {
         pos: None,
         hp: 100,
         name: None,
-        color: Color(0),
+        color: Color::Red,
         inventory: None,
         flags: Flags::from_bits_retain(0),
       }
@@ -659,7 +667,7 @@ where S: ::serde::Serializer {
     pub fn unpack(&self) -> MonsterT {
       let pos = self.pos().map(|x| x.unpack());
       let hp = self.hp();
-      let name = self.name().map(|x| x.to_string());
+      let name = self.name().map(|x| alloc::string::ToString::to_string(x));
       let color = self.color();
       let inventory = self.inventory().map(|x| x.into_iter().collect());
       let flags = self.flags();

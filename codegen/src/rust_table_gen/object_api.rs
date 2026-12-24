@@ -19,7 +19,7 @@ pub(super) fn gen_object_api(
     opts: &CodeGenOptions,
 ) -> Result<(), CodeGenError> {
     let vis = type_visibility(obj.attributes.as_ref(), opts);
-    let t_name = format!("{name}T");
+    let t_name = opts.object_names.of(name);
 
     // Pre-compute owned types and defaults so we don't need Result inside closures
     let field_info: Vec<Option<(String, String, String)>> = obj
@@ -34,8 +34,8 @@ pub(super) fn gen_object_api(
                 return Ok(None);
             }
             let fname = type_map::rust_field_name(&field.name);
-            let owned_type = table_owned_field_type(schema, field, bt, current_ns)?;
-            let default = table_owned_field_default(schema, field, bt, current_ns)?;
+            let owned_type = table_owned_field_type(schema, field, bt, current_ns, opts)?;
+            let default = table_owned_field_default(schema, field, bt, current_ns, opts)?;
             Ok(Some((fname, owned_type, default)))
         })
         .collect::<Result<Vec<_>, CodeGenError>>()?;
@@ -83,7 +83,7 @@ pub(super) fn gen_object_api(
     // --- Unpack method ---
     w.try_block(&format!("impl {name}<'_>"), |w| {
         w.try_block(&format!("pub fn unpack(&self) -> {t_name}"), |w| {
-            gen_unpack_body(w, schema, obj, &t_name, current_ns)
+            gen_unpack_body(w, schema, obj, &t_name, current_ns, opts)
         })
     })?;
     Ok(())
@@ -95,6 +95,7 @@ fn table_owned_field_type(
     field: &ResolvedField,
     bt: BaseType,
     current_ns: &str,
+    opts: &CodeGenOptions,
 ) -> Result<String, CodeGenError> {
     let is_optional = field.is_optional;
     match bt {
@@ -121,16 +122,19 @@ fn table_owned_field_type(
         BaseType::BASE_TYPE_STRUCT => {
             let idx = field_type_index(field)?;
             let sname = type_map::resolve_object_name(schema, current_ns, idx);
-            Ok(format!("Option<{sname}T>"))
+            Ok(format!("Option<{}>", opts.object_names.of(&sname)))
         }
         BaseType::BASE_TYPE_TABLE => {
             let idx = field_type_index(field)?;
             let tname = type_map::resolve_object_name(schema, current_ns, idx);
-            Ok(format!("Option<alloc::boxed::Box<{tname}T>>"))
+            Ok(format!(
+                "Option<alloc::boxed::Box<{}>>",
+                opts.object_names.of(&tname)
+            ))
         }
         BaseType::BASE_TYPE_VECTOR => {
             let element_bt = field.type_.element_type_or_none();
-            let inner = vector_owned_element_type(schema, field, element_bt, current_ns)?;
+            let inner = vector_owned_element_type(schema, field, element_bt, current_ns, opts)?;
             if field.default_string.is_some() {
                 Ok(format!("alloc::vec::Vec<{inner}>"))
             } else {
@@ -140,7 +144,7 @@ fn table_owned_field_type(
         BaseType::BASE_TYPE_UNION => {
             let idx = field_type_index(field)?;
             let ename = type_map::resolve_enum_name(schema, current_ns, idx);
-            Ok(format!("{ename}T"))
+            Ok(opts.object_names.of(&ename))
         }
         other => Err(CodeGenError::Internal(format!(
             "unsupported base type {:?} for Object API field '{}'",
@@ -155,6 +159,7 @@ fn vector_owned_element_type(
     field: &ResolvedField,
     element_bt: BaseType,
     current_ns: &str,
+    opts: &CodeGenOptions,
 ) -> Result<String, CodeGenError> {
     match element_bt {
         bt if type_map::is_scalar(bt) => {
@@ -170,12 +175,12 @@ fn vector_owned_element_type(
         BaseType::BASE_TYPE_TABLE => {
             let idx = field_type_index(field)?;
             let tname = type_map::resolve_object_name(schema, current_ns, idx);
-            Ok(format!("{tname}T"))
+            Ok(opts.object_names.of(&tname))
         }
         BaseType::BASE_TYPE_STRUCT => {
             let idx = field_type_index(field)?;
             let sname = type_map::resolve_object_name(schema, current_ns, idx);
-            Ok(format!("{sname}T"))
+            Ok(opts.object_names.of(&sname))
         }
         other => Err(CodeGenError::Internal(format!(
             "unsupported vector element base type {:?} for Object API field '{}'",
@@ -190,6 +195,7 @@ fn table_owned_field_default(
     field: &ResolvedField,
     bt: BaseType,
     current_ns: &str,
+    opts: &CodeGenOptions,
 ) -> Result<String, CodeGenError> {
     match bt {
         bt if type_map::is_scalar(bt) => {
@@ -204,8 +210,8 @@ fn table_owned_field_default(
                 Ok("alloc::string::String::new()".to_string())
             } else if let Some(default_val) = &field.default_string {
                 Ok(format!(
-                    "alloc::string::ToString::to_string(\"{}\")",
-                    default_val
+                    "alloc::string::ToString::to_string({})",
+                    type_map::rust_string_literal(default_val)
                 ))
             } else {
                 Ok("None".to_string())
@@ -221,7 +227,7 @@ fn table_owned_field_default(
         BaseType::BASE_TYPE_UNION => {
             let idx = field_type_index(field)?;
             let ename = type_map::resolve_enum_name(schema, current_ns, idx);
-            Ok(format!("{ename}T::NONE"))
+            Ok(format!("{}::NONE", opts.object_names.of(&ename)))
         }
         _ => Ok("None".to_string()),
     }
@@ -280,7 +286,8 @@ fn gen_pack_body(
                 let ename = type_map::resolve_enum_name(schema, current_ns, idx);
                 let snake =
                     type_map::to_rust_snake_case(ename.split("::").last().unwrap_or(&ename));
-                w.line(&format!("let {fname}_type = self.{fname}.{snake}_type();"));
+                let type_name = helpers::union_type_name(field);
+                w.line(&format!("let {type_name} = self.{fname}.{snake}_type();"));
                 w.line(&format!("let {fname} = self.{fname}.pack(_fbb);"));
             }
             _ => {}
@@ -402,6 +409,7 @@ fn gen_unpack_body(
     obj: &ResolvedObject,
     t_name: &str,
     current_ns: &str,
+    opts: &CodeGenOptions,
 ) -> Result<(), CodeGenError> {
     for field in &obj.fields {
         if field.is_deprecated {
@@ -419,7 +427,9 @@ fn gen_unpack_body(
             }
             BaseType::BASE_TYPE_STRING => {
                 if helpers::is_field_required(field) {
-                    w.line(&format!("let {fname} = self.{fname}().to_string();"));
+                    w.line(&format!(
+                        "let {fname} = alloc::string::ToString::to_string(self.{fname}());"
+                    ));
                 } else if field.default_string.is_some() {
                     w.line(&format!("let {fname} = {{"));
                     w.indent();
@@ -429,7 +439,7 @@ fn gen_unpack_body(
                     w.line("};");
                 } else {
                     w.line(&format!(
-                        "let {fname} = self.{fname}().map(|x| x.to_string());"
+                        "let {fname} = self.{fname}().map(|x| alloc::string::ToString::to_string(x));"
                     ));
                 }
             }
@@ -447,7 +457,7 @@ fn gen_unpack_body(
                 gen_unpack_vector_field(w, field, &fname);
             }
             BaseType::BASE_TYPE_UNION => {
-                gen_unpack_union_field(w, schema, field, &fname, current_ns)?;
+                gen_unpack_union_field(w, schema, field, &fname, current_ns, opts)?;
             }
             _ => {}
         }
@@ -483,7 +493,7 @@ fn gen_unpack_vector_field(w: &mut CodeWriter, field: &ResolvedField, fname: &st
                 w.line(&format!("let {fname} = {{"));
                 w.indent();
                 w.line(&format!("let x = self.{fname}();"));
-                w.line("x.iter().map(|s| s.to_string()).collect()");
+                w.line("x.iter().map(|s| alloc::string::ToString::to_string(s)).collect()");
                 w.dedent();
                 w.line("};");
             }
@@ -523,7 +533,7 @@ fn gen_unpack_vector_field(w: &mut CodeWriter, field: &ResolvedField, fname: &st
             }
             BaseType::BASE_TYPE_STRING => {
                 w.line(&format!(
-                    "let {fname} = self.{fname}().map(|x| x.iter().map(|s| s.to_string()).collect());"
+                    "let {fname} = self.{fname}().map(|x| x.iter().map(|s| alloc::string::ToString::to_string(s)).collect());"
                 ));
             }
             BaseType::BASE_TYPE_TABLE => {
@@ -552,6 +562,7 @@ fn gen_unpack_union_field(
     field: &ResolvedField,
     fname: &str,
     current_ns: &str,
+    opts: &CodeGenOptions,
 ) -> Result<(), CodeGenError> {
     let enum_idx = field_type_index(field)?;
     if enum_idx >= schema.enums.len() {
@@ -561,12 +572,15 @@ fn gen_unpack_union_field(
     let union_enum = &schema.enums[enum_idx];
     let ename = type_map::resolve_enum_name(schema, current_ns, enum_idx);
 
-    w.line(&format!("let {fname} = match self.{fname}_type() {{"));
+    let owned = opts.object_names.of(&ename);
+
+    let type_accessor = helpers::union_type_name(field);
+    w.line(&format!("let {fname} = match self.{type_accessor}() {{"));
     w.indent();
     for val in &union_enum.values {
         let vname = &val.name;
         if vname == "NONE" {
-            w.line(&format!("{ename}::NONE => {ename}T::NONE,"));
+            w.line(&format!("{ename}::NONE => {owned}::NONE,"));
             continue;
         }
         // Sanitize FQN: const uses underscores, T variant uses PascalCase
@@ -582,7 +596,7 @@ fn gen_unpack_union_field(
         match variant_bt {
             BaseType::BASE_TYPE_TABLE | BaseType::BASE_TYPE_STRUCT => {
                 w.line(&format!(
-                    "{ename}::{const_name} => {ename}T::{t_variant}(alloc::boxed::Box::new(self.{fname}_as_{variant_snake}().unwrap().unpack())),"
+                    "{ename}::{const_name} => {owned}::{t_variant}(alloc::boxed::Box::new(self.{fname}_as_{variant_snake}().unwrap().unpack())),"
                 ));
             }
             _ => {
@@ -593,7 +607,7 @@ fn gen_unpack_union_field(
             }
         }
     }
-    w.line(&format!("_ => {ename}T::NONE,"));
+    w.line(&format!("_ => {owned}::NONE,"));
     w.dedent();
     w.line("};");
     Ok(())

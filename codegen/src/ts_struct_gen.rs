@@ -10,13 +10,16 @@ use crate::code_writer::CodeWriter;
 /// Generate TypeScript code for the struct at `schema.objects[index]`.
 pub fn generate(w: &mut CodeWriter, schema: &ResolvedSchema, index: usize, gen_object_api: bool) {
     let obj = &schema.objects[index];
-    let name = &obj.name;
+    let name = &ts_names::type_name(&obj.name);
     let byte_size = obj_byte_size(obj).unwrap();
     let fqn = ts_type_map::build_fqn(obj);
 
     // Accessor class
     let implements = if gen_object_api {
-        format!(" implements flatbuffers.IUnpackableObject<{name}T>")
+        {
+            let object = ts_names::object_type(name);
+            format!(" implements flatbuffers.IUnpackableObject<{object}>")
+        }
     } else {
         String::new()
     };
@@ -26,7 +29,8 @@ pub fn generate(w: &mut CodeWriter, schema: &ResolvedSchema, index: usize, gen_o
 
     w.block(&format!("export class {name}{implements}"), |w| {
         // bb and bb_pos properties
-        w.line("bb: flatbuffers.ByteBuffer|null = null;");
+        let null = ts_names::missing();
+        w.line(&format!("bb: flatbuffers.ByteBuffer|{null} = {null};"));
         w.line("bb_pos = 0;");
         w.blank();
 
@@ -71,7 +75,7 @@ pub fn generate(w: &mut CodeWriter, schema: &ResolvedSchema, index: usize, gen_o
         w.blank();
 
         // static createXxx
-        gen_static_create(w, schema, obj, name);
+        gen_static_create(w, schema, obj, gen_object_api);
 
         // unpack / unpackTo (Object API)
         if gen_object_api {
@@ -91,9 +95,10 @@ pub fn generate(w: &mut CodeWriter, schema: &ResolvedSchema, index: usize, gen_o
 
 /// Generate a field accessor for a struct.
 fn gen_field_accessor(w: &mut CodeWriter, schema: &ResolvedSchema, field: &ResolvedField) {
-    let fname = ts_type_map::escape_ts_keyword(&ts_type_map::to_camel_case(&field.name));
+    let fname = field_name(field);
     let offset = field_offset(field).unwrap();
     let bt = field.type_.base_type;
+    let null = ts_names::missing();
 
     if bt == BaseType::BASE_TYPE_ARRAY {
         gen_array_accessor(w, schema, &fname, field, offset);
@@ -104,7 +109,7 @@ fn gen_field_accessor(w: &mut CodeWriter, schema: &ResolvedSchema, field: &Resol
         let idx = field_type_index(field).unwrap();
         let struct_name = ts_names::sym(schema, Sym::Obj(idx));
         w.block(
-            &format!("{fname}(obj?:{struct_name}):{struct_name}|null"),
+            &format!("{fname}(obj?:{struct_name}):{struct_name}|{null}"),
             |w| {
                 w.line(&format!(
                     "return (obj || new {struct_name}()).__init(this.bb_pos + {offset}, this.bb!);"
@@ -141,6 +146,7 @@ fn gen_array_accessor(
     offset: usize,
 ) {
     let (et, _fixed_len, elem_size) = array_element_info(schema, field);
+    let null = ts_names::missing();
 
     if et == BaseType::BASE_TYPE_STRUCT {
         let idx = field_type_index(field).unwrap();
@@ -148,7 +154,7 @@ fn gen_array_accessor(
         let struct_size = obj_byte_size(&schema.objects[idx]).unwrap();
 
         w.block(
-            &format!("{fname}(index: number, obj?:{struct_name}):{struct_name}|null"),
+            &format!("{fname}(index: number, obj?:{struct_name}):{struct_name}|{null}"),
             |w| {
                 w.line(&format!(
                     "return (obj || new {struct_name}()).__init(this.bb_pos + {offset} + index * {struct_size}, this.bb!);"
@@ -160,13 +166,13 @@ fn gen_array_accessor(
         let read_method = ts_type_map::bb_read_method(et);
 
         if et == BaseType::BASE_TYPE_BOOL {
-            w.block(&format!("{fname}(index: number):{ts_type}|null"), |w| {
+            w.block(&format!("{fname}(index: number):{ts_type}|{null}"), |w| {
                 w.line(&format!(
                     "return !!this.bb!.{read_method}(this.bb_pos + {offset} + index * {elem_size});"
                 ));
             });
         } else {
-            w.block(&format!("{fname}(index: number):{ts_type}|null"), |w| {
+            w.block(&format!("{fname}(index: number):{ts_type}|{null}"), |w| {
                 w.line(&format!(
                     "return this.bb!.{read_method}(this.bb_pos + {offset} + index * {elem_size});"
                 ));
@@ -206,84 +212,124 @@ fn gen_field_mutator(w: &mut CodeWriter, schema: &ResolvedSchema, field: &Resolv
     }
 }
 
-/// Generate static createXxx method.
+/// A scalar or an array that a struct holds, directly or in a nested struct.
+struct StructMember<'a> {
+    /// The fields that lead to it; the last one is the member.
+    path: Vec<&'a ResolvedField>,
+}
+
+impl<'a> StructMember<'a> {
+    fn all(schema: &'a ResolvedSchema, obj: &'a ResolvedObject) -> Vec<Self> {
+        let mut members = Vec::new();
+        for field in &obj.fields {
+            if field.type_.base_type != BaseType::BASE_TYPE_STRUCT {
+                members.push(Self { path: vec![field] });
+                continue;
+            }
+            let nested = &schema.objects[field_type_index(field).unwrap()];
+            for mut member in Self::all(schema, nested) {
+                member.path.insert(0, field);
+                members.push(member);
+            }
+        }
+        members
+    }
+
+    fn field(&self) -> &'a ResolvedField {
+        self.path[self.path.len() - 1]
+    }
+
+    /// The parameter of the create function, such as `pos_x`.
+    fn parameter(&self) -> String {
+        let names: Vec<_> = self.path.iter().map(|f| field_name(f)).collect();
+        names.join("_")
+    }
+
+    /// Its value in an object, given with its accessor such as `item?.`,
+    /// whose fields may be null or missing.
+    fn value_or_default(&self, schema: &ResolvedSchema, object: &str) -> String {
+        let names: Vec<_> = self.path.iter().map(|f| field_name(f)).collect();
+        let field = self.field();
+        let default = match field.type_.base_type {
+            BaseType::BASE_TYPE_ARRAY => ts_names::missing().to_string(),
+            bt => field_default_ts(schema, field, bt),
+        };
+        format!("({object}{} ?? {default})", names.join("?."))
+    }
+}
+
+fn field_name(field: &ResolvedField) -> String {
+    ts_type_map::escape_ts_keyword(&ts_type_map::to_camel_case(&field.name))
+}
+
+/// Generate static createXxx method. A nested struct is given by its members,
+/// since it is written inside of its parent.
 fn gen_static_create(
     w: &mut CodeWriter,
     schema: &ResolvedSchema,
     obj: &ResolvedObject,
-    name: &str,
+    gen_object_api: bool,
 ) {
-    let byte_size = obj_byte_size(obj).unwrap();
-    let min_align = obj_min_align(obj).unwrap();
-
-    // Build parameter list
-    let params: Vec<String> = obj
-        .fields
-        .iter()
-        .map(|f| {
-            let fname = ts_type_map::escape_ts_keyword(&ts_type_map::to_camel_case(&f.name));
-            let bt = f.type_.base_type;
-            if bt == BaseType::BASE_TYPE_ARRAY {
-                let ts_type = create_param_array_type(schema, f);
-                format!("{fname}:{ts_type}")
-            } else {
-                let ts_type = field_ts_type(schema, f, bt);
-                format!("{fname}:{ts_type}")
-            }
-        })
-        .collect();
-
-    let param_str = if params.is_empty() {
-        "builder:flatbuffers.Builder".to_string()
-    } else {
-        format!("builder:flatbuffers.Builder, {}", params.join(", "))
-    };
+    let mut params = vec!["builder:flatbuffers.Builder".to_string()];
+    for member in StructMember::all(schema, obj) {
+        let field = member.field();
+        let ts_type = match field.type_.base_type {
+            BaseType::BASE_TYPE_ARRAY => create_param_array_type(schema, field, gen_object_api),
+            bt => field_ts_type(schema, field, bt),
+        };
+        params.push(format!("{}:{ts_type}", member.parameter()));
+    }
 
     w.block(
-        &format!("static create{name}({param_str}):flatbuffers.Offset"),
+        &format!(
+            "static create{}({}):flatbuffers.Offset",
+            obj.name,
+            params.join(", ")
+        ),
         |w| {
-            w.line(&format!("builder.prep({min_align}, {byte_size});"));
-
-            // Write fields in reverse order (FlatBuffers convention)
-            for field in obj.fields.iter().rev() {
-                gen_struct_field_write(w, schema, field);
-            }
-
+            gen_struct_write(w, schema, obj, "", gen_object_api);
             w.line("return builder.offset();");
         },
     );
 }
 
-/// Generate a field write in the static create method (structs are written in reverse).
-fn gen_struct_field_write(w: &mut CodeWriter, schema: &ResolvedSchema, field: &ResolvedField) {
-    let fname = ts_type_map::escape_ts_keyword(&ts_type_map::to_camel_case(&field.name));
-    let bt = field.type_.base_type;
+/// Write a struct whose members are in variables that start with `prefix`.
+fn gen_struct_write(
+    w: &mut CodeWriter,
+    schema: &ResolvedSchema,
+    obj: &ResolvedObject,
+    prefix: &str,
+    gen_object_api: bool,
+) {
+    let byte_size = obj_byte_size(obj).unwrap();
+    let min_align = obj_min_align(obj).unwrap();
+    w.line(&format!("builder.prep({min_align}, {byte_size});"));
 
-    let padding = field.padding.unwrap_or(0) as usize;
-
-    if bt == BaseType::BASE_TYPE_ARRAY {
-        gen_array_field_write(w, schema, field, &fname, padding);
-        return;
-    }
-
-    if bt == BaseType::BASE_TYPE_STRUCT {
-        // Nested struct: handled by caller passing struct offset (noop here except padding)
+    // Fields are written in reverse order (FlatBuffers convention).
+    for field in obj.fields.iter().rev() {
+        let variable = format!("{prefix}{}", field_name(field));
+        let padding = field.padding.unwrap_or(0);
         if padding > 0 {
             w.line(&format!("builder.pad({padding});"));
         }
-        return;
-    }
-
-    if padding > 0 {
-        w.line(&format!("builder.pad({padding});"));
-    }
-
-    let write_method = ts_type_map::builder_write_method(bt);
-
-    if bt == BaseType::BASE_TYPE_BOOL {
-        w.line(&format!("builder.{write_method}(+{fname});"));
-    } else {
-        w.line(&format!("builder.{write_method}({fname});"));
+        match field.type_.base_type {
+            BaseType::BASE_TYPE_ARRAY => {
+                gen_array_field_write(w, schema, field, &variable, gen_object_api)
+            }
+            BaseType::BASE_TYPE_STRUCT => {
+                let nested = &schema.objects[field_type_index(field).unwrap()];
+                gen_struct_write(w, schema, nested, &format!("{variable}_"), gen_object_api);
+            }
+            bt => {
+                let write_method = ts_type_map::builder_write_method(bt);
+                let sign = if bt == BaseType::BASE_TYPE_BOOL {
+                    "+"
+                } else {
+                    ""
+                };
+                w.line(&format!("builder.{write_method}({sign}{variable});"));
+            }
+        }
     }
 }
 
@@ -293,28 +339,36 @@ fn gen_array_field_write(
     schema: &ResolvedSchema,
     field: &ResolvedField,
     fname: &str,
-    padding: usize,
+    gen_object_api: bool,
 ) {
     let (et, fixed_len, _elem_size) = array_element_info(schema, field);
-
-    if padding > 0 {
-        w.line(&format!("builder.pad({padding});"));
-    }
-
     let max_idx = fixed_len - 1;
 
     if et == BaseType::BASE_TYPE_STRUCT {
         let idx = field_type_index(field).unwrap();
-        let t_name = ts_names::sym(schema, Sym::ObjT(idx));
+        let element = &schema.objects[idx];
 
         w.block(&format!("for (let i = {max_idx}; i >= 0; --i)"), |w| {
             w.line(&format!("const item = {fname}?.[i];"));
-            w.block(&format!("if (item instanceof {t_name})"), |w| {
-                w.line("item.pack(builder);");
-                w.line("continue;");
-            });
-            // Fallback: create default struct
-            w.line(&format!("new {t_name}().pack(builder);"));
+            if gen_object_api {
+                let t_name = ts_names::sym(schema, Sym::ObjT(idx));
+                w.block(&format!("if (item instanceof {t_name})"), |w| {
+                    w.line("item.pack(builder);");
+                    w.line("continue;");
+                });
+            }
+            let class = ts_names::sym(schema, Sym::Obj(idx));
+            let mut args = vec!["builder".to_string()];
+            args.extend(
+                StructMember::all(schema, element)
+                    .iter()
+                    .map(|member| member.value_or_default(schema, "item?.")),
+            );
+            w.line(&format!(
+                "{class}.create{}({});",
+                element.name,
+                args.join(", ")
+            ));
         });
     } else {
         // Scalar/enum array
@@ -324,25 +378,30 @@ fn gen_array_field_write(
         } else {
             "0"
         };
+        let value = format!("{fname}?.[i] ?? {default_val}");
+        let value = if et == BaseType::BASE_TYPE_BOOL {
+            format!("+({value})")
+        } else {
+            value
+        };
 
         w.block(&format!("for (let i = {max_idx}; i >= 0; --i)"), |w| {
-            w.line(&format!(
-                "builder.{write_method}({fname}?.[i] ?? {default_val});"
-            ));
+            w.line(&format!("builder.{write_method}({value});"));
         });
     }
 }
 
 /// Generate unpack() method.
 fn gen_unpack(w: &mut CodeWriter, schema: &ResolvedSchema, obj: &ResolvedObject, name: &str) {
-    w.block(&format!("unpack():{name}T"), |w| {
+    let object = ts_names::object_type(name);
+    w.block(&format!("unpack():{object}"), |w| {
         let args: Vec<String> = obj
             .fields
             .iter()
             .map(|f| unpack_struct_field_expr(schema, f))
             .collect();
 
-        w.line(&format!("return new {name}T("));
+        w.line(&format!("return new {object}("));
         w.indent();
         for (i, arg) in args.iter().enumerate() {
             let comma = if i < args.len() - 1 { "," } else { "" };
@@ -355,9 +414,10 @@ fn gen_unpack(w: &mut CodeWriter, schema: &ResolvedSchema, obj: &ResolvedObject,
 
 /// Generate unpackTo() method.
 fn gen_unpack_to(w: &mut CodeWriter, schema: &ResolvedSchema, obj: &ResolvedObject, name: &str) {
-    w.block(&format!("unpackTo(_o:{name}T):void"), |w| {
+    let object = ts_names::object_type(name);
+    w.block(&format!("unpackTo(_o:{object}):void"), |w| {
         for field in &obj.fields {
-            let fname = ts_type_map::escape_ts_keyword(&ts_type_map::to_camel_case(&field.name));
+            let fname = field_name(field);
             let expr = unpack_struct_field_expr(schema, field);
             w.line(&format!("_o.{fname} = {expr};"));
         }
@@ -371,7 +431,7 @@ fn gen_object_api_class(
     obj: &ResolvedObject,
     name: &str,
 ) {
-    let t_name = format!("{name}T");
+    let t_name = ts_names::object_type(name);
 
     w.block(
         &format!("export class {t_name} implements flatbuffers.IGeneratedObject"),
@@ -381,8 +441,7 @@ fn gen_object_api_class(
                 .fields
                 .iter()
                 .map(|f| {
-                    let fname =
-                        ts_type_map::escape_ts_keyword(&ts_type_map::to_camel_case(&f.name));
+                    let fname = field_name(f);
                     let bt = f.type_.base_type;
                     let (ts_type, default) = object_api_field_type_and_default(schema, f, bt);
                     format!("public {fname}:{ts_type} = {default}")
@@ -407,23 +466,17 @@ fn gen_object_api_class(
             w.block(
                 "pack(builder:flatbuffers.Builder):flatbuffers.Offset",
                 |w| {
-                    let args: Vec<String> = obj
-                        .fields
-                        .iter()
-                        .map(|f| {
-                            let fname = ts_type_map::escape_ts_keyword(
-                                &ts_type_map::to_camel_case(&f.name),
-                            );
-                            let bt = f.type_.base_type;
-                            if bt == BaseType::BASE_TYPE_STRUCT {
-                                format!("(this.{fname} !== null ? this.{fname}!.pack(builder) : 0)")
-                            } else {
-                                format!("this.{fname}")
-                            }
-                        })
-                        .collect();
+                    let mut args = vec!["builder".to_string()];
+                    for member in StructMember::all(schema, obj) {
+                        // The fields of this object itself are always there.
+                        args.push(match member.path.as_slice() {
+                            [field] => format!("this.{}", field_name(field)),
+                            _ => member.value_or_default(schema, "this."),
+                        });
+                    }
                     w.line(&format!(
-                        "return {name}.create{name}(builder, {});",
+                        "return {name}.create{}({});",
+                        obj.name,
                         args.join(", ")
                     ));
                 },
@@ -451,7 +504,8 @@ fn object_api_field_type_and_default(
     } else if bt == BaseType::BASE_TYPE_STRUCT {
         let idx = field_type_index(field).unwrap();
         let t_name = ts_names::sym(schema, Sym::ObjT(idx));
-        (format!("{t_name}|null"), "null".to_string())
+        let null = ts_names::missing();
+        (format!("{t_name}|{null}"), null.to_string())
     } else {
         let ts_type = field_ts_type(schema, field, bt);
         let default = field_default_ts(schema, field, bt);
@@ -466,13 +520,7 @@ fn field_ts_type(schema: &ResolvedSchema, field: &ResolvedField, bt: BaseType) -
         return ts_names::sym(schema, Sym::Obj(idx));
     }
 
-    // Check for enum type
-    if type_map::is_scalar(bt) && type_map::has_type_index(field) {
-        let enum_idx = field_type_index(field).unwrap();
-        return ts_names::sym(schema, Sym::Enum(enum_idx));
-    }
-
-    ts_type_map::scalar_ts_type(bt).to_string()
+    ts_names::scalar_type(schema, field, bt)
 }
 
 /// Get the TypeScript default value string for a struct field.
@@ -512,48 +560,49 @@ fn array_element_info(schema: &ResolvedSchema, field: &ResolvedField) -> (BaseTy
 
 /// Get the TS type name for an array element.
 fn array_elem_ts_type(schema: &ResolvedSchema, field: &ResolvedField, et: BaseType) -> String {
-    // Check for enum index on the array type
-    if type_map::is_scalar(et) && type_map::has_type_index(field) {
-        let enum_idx = field_type_index(field).unwrap();
-        ts_names::sym(schema, Sym::Enum(enum_idx))
-    } else {
-        ts_type_map::scalar_ts_type(et).to_string()
-    }
+    ts_names::scalar_type(schema, field, et)
 }
 
 /// Get the parameter type for an array field in createXxx.
-fn create_param_array_type(schema: &ResolvedSchema, field: &ResolvedField) -> String {
+fn create_param_array_type(
+    schema: &ResolvedSchema,
+    field: &ResolvedField,
+    gen_object_api: bool,
+) -> String {
     let (et, _fixed_len, _elem_size) = array_element_info(schema, field);
-    if et == BaseType::BASE_TYPE_STRUCT {
+    let null = ts_names::missing();
+    if et == BaseType::BASE_TYPE_STRUCT && !gen_object_api {
+        format!("any[]|{null}")
+    } else if et == BaseType::BASE_TYPE_STRUCT {
         let idx = field_type_index(field).unwrap();
         let t_name = ts_names::sym(schema, Sym::ObjT(idx));
-        format!("(any|{t_name})[]|null")
+        format!("(any|{t_name})[]|{null}")
     } else {
         let ts_type = array_elem_ts_type(schema, field, et);
-        format!("{ts_type}[]|null")
+        format!("{ts_type}[]|{null}")
     }
 }
 
 /// Generate the unpack expression for a struct field.
 fn unpack_struct_field_expr(schema: &ResolvedSchema, field: &ResolvedField) -> String {
-    let fname = ts_type_map::escape_ts_keyword(&ts_type_map::to_camel_case(&field.name));
+    let fname = field_name(field);
     let bt = field.type_.base_type;
 
     if bt == BaseType::BASE_TYPE_ARRAY {
         let (et, fixed_len, _elem_size) = array_element_info(schema, field);
+        let accessor = ts_names::list_accessor(&fname);
         if et == BaseType::BASE_TYPE_STRUCT {
             let idx = field_type_index(field).unwrap();
             let struct_name = ts_names::sym(schema, Sym::Obj(idx));
             let t_name = ts_names::sym(schema, Sym::ObjT(idx));
-            format!(
-                "this.bb!.createObjList<{struct_name}, {t_name}>(this.{fname}.bind(this), {fixed_len})"
-            )
+            format!("this.bb!.createObjList<{struct_name}, {t_name}>({accessor}, {fixed_len})")
         } else {
             let ts_type = array_elem_ts_type(schema, field, et);
-            format!("this.bb!.createScalarList<{ts_type}>(this.{fname}.bind(this), {fixed_len})")
+            format!("this.bb!.createScalarList<{ts_type}>({accessor}, {fixed_len})")
         }
     } else if bt == BaseType::BASE_TYPE_STRUCT {
-        format!("(this.{fname}() !== null ? this.{fname}()!.unpack() : null)")
+        let null = ts_names::missing();
+        format!("(this.{fname}() !== {null} ? this.{fname}()!.unpack() : {null})")
     } else {
         format!("this.{fname}()")
     }

@@ -4,6 +4,7 @@ use flatc_rs_schema::resolved::{ResolvedField, ResolvedObject, ResolvedSchema};
 use flatc_rs_schema::BaseType;
 
 use crate::code_writer::CodeWriter;
+use crate::idl_model::nested_table_index;
 use crate::type_map;
 use crate::{CodeGenError, CodeGenOptions};
 
@@ -118,6 +119,9 @@ pub(super) fn gen_impl_block(
             ));
         }
         w.blank();
+        if opts.gen_name_constants {
+            type_map::gen_fully_qualified_name(w, &obj.fully_qualified_name());
+        }
         // init_from_table (used by union accessors)
         w.line("#[inline]");
         if opts.rust_pluggable_buffer {
@@ -415,7 +419,7 @@ fn gen_string_accessor(
             ));
         }
     } else if has_default {
-        let default_val = field.default_string.as_deref().unwrap_or("");
+        let default = type_map::rust_string_literal(field.default_string.as_deref().unwrap_or(""));
         w.line(&format!("pub fn {accessor_name}(&self) -> &'a str {{"));
         w.indent();
         w.line("// Safety:");
@@ -423,11 +427,11 @@ fn gen_string_accessor(
         w.line("// which contains a valid value in this slot");
         if opts.rust_pluggable_buffer {
             w.line(&format!(
-                "unsafe {{ __flatc_rs_runtime::table_get_string(self._buf, self._loc, Self::VT_{upper_name}, Some(&\"{default_val}\")).unwrap()}}"
+                "unsafe {{ __flatc_rs_runtime::table_get_string(self._buf, self._loc, Self::VT_{upper_name}, Some(&{default})).unwrap()}}"
             ));
         } else {
             w.line(&format!(
-                "unsafe {{ self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>({table_name}::VT_{upper_name}, Some(&\"{default_val}\")).unwrap()}}"
+                "unsafe {{ self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>({table_name}::VT_{upper_name}, Some(&{default})).unwrap()}}"
             ));
         }
     } else {
@@ -570,7 +574,7 @@ fn gen_vector_accessor(
         w.line("// which contains a valid value in this slot");
         if opts.rust_pluggable_buffer {
             w.line(&format!(
-                "unsafe {{ __flatc_rs_runtime::table_get_vector::<B, {vector_inner}>(self._buf, self._loc, Self::VT_{upper_name}).unwrap()}}"
+                "unsafe {{ __flatc_rs_runtime::table_get_vector::<B, {vector_inner}>(self._buf, self._loc, Self::VT_{upper_name}).unwrap_or(__flatc_rs_runtime::Vector::empty(self._buf))}}"
             ));
         } else {
             w.line(&format!(
@@ -604,40 +608,38 @@ fn gen_vector_accessor(
     w.line("}");
 
     // Generate typed accessor for nested_flatbuffer attribute
-    if let Some(nested_type) = helpers::get_nested_flatbuffer_attr(field) {
-        if let Some(table_idx) = helpers::find_table_by_name(schema, &nested_type) {
-            let nested_table_name = type_map::resolve_object_name(schema, current_ns, table_idx);
-            w.blank();
-            w.line("#[inline]");
-            let nested_return = if opts.rust_pluggable_buffer {
-                format!("{nested_table_name}<'a, [u8]>")
-            } else {
-                format!("{nested_table_name}<'a>")
-            };
+    if let Some(table_idx) = nested_table_index(schema, table_name, current_ns, field)? {
+        let nested_table_name = type_map::resolve_object_name(schema, current_ns, table_idx);
+        w.blank();
+        w.line("#[inline]");
+        let nested_return = if opts.rust_pluggable_buffer {
+            format!("{nested_table_name}<'a, [u8]>")
+        } else {
+            format!("{nested_table_name}<'a>")
+        };
+        w.line(&format!(
+            "pub fn {accessor_name}_nested_flatbuffer(&'a self) -> Option<{nested_return}> {{"
+        ));
+        w.indent();
+        if opts.rust_pluggable_buffer {
+            w.line(&format!("let data = self.{accessor_name}()?;"));
+            w.line("let bytes = data.bytes()?;");
+            w.line("use ::flatbuffers::Follow;");
             w.line(&format!(
-                "pub fn {accessor_name}_nested_flatbuffer(&'a self) -> Option<{nested_return}> {{"
-            ));
-            w.indent();
-            if opts.rust_pluggable_buffer {
-                w.line(&format!("let data = self.{accessor_name}()?;"));
-                w.line("let bytes = data.bytes()?;");
-                w.line("use ::flatbuffers::Follow;");
-                w.line(&format!(
                     "Some(unsafe {{ <::flatbuffers::ForwardsUOffset<{nested_table_name}<'a>>>::follow(bytes, 0) }})"
                 ));
-            } else {
-                w.line(&format!("self.{accessor_name}().map(|data| {{"));
-                w.indent();
-                w.line("use ::flatbuffers::Follow;");
-                w.line(&format!(
+        } else {
+            w.line(&format!("self.{accessor_name}().map(|data| {{"));
+            w.indent();
+            w.line("use ::flatbuffers::Follow;");
+            w.line(&format!(
                     "unsafe {{ <::flatbuffers::ForwardsUOffset<{nested_table_name}<'a>>>::follow(data.bytes(), 0) }}"
                 ));
-                w.dedent();
-                w.line("})");
-            }
             w.dedent();
-            w.line("}");
+            w.line("})");
         }
+        w.dedent();
+        w.line("}");
     }
     Ok(())
 }
@@ -685,6 +687,7 @@ fn gen_union_accessor(
     }
 
     // Generate typed accessors for each union variant
+    let type_accessor = helpers::union_type_name(field);
     let enum_idx = field_type_index(field)?;
     if enum_idx < schema.enums.len() {
         let union_enum = &schema.enums[enum_idx];
@@ -721,7 +724,7 @@ fn gen_union_accessor(
                 ));
                 w.indent();
                 w.line(&format!(
-                    "if self.{accessor_name}_type() == {enum_name}::{const_name} {{"
+                    "if self.{type_accessor}() == {enum_name}::{const_name} {{"
                 ));
                 w.indent();
                 w.line(&format!("self.{accessor_name}().map(|t| {{"));
@@ -752,7 +755,7 @@ fn gen_union_accessor(
                 ));
                 w.indent();
                 w.line(&format!(
-                    "if self.{accessor_name}_type() == {enum_name}::{const_name} {{"
+                    "if self.{type_accessor}() == {enum_name}::{const_name} {{"
                 ));
                 w.indent();
                 if opts.rust_pluggable_buffer {
@@ -1037,7 +1040,7 @@ pub(super) fn gen_debug_impl(
                         .iter()
                         .find(|(field_name, _, _, _)| field_name == fname)
                         .expect("union field metadata must be precomputed");
-                    w.line(&format!("match self.{accessor}_type() {{"));
+                    w.line(&format!("match self.{}() {{", helpers::union_type_name(field)));
                     w.indent();
                     for (constant, method) in variants {
                         w.line(&format!("{enum_name}::{constant} => {{"));
@@ -1104,7 +1107,7 @@ pub(super) fn gen_debug_impl(
                                 .iter()
                                 .find(|(field_name, _, _, _)| field_name == fname)
                                 .expect("union field metadata must be precomputed");
-                            w.line(&format!("match self.{accessor}_type() {{"));
+                            w.line(&format!("match self.{}() {{", helpers::union_type_name(field)));
                             w.indent();
                             w.line(&format!("{enum_name}::NONE => (),"));
                             for (constant, method) in variants {

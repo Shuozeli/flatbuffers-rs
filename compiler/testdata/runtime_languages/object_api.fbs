@@ -1,0 +1,41 @@
+// Schema for the Object API test of Java: a message goes from JSON through the
+// generated objects and back. See compiler/tests/runtime_language_round_trip_test.rs.
+
+namespace Objects;
+
+enum Color : ubyte { Red = 1, Green = 3 }
+
+struct Point { x:int; y:float; }
+
+struct Grid {
+  origin:Point;
+  steps:[short:3];
+  corners:[Point:2];
+}
+
+table Leaf { name:string; }
+
+table Branch { leaves:[Leaf]; }
+
+union Node { Leaf, Branch, Second:Leaf }
+
+table Tree {
+  title:string (required);
+  color:Color = Green;
+  size:ulong = 7;
+  ratio:double;
+  maybe:int = null;
+  missing:int = null;
+  grid:Grid;
+  node:Node;
+  nodes:[Node];
+  points:[Point];
+  names:[string];
+  bytes:[ubyte];
+  flags:[bool];
+  colors:[Color];
+  child:Tree;
+  old:int (deprecated);
+}
+
+root_type Tree;

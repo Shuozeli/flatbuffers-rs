@@ -578,6 +578,49 @@ language_tests!(
     "field 42 must be set"
 );
 
+/// The message goes from JSON through Java objects and back to JSON. It has no
+/// absent vectors, because the objects of upstream make them empty.
+#[test]
+#[ignore = "needs JAVA_HOME and FLATBUFFERS_SOURCE"]
+fn java_objects_keep_every_value() {
+    // Arrange
+    let java = Java::new();
+    let dir = tempfile::tempdir().unwrap();
+    let schema = Path::new(TESTDATA).join("object_api.fbs");
+    let json = Path::new(TESTDATA).join("object_api.json");
+    let compiler = |args: &[&str]| {
+        let out = format!("{}/", dir.path().display());
+        run(Command::new(env!("CARGO_BIN_EXE_flatc"))
+            .args(["--no-warnings", "-o", &out])
+            .args(args))
+    };
+    compiler(&["-b", text(&schema), "--", text(&json)]);
+    let written_by_rust = dir.path().join("object_api.bin");
+    let object_names = ["--object-prefix", "O", "--object-suffix", "X"];
+    let mut flags = vec!["--java", "--gen-object-api"];
+    flags.extend(object_names);
+    flatc(&flags, &dir.path().join("code"), &schema);
+    let mut sources = files_with_extension(&dir.path().join("code"), "java");
+    sources.push(Path::new(TESTDATA).join("Repack.java"));
+    let program = java.compile_program(&sources, &dir.path().join("classes"));
+    let written_by_java = dir.path().join("repacked.bin");
+
+    // Act
+    run(Command::new(&program[0])
+        .args(&program[1..])
+        .args([text(&written_by_rust), text(&written_by_java)]));
+
+    // Assert
+    let as_json = |buffer: &Path| {
+        let json = ["--json", "--raw-binary", text(&schema), "--", text(buffer)];
+        compiler(&json);
+        std::fs::read_to_string(buffer.with_extension("json")).unwrap()
+    };
+    let expected = as_json(&written_by_rust);
+    assert!(expected.contains("second"), "{expected}");
+    assert_eq!(as_json(&written_by_java), expected);
+}
+
 // ---------------------------------------------------------------------------
 // Checks of the test itself, run everywhere
 // ---------------------------------------------------------------------------

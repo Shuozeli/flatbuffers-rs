@@ -96,6 +96,16 @@ pub enum AnalyzeError {
         span: Option<Span>,
     },
 
+    #[error("{span:?}: rpc_service '{service}' already exists")]
+    DuplicateService { service: String, span: Option<Span> },
+
+    #[error("{span:?}: method '{method}' already exists in rpc_service '{service}'")]
+    DuplicateRpcMethod {
+        service: String,
+        method: String,
+        span: Option<Span>,
+    },
+
     #[error("{span:?}: default values are not allowed on struct field '{field_name}' in struct '{struct_name}'")]
     StructDefaultValue {
         struct_name: String,
@@ -161,6 +171,14 @@ pub enum AnalyzeError {
         field: String,
         enum_name: String,
         value: String,
+        span: Option<Span>,
+    },
+
+    /// `field` is `Table.field`, for the reason given at `UnknownEnumDefault`.
+    #[error("{span:?}: field '{field}' {reason}")]
+    InvalidField {
+        field: String,
+        reason: String,
         span: Option<Span>,
     },
 

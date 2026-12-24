@@ -21,6 +21,10 @@ impl<'a> Inner<'a> {
   pub const VT_HP: ::flatbuffers::VOffsetT = 4;
   pub const VT_NAME: ::flatbuffers::VOffsetT = 6;
 
+  pub const fn get_fully_qualified_name() -> &'static str {
+    "Inner"
+  }
+
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
     Inner { _tab: table }
@@ -149,7 +153,7 @@ impl InnerT {
 impl Inner<'_> {
   pub fn unpack(&self) -> InnerT {
     let hp = self.hp();
-    let name = self.name().map(|x| x.to_string());
+    let name = self.name().map(|x| alloc::string::ToString::to_string(x));
     InnerT {
       hp,
       name,
@@ -175,6 +179,10 @@ impl<'a> ::flatbuffers::Follow<'a> for Outer<'a> {
 impl<'a> Outer<'a> {
   pub const VT_LABEL: ::flatbuffers::VOffsetT = 4;
   pub const VT_DATA: ::flatbuffers::VOffsetT = 6;
+
+  pub const fn get_fully_qualified_name() -> &'static str {
+    "Outer"
+  }
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -311,7 +319,7 @@ impl OuterT {
 
 impl Outer<'_> {
   pub fn unpack(&self) -> OuterT {
-    let label = self.label().map(|x| x.to_string());
+    let label = self.label().map(|x| alloc::string::ToString::to_string(x));
     let data = self.data().map(|x| x.into_iter().collect());
     OuterT {
       label,

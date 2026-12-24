@@ -1,9 +1,16 @@
 pub mod analyzer;
 pub mod bfbs;
+mod bfbs_writer;
 pub mod compiler;
 pub mod conform;
 pub mod error;
+mod flat_builder;
+pub mod flexbuffers;
+mod idl_lexer;
 pub mod json;
+pub mod lint;
+pub mod make_rule;
+pub mod proto;
 // Generated from reflection.fbs by the FlatBuffers compiler (C++ flatc).
 // Lint suppressions are needed because the generated code doesn't follow Rust conventions.
 #[allow(
@@ -24,6 +31,7 @@ pub mod json;
     clippy::wrong_self_convention
 )]
 pub mod reflection;
+pub mod session;
 pub mod struct_layout;
 pub mod type_index;
 

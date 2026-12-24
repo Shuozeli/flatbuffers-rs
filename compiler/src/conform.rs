@@ -3,7 +3,10 @@
 //! Validates that a "current" schema is a backwards-compatible evolution of a
 //! "base" schema. Used in CI/CD to prevent breaking changes.
 
-use flatc_rs_schema::resolved::{ResolvedEnum, ResolvedObject, ResolvedSchema, ResolvedType};
+use flatc_rs_schema::resolved::{
+    ResolvedEnum, ResolvedField, ResolvedObject, ResolvedSchema, ResolvedType,
+};
+use flatc_rs_schema::BaseType;
 
 /// A single conformance violation.
 #[derive(Debug, Clone)]
@@ -17,190 +20,178 @@ impl std::fmt::Display for ConformError {
     }
 }
 
-/// Check that `current` is a backwards-compatible evolution of `base`.
+/// Check that `current` is a backwards-compatible evolution of `base`, by the
+/// rules of `flatc --conform`.
 ///
-/// Returns Ok(()) if compatible, or a list of violations.
+/// Fields and enum values may be renamed, and types may be removed. Returns
+/// Ok(()) if compatible, or a list of violations.
 pub fn check_conform(
     current: &ResolvedSchema,
     base: &ResolvedSchema,
 ) -> Result<(), Vec<ConformError>> {
-    let mut errors = Vec::new();
-
-    // Check each object (table/struct) in the base schema
-    for base_obj in &base.objects {
-        let base_name = &base_obj.name;
-        if base_name.is_empty() {
-            continue;
+    let mut messages = Vec::new();
+    for object in &current.objects {
+        let name = object.fully_qualified_name();
+        let base_object = base
+            .objects
+            .iter()
+            .find(|o| o.fully_qualified_name() == name);
+        if let Some(base_object) = base_object {
+            check_object(&mut messages, &name, (current, object), (base, base_object));
         }
-
-        let current_obj = current.objects.iter().find(|o| o.name == *base_name);
-        let current_obj = match current_obj {
-            Some(o) => o,
-            None => {
-                errors.push(ConformError {
-                    message: format!("type '{base_name}' was removed"),
-                });
-                continue;
-            }
-        };
-
-        // Table/struct kind must not change
-        if base_obj.is_struct != current_obj.is_struct {
-            let base_kind = if base_obj.is_struct {
-                "struct"
-            } else {
-                "table"
-            };
-            let curr_kind = if current_obj.is_struct {
-                "struct"
-            } else {
-                "table"
-            };
-            errors.push(ConformError {
-                message: format!("type '{base_name}' changed from {base_kind} to {curr_kind}"),
-            });
-            continue;
+    }
+    for enum_def in &current.enums {
+        let name = enum_name(enum_def);
+        if let Some(base_enum) = base.enums.iter().find(|e| enum_name(e) == name) {
+            check_enum(&mut messages, &name, enum_def, base_enum);
         }
+    }
+    if messages.is_empty() {
+        return Ok(());
+    }
+    Err(messages
+        .into_iter()
+        .map(|message| ConformError { message })
+        .collect())
+}
 
-        // Check fields
-        check_object_fields(&mut errors, base_name, base_obj, current_obj);
+fn enum_name(enum_def: &ResolvedEnum) -> String {
+    let namespace = enum_def.namespace.as_ref();
+    match namespace.and_then(|n| n.namespace.as_deref()) {
+        Some(namespace) if !namespace.is_empty() => format!("{namespace}.{}", enum_def.name),
+        _ => enum_def.name.clone(),
+    }
+}
+
+/// An object and the schema it is from, which its types refer to.
+type Object<'a> = (&'a ResolvedSchema, &'a ResolvedObject);
+
+fn check_object(
+    messages: &mut Vec<String>,
+    name: &str,
+    (schema, object): Object<'_>,
+    (base_schema, base_object): Object<'_>,
+) {
+    if object.is_struct != base_object.is_struct {
+        let kind = |o: &ResolvedObject| if o.is_struct { "struct" } else { "table" };
+        messages.push(format!(
+            "{name} changed from {} to {}",
+            kind(base_object),
+            kind(object)
+        ));
+        return;
     }
 
-    // Check each enum in the base schema
-    for base_enum in &base.enums {
-        let base_name = &base_enum.name;
-        if base_name.is_empty() {
-            continue;
-        }
-
-        let current_enum = current.enums.iter().find(|e| e.name == *base_name);
-        let current_enum = match current_enum {
-            Some(e) => e,
-            None => {
-                errors.push(ConformError {
-                    message: format!("enum '{base_name}' was removed"),
-                });
-                continue;
+    let same_type = |a: &ResolvedField, b: &ResolvedField| {
+        type_key(schema, &a.type_) == type_key(base_schema, &b.type_)
+    };
+    let mut renamed = Vec::new();
+    for field in &object.fields {
+        let field_name = &field.name;
+        if let Some(base_field) = base_object.fields.iter().find(|f| f.name == *field_name) {
+            if position(object, field) != position(base_object, base_field) {
+                messages.push(format!("offsets differ for field: {name}.{field_name}"));
+            } else if !same_type(field, base_field) {
+                messages.push(format!("types differ for field: {name}.{field_name}"));
+            } else if field.is_offset_64 != base_field.is_offset_64 {
+                messages.push(format!(
+                    "offset types differ for field: {name}.{field_name}"
+                ));
+            } else if default_key(field) != default_key(base_field) {
+                messages.push(format!("defaults differ for field: {name}.{field_name}"));
             }
-        };
-
-        // Union/enum kind must not change
-        if base_enum.is_union != current_enum.is_union {
-            errors.push(ConformError {
-                message: format!("'{base_name}' changed between enum and union"),
-            });
             continue;
         }
-
-        // Check enum values
-        check_enum_values(&mut errors, base_name, base_enum, current_enum);
+        let base_field = base_object
+            .fields
+            .iter()
+            .find(|f| position(base_object, f) == position(object, field));
+        if let Some(base_field) = base_field {
+            renamed.push(&base_field.name);
+            if !same_type(field, base_field) {
+                messages.push(format!(
+                    "field renamed to different type: {name}.{field_name} \
+                     (renamed from {name}.{})",
+                    base_field.name
+                ));
+            }
+        }
     }
+    for base_field in &base_object.fields {
+        let is_kept = object.fields.iter().any(|f| f.name == base_field.name);
+        if !is_kept && !renamed.contains(&&base_field.name) {
+            messages.push(format!("field deleted: {name}.{}", base_field.name));
+        }
+    }
+}
 
-    if errors.is_empty() {
-        Ok(())
+/// Where a field is stored: the byte offset in a struct, the id in a table.
+fn position(object: &ResolvedObject, field: &ResolvedField) -> Option<u32> {
+    if object.is_struct {
+        field.offset
     } else {
-        Err(errors)
+        field.id
     }
 }
 
-fn check_object_fields(
-    errors: &mut Vec<ConformError>,
-    type_name: &str,
-    base_obj: &ResolvedObject,
-    current_obj: &ResolvedObject,
-) {
-    for base_field in &base_obj.fields {
-        let fname = &base_field.name;
-        if fname.is_empty() {
-            continue;
+/// What a type is, with the name of the type it refers to. Indexes cannot be
+/// compared, as they differ between schemas.
+fn type_key<'a>(
+    schema: &'a ResolvedSchema,
+    ty: &ResolvedType,
+) -> (BaseType, Option<BaseType>, Option<u32>, Option<&'a str>) {
+    let element = ty.element_type.unwrap_or(ty.base_type);
+    let index = ty.index.and_then(|index| usize::try_from(index).ok());
+    // The type field of a union does not count as changed with the underlying
+    // type of the union, which is compared itself.
+    let enum_def = index.and_then(|index| schema.enums.get(index));
+    let is_union = enum_def.is_some_and(|enum_def| enum_def.is_union);
+    let reflected = |base_type: BaseType| {
+        if is_union && base_type.is_scalar() {
+            BaseType::BASE_TYPE_U_TYPE
+        } else {
+            base_type
         }
-
-        let current_field = current_obj.fields.iter().find(|f| f.name == *fname);
-        let current_field = match current_field {
-            Some(f) => f,
-            None => {
-                errors.push(ConformError {
-                    message: format!("field '{fname}' was removed from '{type_name}'"),
-                });
-                continue;
-            }
-        };
-
-        // Field ID must not change
-        if base_field.id != current_field.id {
-            errors.push(ConformError {
-                message: format!(
-                    "field '{type_name}.{fname}' changed id from {:?} to {:?}",
-                    base_field.id, current_field.id
-                ),
-            });
+    };
+    let name = index.and_then(|index| match element {
+        BaseType::BASE_TYPE_TABLE | BaseType::BASE_TYPE_STRUCT => {
+            schema.objects.get(index).map(|o| o.name.as_str())
         }
-
-        // Field type must not change
-        if !types_compatible(&base_field.type_, &current_field.type_) {
-            errors.push(ConformError {
-                message: format!("field '{type_name}.{fname}' changed type"),
-            });
-        }
-
-        // Default values must not change
-        if base_field.default_integer != current_field.default_integer {
-            errors.push(ConformError {
-                message: format!(
-                    "field '{type_name}.{fname}' changed default integer from {:?} to {:?}",
-                    base_field.default_integer, current_field.default_integer
-                ),
-            });
-        }
-        if base_field.default_real != current_field.default_real {
-            errors.push(ConformError {
-                message: format!(
-                    "field '{type_name}.{fname}' changed default real from {:?} to {:?}",
-                    base_field.default_real, current_field.default_real
-                ),
-            });
-        }
-    }
+        _ => schema.enums.get(index).map(|e| e.name.as_str()),
+    });
+    let length = ty.fixed_length;
+    let element_type = ty.element_type.map(reflected);
+    (reflected(ty.base_type), element_type, length, name)
 }
 
-fn check_enum_values(
-    errors: &mut Vec<ConformError>,
-    enum_name: &str,
+/// The default, with absent and explicit zeros the same.
+fn default_key(field: &ResolvedField) -> (bool, i64, u64, Option<&str>) {
+    (
+        field.is_optional && field.type_.base_type.is_scalar(),
+        field.default_integer.unwrap_or(0),
+        field.default_real.unwrap_or(0.0).to_bits(),
+        field.default_string.as_deref(),
+    )
+}
+
+fn check_enum(
+    messages: &mut Vec<String>,
+    name: &str,
+    enum_def: &ResolvedEnum,
     base_enum: &ResolvedEnum,
-    current_enum: &ResolvedEnum,
 ) {
-    for base_val in &base_enum.values {
-        let vname = &base_val.name;
-        if vname.is_empty() {
-            continue;
-        }
-
-        let current_val = current_enum.values.iter().find(|v| v.name == *vname);
-        let current_val = match current_val {
-            Some(v) => v,
-            None => {
-                errors.push(ConformError {
-                    message: format!("enum value '{enum_name}.{vname}' was removed"),
-                });
-                continue;
-            }
-        };
-
-        // Value must not change
-        if base_val.value != current_val.value {
-            errors.push(ConformError {
-                message: format!(
-                    "enum value '{enum_name}.{vname}' changed from {} to {}",
-                    base_val.value, current_val.value
-                ),
-            });
+    for value in &enum_def.values {
+        let base_value = base_enum.values.iter().find(|v| v.name == value.name);
+        if base_value.is_some_and(|base_value| base_value.value != value.value) {
+            messages.push(format!("values differ for enum: {}", value.name));
         }
     }
-}
-
-/// Check if two ResolvedType descriptors are compatible.
-fn types_compatible(a: &ResolvedType, b: &ResolvedType) -> bool {
-    a.base_type == b.base_type && a.element_type == b.element_type && a.index == b.index
+    let kind = if enum_def.is_union { "union" } else { "enum" };
+    if enum_def.is_union != base_enum.is_union
+        || enum_def.underlying_type.base_type != base_enum.underlying_type.base_type
+    {
+        messages.push(format!("underlying type differ for {kind}: {name}"));
+    }
 }
 
 #[cfg(test)]
@@ -234,15 +225,23 @@ mod tests {
         let base = compile("table Foo { a:int; b:string; } root_type Foo;");
         let current = compile("table Foo { a:int; } root_type Foo;");
         let errs = check_conform(&current, &base).unwrap_err();
-        assert!(errs.iter().any(|e| e.message.contains("'b' was removed")));
+        assert!(errs
+            .iter()
+            .any(|e| e.message.contains("field deleted: Foo.b")));
     }
 
     #[test]
-    fn error_removed_type() {
+    fn a_type_may_be_removed() {
         let base = compile("table Foo { a:int; } table Bar { x:int; } root_type Foo;");
         let current = compile("table Foo { a:int; } root_type Foo;");
-        let errs = check_conform(&current, &base).unwrap_err();
-        assert!(errs.iter().any(|e| e.message.contains("'Bar' was removed")));
+        assert!(check_conform(&current, &base).is_ok());
+    }
+
+    #[test]
+    fn a_type_declared_before_the_others_is_compatible() {
+        let base = compile("table Bar { x:int; } table Foo { a:Bar; }");
+        let current = compile("table New { x:int; } table Bar { x:int; } table Foo { a:Bar; }");
+        assert!(check_conform(&current, &base).is_ok());
     }
 
     #[test]
@@ -250,20 +249,16 @@ mod tests {
         let base = compile("table Foo { a:int; } root_type Foo;");
         let current = compile("table Foo { a:string; } root_type Foo;");
         let errs = check_conform(&current, &base).unwrap_err();
-        assert!(errs.iter().any(|e| e.message.contains("changed type")));
+        assert!(errs
+            .iter()
+            .any(|e| e.message.contains("types differ for field: Foo.a")));
     }
 
     #[test]
-    fn error_removed_enum_value() {
-        let base = compile(
-            "enum Color:byte { Red = 0, Green = 1, Blue = 2 } table T { c:Color; } root_type T;",
-        );
-        let current =
-            compile("enum Color:byte { Red = 0, Green = 1 } table T { c:Color; } root_type T;");
-        let errs = check_conform(&current, &base).unwrap_err();
-        assert!(errs
-            .iter()
-            .any(|e| e.message.contains("Blue") && e.message.contains("was removed")));
+    fn an_enum_value_may_be_removed() {
+        let base = compile("enum Color:byte { Red, Green, Blue }");
+        let current = compile("enum Color:byte { Red, Green }");
+        assert!(check_conform(&current, &base).is_ok());
     }
 
     #[test]
@@ -275,7 +270,7 @@ mod tests {
         let errs = check_conform(&current, &base).unwrap_err();
         assert!(errs
             .iter()
-            .any(|e| e.message.contains("Green") && e.message.contains("changed")));
+            .any(|e| e.message == "values differ for enum: Green"));
     }
 
     #[test]

@@ -126,6 +126,7 @@ fn generate_bitflags(
                 ));
             },
         );
+        gen_push_alignment(w, underlying_bt);
     });
     w.blank();
 
@@ -165,6 +166,20 @@ fn generate_bitflags(
         "impl ::flatbuffers::SimpleToVerifyInSlice for {name} {{}}"
     ));
     Ok(())
+}
+
+/// Without this, `Push` takes the alignment that the type has in memory. On
+/// some 32-bit targets that is 4 bytes for a 64-bit integer, and the buffers
+/// need 8.
+fn gen_push_alignment(w: &mut CodeWriter, underlying_type: BaseType) {
+    let size = underlying_type.scalar_byte_size();
+    if size < 8 {
+        return;
+    }
+    w.line("#[inline]");
+    w.block("fn alignment() -> ::flatbuffers::PushAlignment", |w| {
+        w.line(&format!("::flatbuffers::PushAlignment::new({size})"));
+    });
 }
 
 /// Generate a regular (non-bitflags) enum.
@@ -341,12 +356,13 @@ fn generate_regular(
                         w.block(&format!("fn visit_{rust_type}<E>(self, value: {rust_type}) -> Result<Self::Value, E>\nwhere E: ::serde::de::Error"), |w| {
                             w.line(&format!("Ok({name}(value))"));
                         });
-                        w.block("fn visit_i64<E>(self, value: i64) -> Result<Self::Value, E>\nwhere E: ::serde::de::Error", |w| {
-                            w.line(&format!("Ok({name}(value as {rust_type}))"));
-                        });
-                        w.block("fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E>\nwhere E: ::serde::de::Error", |w| {
-                            w.line(&format!("Ok({name}(value as {rust_type}))"));
-                        });
+                        // Formats hand over i64 or u64; the enum's own type is
+                        // covered above.
+                        for wide in ["i64", "u64"].into_iter().filter(|wide| *wide != rust_type) {
+                            w.block(&format!("fn visit_{wide}<E>(self, value: {wide}) -> Result<Self::Value, E>\nwhere E: ::serde::de::Error"), |w| {
+                                w.line(&format!("Ok({name}(value as {rust_type}))"));
+                            });
+                        }
                     });
                     w.line("deserializer.deserialize_any(EnumVisitor)");
                 },
@@ -385,6 +401,7 @@ fn generate_regular(
                 ));
             },
         );
+        gen_push_alignment(w, underlying_bt);
     });
     w.blank();
 
@@ -441,7 +458,7 @@ fn gen_union_object_api(
 ) -> Result<(), CodeGenError> {
     let enum_def = &schema.enums[index];
     let name = &enum_def.name;
-    let t_name = format!("{name}T");
+    let t_name = opts.object_names.of(name);
     let current_ns = enum_def
         .namespace
         .as_ref()
@@ -496,7 +513,8 @@ fn gen_union_object_api(
             let t_variant = type_map::escape_keyword(&type_map::fqn_to_pascal(vname));
             if let Some((_, object_idx)) = variant_info[i] {
                 let object_name = type_map::resolve_object_name(schema, current_ns, object_idx);
-                w.line(&format!("{t_variant}(alloc::boxed::Box<{object_name}T>),"));
+                let object_name = opts.object_names.of(&object_name);
+                w.line(&format!("{t_variant}(alloc::boxed::Box<{object_name}>),"));
             }
         }
     });
@@ -562,6 +580,68 @@ fn gen_union_object_api(
                 });
             },
         );
+
+        for (i, val) in enum_def.values.iter().enumerate() {
+            let Some((_, object_idx)) = variant_info[i] else {
+                continue;
+            };
+            let object_name = type_map::resolve_object_name(schema, current_ns, object_idx);
+            gen_union_variant_accessors(w, &val.name, &opts.object_names.of(&object_name));
+        }
     });
     Ok(())
+}
+
+/// `take_x`, `as_x` and `as_x_mut` of one variant of a union's Object API type.
+fn gen_union_variant_accessors(w: &mut CodeWriter, variant: &str, owned: &str) {
+    let t_variant = type_map::escape_keyword(&type_map::fqn_to_pascal(variant));
+    let snake = type_map::to_rust_snake_case(&type_map::sanitize_union_const_name(variant));
+
+    w.blank();
+    w.line(&format!(
+        "/// If the union variant matches, return the owned {owned}, setting the union to NONE."
+    ));
+    w.block(
+        &format!("pub fn take_{snake}(&mut self) -> Option<alloc::boxed::Box<{owned}>>"),
+        |w| {
+            w.block(&format!("if let Self::{t_variant}(_) = self"), |w| {
+                w.line("let v = ::core::mem::replace(self, Self::NONE);");
+                w.line(&format!("if let Self::{t_variant}(w) = v {{"));
+                w.indent();
+                w.line("Some(w)");
+                w.dedent();
+                w.line("} else {");
+                w.indent();
+                w.line("unreachable!()");
+                w.dedent();
+                w.line("}");
+                w.dedent();
+                w.line("} else {");
+                w.indent();
+                w.line("None");
+            });
+        },
+    );
+    w.line(&format!(
+        "/// If the union variant matches, return a reference to the {owned}."
+    ));
+    w.block(
+        &format!("pub fn as_{snake}(&self) -> Option<&{owned}>"),
+        |w| {
+            w.line(&format!(
+                "if let Self::{t_variant}(v) = self {{ Some(v.as_ref()) }} else {{ None }}"
+            ));
+        },
+    );
+    w.line(&format!(
+        "/// If the union variant matches, return a mutable reference to the {owned}."
+    ));
+    w.block(
+        &format!("pub fn as_{snake}_mut(&mut self) -> Option<&mut {owned}>"),
+        |w| {
+            w.line(&format!(
+                "if let Self::{t_variant}(v) = self {{ Some(v.as_mut()) }} else {{ None }}"
+            ));
+        },
+    );
 }

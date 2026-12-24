@@ -118,6 +118,10 @@ pub mod my_game {
       pub const VT_HP: ::flatbuffers::VOffsetT = 4;
       pub const VT_COLOR: ::flatbuffers::VOffsetT = 6;
 
+      pub const fn get_fully_qualified_name() -> &'static str {
+        "MyGame.Example.Monster"
+      }
+
       #[inline]
       pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
         Monster { _tab: table }

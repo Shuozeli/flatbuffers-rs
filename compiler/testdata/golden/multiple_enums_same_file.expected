@@ -25,6 +25,8 @@
             "index": 1
           },
           "id": 1,
+          "default_integer": 1,
+          "default_string": "Active",
           "span": {
             "file": "testdata/golden/multiple_enums_same_file.fbs",
             "line": 7,
