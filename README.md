@@ -1,4 +1,4 @@
-<!-- agent-updated: 2026-12-23T21:42:24Z -->
+<!-- agent-updated: 2026-12-24T12:00:00Z -->
 # flatbuffers-rs
 
 A pure Rust implementation of the [FlatBuffers](https://flatbuffers.dev/) compiler (`flatc`).
@@ -20,7 +20,7 @@ Drop-in replacement: same `.fbs` input, same generated code output, same binary 
 - Binary schema (.bfbs) output and JSON/binary conversion
 - Schema backwards-compatibility checking (`--conform`)
 - Binary annotation (`--annotate`) for debugging FlatBuffer data
-- Binary-compatible output verified against C++ `flatc`
+- Binary-compatible output, checked against C++ `flatc`; see [How correctness is verified](#how-correctness-is-verified)
 - No git dependencies: the workspace builds from crates.io alone (gRPC stubs for Rust come from [pure-grpc-rs](https://github.com/Shuozeli/pure-grpc-rs)'s `grpc-build`)
 - WASM compilation support for browser-based use
 - Default and all-feature release-mode test gates, including generated-code and C++ cross-compatibility coverage
@@ -213,6 +213,44 @@ An interactive binary visualizer built on this compiler is available at
 [Shuozeli/fbsviewer-lib](https://github.com/Shuozeli/fbsviewer-lib).
 
 **Try it now: [fbsviewer.shuozeli.com](https://fbsviewer.shuozeli.com/)**
+
+## How correctness is verified
+
+The reference is the official FlatBuffers, v26.12.11: its compiler, its runtimes
+and its own tests. "It compiles" is not enough; the output must match, and the
+bytes must be readable by both sides.
+
+| Check | What it shows | In CI |
+|---|---|---|
+| Recorded output of the official `flatc` | Generated files are the same, byte for byte, except for documented differences. For Rust this is one schema, compared without white space | yes |
+| All of upstream's test schemas, with several sets of flags, through both compilers | The same, for all languages but Rust and TypeScript, whose output is our own | no |
+| Rust data exchange | Code from the official compiler reads what our code writes, and the other way round, field by field | yes |
+| Swift, Java and Kotlin data exchange | Each language and Rust write the same messages and read each other's; Rust also verifies every buffer | no |
+| Upstream's own tests for Rust, the parser, JSON, `.proto`, FlexBuffers, annotated binaries and TypeScript | Behavior is what upstream expects, also for errors | yes |
+| Upstream's own tests for C++, Go, Java, Kotlin, Python and Swift | Code from this compiler works with the official runtimes | no |
+| Upstream's C++ tests with [our library](docs/cpp-api.md) in place of the official one | `Parser`, `GenText` and reflection can replace upstream's | no |
+| Random schemas and random data | 500 random schemas go through the Rust and TypeScript generators without an error; random data survives a round trip through generated Rust code | yes |
+| Snapshots | Changes of the output are noticed and reviewed | yes |
+
+The checks that are not in CI need the official source or real toolchains. They
+are ignored by default, fail if a tool is missing, and are run by hand; the last
+runs were on Linux (arm64). These were also done by hand and have no test in this
+repository:
+
+- upstream's tests for C#, Dart, Lobster, Lua, Nim, PHP and gRPC;
+- upstream's libFuzzer targets and AddressSanitizer runs of the C++ library;
+- 11,882 different schemas from 1,130 public GitHub repositories, through both
+  compilers. Of the 9,978 that both accept, 9,966 give the same `.bfbs`, byte for
+  byte. The other 12 are [deliberate differences](docs/upstream-tests.md#deliberate-differences).
+  No schema is accepted only by the official compiler. The Rust and TypeScript code was not compiled.
+
+What is not covered: big-endian machines, Kotlin Multiplatform on anything but
+the JVM, and the checks done by hand on anything but Linux (arm64).
+
+Details: [upstream tests and deliberate differences](docs/upstream-tests.md),
+[what was tested for each language](docs/languages.md#what-has-been-tested),
+[how to run the toolchain tests](docs/swift-java-kotlin.md#tests) and
+[the C++ library](docs/cpp-api.md#tests).
 
 ## Testing
 

@@ -1,4 +1,4 @@
-<!-- agent-updated: 2026-12-23T23:30:00Z -->
+<!-- agent-updated: 2026-12-24T16:00:00Z -->
 # Languages
 
 All generated code uses the official FlatBuffers 26.12.11 runtime of the
@@ -54,6 +54,10 @@ These are errors, as in the official compiler:
   them, which is not valid in Python, C#, Dart and others.
 - Nim: a table `A.B` with a field of a type in the namespace `A.B` is an error;
   upstream does not finish.
+- C++, Go, Java, Kotlin: if two values of an enum have the same number, the tables
+  of names have only one of them. It is an error for Swift and Nim. Upstream writes
+  code that does not compile, or that returns wrong names.
+- Nim: the default `-0.0` keeps its sign; upstream writes `0.0`.
 - Lua and Nim: all files are written into the directory of `-o`. Upstream makes
   the directories of namespaces in the working directory.
 - C++: name collisions in the object API are errors.
@@ -64,7 +68,8 @@ These are errors, as in the official compiler:
   literal. Upstream does not escape the identifier, and writes control
   characters in a way that does not compile.
 - Dart: a type without a namespace can be used from inside one. Upstream writes
-  an import that does not compile.
+  an import that does not compile. Included files are always imported; upstream
+  leaves out those that it finds by two different paths.
 - Python: a short name in `nested_flatbuffer` is found even if the last namespace
   of the file is a keyword; upstream crashes.
 - Rust: structs or arrays as `key` are an error; what upstream writes does not

@@ -1,4 +1,4 @@
-<!-- agent-updated: 2026-12-23T23:30:00Z -->
+<!-- agent-updated: 2026-12-24T16:00:00Z -->
 # Swift, Java and Kotlin Code Generation
 
 `--swift`, `--java` (`-j`) and `--kotlin` generate readers and builders for the
@@ -56,7 +56,7 @@ These stop with an error and write no file:
 | A type named like a class the generated code uses, such as `Struct` or `String` | Java, Kotlin |
 | A type without a namespace used from inside one; neither language can import it | Java without `--java-package-prefix`, Kotlin |
 | `bool` keys | Java, Kotlin |
-| An enum without members | Swift |
+| An enum without members, or with two members of the same value | Swift |
 
 These print a warning (silenced by `--no-warnings`), and the rest is generated:
 

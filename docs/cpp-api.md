@@ -1,4 +1,4 @@
-<!-- agent-updated: 2026-12-24T05:00:00Z -->
+<!-- agent-updated: 2026-12-24T09:00:00Z -->
 # C++ Library
 
 `cpp-api/` is the library part of FlatBuffers' C++ API, implemented by this
@@ -98,23 +98,31 @@ c++ -std=c++14 -O3 -DNDEBUG -Icpp-api/include -I<flatbuffers>/include \
 For the official library, leave out the first include path, and use its sources
 instead of `cpp-api/cpp/*.cpp` and the static library.
 
-CPU time on Linux arm64 with g++ 12, median of 3 runs. Above 1, this library is
+CPU time on Linux arm64 with g++ 12, median of 7 runs. Above 1, this library is
 slower.
 
 | | Official | Rust | Ratio |
 |---|---|---|---|
-| Parse a schema, 3 types | 11.5 us | 29.2 us | 2.55 |
-| Parse a schema, 2000 types | 16.9 ms | 33.3 ms | 1.97 |
-| Write a binary schema, 2000 types | 4.8 ms | 8.3 ms | 1.74 |
-| Read a binary schema, 2000 types | 9.4 ms | 19.5 ms | 2.08 |
-| JSON to binary, 1 table | 5.8 us | 11.4 us | 1.96 |
-| JSON to binary, 10000 tables | 53.0 ms | 74.9 ms | 1.41 |
-| Binary to JSON, 1 table | 6.0 us | 6.8 us | 1.13 |
-| Binary to JSON, 10000 tables | 69.0 ms | 55.7 ms | 0.81 |
-| JSON to FlexBuffer, 10000 tables | 22.1 ms | 35.1 ms | 1.59 |
-| `Verify` by reflection, 10000 tables | 0.70 ms | 0.98 ms | 1.40 |
-| `CopyTable`, 10000 tables | 3.0 ms | 3.7 ms | 1.23 |
+| Parse a schema, 3 types | 11.5 us | 18.6 us | 1.61 |
+| Parse a schema, 2000 types | 16.5 ms | 18.2 ms | 1.10 |
+| Write a binary schema, 3 types | 2.7 us | 4.4 us | 1.61 |
+| Write a binary schema, 2000 types | 4.5 ms | 3.9 ms | 0.87 |
+| Read a binary schema, 3 types | 11.1 us | 11.7 us | 1.06 |
+| Read a binary schema, 2000 types | 9.4 ms | 11.0 ms | 1.17 |
+| JSON to binary, 1 table | 5.8 us | 6.0 us | 1.03 |
+| JSON to binary, 10000 tables | 53.2 ms | 52.8 ms | 0.99 |
+| Binary to JSON, 1 table | 6.2 us | 4.3 us | 0.69 |
+| Binary to JSON, 10000 tables | 70.4 ms | 41.3 ms | 0.59 |
+| JSON to FlexBuffer, 1 table | 2.9 us | 2.9 us | 1.01 |
+| JSON to FlexBuffer, 10000 tables | 21.7 ms | 19.9 ms | 0.92 |
+| `Verify` by reflection, 1 table | 0.1 us | 0.2 us | 1.64 |
+| `Verify` by reflection, 10000 tables | 0.70 ms | 0.76 ms | 1.08 |
+| `CopyTable`, 1 table | 0.4 us | 0.4 us | 0.95 |
+| `CopyTable`, 10000 tables | 3.0 ms | 2.7 ms | 0.90 |
 
-Reading JSON needs more memory: `flatc` uses 147 MB for a file of 8 MB, and the
+A third of the time for reading a binary schema is its verification by the
+`flatbuffers` crate.
+
+Reading JSON needs more memory: `flatc` uses 151 MB for a file of 8 MB, and the
 official compiler at most 28 MB. The speed of generated C++ code is the same,
 since it uses the same headers.

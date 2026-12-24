@@ -1,4 +1,4 @@
-<!-- agent-updated: 2026-12-24T05:00:00Z -->
+<!-- agent-updated: 2026-12-24T16:00:00Z -->
 # Tests from Upstream FlatBuffers
 
 The tests of google/flatbuffers v26.12.11 that apply to this compiler run here
@@ -63,6 +63,23 @@ ignored, since the tests run in release mode.
 - Annotated binaries: invalid UTF-8 is shown as U+FFFD. After an invalid vtable
   entry, upstream lists the last entries twice.
 - Strings in a schema may also have the escapes `\101` (octal) and `\U0001F600`.
+- Schemas with bytes that are not UTF-8 in a comment are read, as upstream does.
+  In a doc comment these bytes become U+FFFD in the output.
+- `include "/absolute/path.fbs"` is an error. The WASM API also rejects includes
+  that leave the directories of the including file and of the include paths.
+- Names in a schema are looked up from the innermost namespace outwards, wherever
+  the type is declared. Upstream can find another type of that name if the right
+  one is declared later or in a file of a circular include.
+- A string field with the default `"0"` has this default. Upstream takes it for
+  no default, and marks the field as optional in a `.bfbs`.
+- These are accepted, and errors upstream: attributes that no schema declares
+  or whose value is a float or a name, a documentation comment behind a
+  declaration on the same line, an empty file, and the default `0.0`, not only
+  `0`, for a field of a struct.
+- Two names for one number in an enum are accepted, except for the lowest number,
+  as upstream does. What upstream then writes does not compile in C++ and Go, and
+  gives wrong names in Java and Kotlin; here only one of the names is used. It is
+  an error for Swift and Nim, whose enums cannot have it.
 - C++: text from the schema, such as a default or the file identifier, is always
   a valid literal with the same text. Upstream does not escape the identifier and
   the file extension, and writes control characters as `\u0001`, which is an
