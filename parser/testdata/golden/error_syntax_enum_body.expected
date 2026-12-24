@@ -1,1 +1,1 @@
-ERROR: syntax error at line 2, column 9: expected IntLit, found ','
+ERROR: syntax error at line 2, column 9: expecting: integer constant instead got: ,

@@ -32,6 +32,32 @@ pub enum TokenKind {
     Eof,
 }
 
+impl std::fmt::Display for TokenKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Ident => "identifier",
+            Self::IntLit => "integer constant",
+            Self::FloatLit => "float constant",
+            Self::StringLit => "string constant",
+            Self::DocComment => "documentation comment",
+            Self::LBrace => "{",
+            Self::RBrace => "}",
+            Self::LParen => "(",
+            Self::RParen => ")",
+            Self::LBracket => "[",
+            Self::RBracket => "]",
+            Self::Colon => ":",
+            Self::Semicolon => ";",
+            Self::Comma => ",",
+            Self::Eq => "=",
+            Self::Dot => ".",
+            Self::Plus => "+",
+            Self::Minus => "-",
+            Self::Eof => "end of file",
+        })
+    }
+}
+
 /// A token with its text and source location.
 #[derive(Debug, Clone)]
 pub struct Token {
@@ -107,6 +133,13 @@ impl<'src> Tokenizer<'src> {
         ch
     }
 
+    /// Go to the end of the line, which can also be a lone carriage return.
+    fn skip_line(&mut self) {
+        while self.pos < self.source.len() && !matches!(self.source[self.pos], b'\n' | b'\r') {
+            self.advance();
+        }
+    }
+
     fn skip_whitespace_and_comments(&mut self) {
         loop {
             // Skip whitespace
@@ -126,10 +159,7 @@ impl<'src> Tokenizer<'src> {
                         // Doc comment -- don't skip, let next_token handle it
                         break;
                     }
-                    // Regular line comment -- skip to end of line
-                    while self.pos < self.source.len() && self.source[self.pos] != b'\n' {
-                        self.advance();
-                    }
+                    self.skip_line();
                     continue;
                 } else if self.peek_at(1) == Some(b'*') {
                     // Block comment -- skip to */
@@ -165,9 +195,7 @@ impl<'src> Tokenizer<'src> {
             self.advance(); // /
             self.advance(); // /
             let start = self.pos;
-            while self.pos < self.source.len() && self.source[self.pos] != b'\n' {
-                self.advance();
-            }
+            self.skip_line();
             let text = std::str::from_utf8(&self.source[start..self.pos])
                 .map_err(|_| ParseError::InvalidUtf8(start))?;
             return Ok(Token {
@@ -343,6 +371,55 @@ impl<'src> Tokenizer<'src> {
         })
     }
 
+    /// Read the rest of a number such as `0x1.8p3`, whose integer digits from
+    /// `start` are read. The token has the value in decimal.
+    fn read_hex_float(&mut self, start: usize, line: u32, col: u32) -> Result<Token> {
+        let invalid = || ParseError::SyntaxError {
+            line: line as usize,
+            column: col as usize,
+            context: "a hexadecimal float is written like 0x1.8p3".to_string(),
+        };
+        let mut digits = self.source[start + 2..self.pos].to_vec();
+        let mut exponent = 0i32;
+        if self.source.get(self.pos) == Some(&b'.') {
+            self.advance();
+            while let Some(digit) = self.source.get(self.pos).filter(|c| c.is_ascii_hexdigit()) {
+                digits.push(*digit);
+                exponent = exponent.saturating_sub(4);
+                self.advance();
+            }
+        }
+        if digits.is_empty() {
+            return Err(invalid());
+        }
+        if !matches!(self.source.get(self.pos), Some(b'p' | b'P')) {
+            return Err(invalid());
+        }
+        self.advance();
+        let exponent_start = self.pos;
+        if matches!(self.source.get(self.pos), Some(b'+' | b'-')) {
+            self.advance();
+        }
+        while self.source.get(self.pos).is_some_and(u8::is_ascii_digit) {
+            self.advance();
+        }
+        let text = String::from_utf8_lossy(&self.source[exponent_start..self.pos]);
+        let power: i32 = text.parse().map_err(|_| invalid())?;
+        exponent = exponent.saturating_add(power);
+        let mantissa = digits.iter().fold(0.0, |value, digit| {
+            value * 16.0 + f64::from(char::from(*digit).to_digit(16).unwrap_or(0))
+        });
+        // In two steps, since the power alone may be out of range.
+        let half = exponent / 2;
+        let value = mantissa * 2f64.powi(half) * 2f64.powi(exponent - half);
+        Ok(Token {
+            kind: TokenKind::FloatLit,
+            text: format!("{value:?}"),
+            line,
+            col,
+        })
+    }
+
     fn read_number(&mut self, line: u32, col: u32) -> Result<Token> {
         let start = self.pos;
         let mut is_float = false;
@@ -354,6 +431,10 @@ impl<'src> Tokenizer<'src> {
             self.advance(); // x/X
             while self.pos < self.source.len() && self.source[self.pos].is_ascii_hexdigit() {
                 self.advance();
+            }
+            let is_float = matches!(self.source.get(self.pos), Some(b'.' | b'p' | b'P'));
+            if is_float {
+                return self.read_hex_float(start, line, col);
             }
             let text = std::str::from_utf8(&self.source[start..self.pos])
                 .map_err(|_| ParseError::InvalidUtf8(start))?;
@@ -439,7 +520,6 @@ impl<'src> Tokenizer<'src> {
     fn read_string(&mut self, line: u32, col: u32) -> Result<Token> {
         let quote = self.advance(); // opening quote
         let mut content = String::new();
-        let is_single_quote = quote == b'\'';
 
         loop {
             if self.pos >= self.source.len() {
@@ -454,7 +534,7 @@ impl<'src> Tokenizer<'src> {
                 self.advance(); // closing quote
                 break;
             }
-            if ch == b'\\' && !is_single_quote {
+            if ch == b'\\' {
                 // Escape sequence -- preserve as-is in the token text
                 content.push(self.advance() as char); // backslash
                 if self.pos < self.source.len() {
@@ -514,7 +594,15 @@ impl<'src> Tokenizer<'src> {
                 // Newlines inside strings -- advance tracking but include in content
                 content.push(self.advance() as char);
             } else {
-                content.push(self.advance() as char);
+                // One character, which may have several bytes.
+                let start = self.pos;
+                self.advance();
+                while self.source.get(self.pos).is_some_and(|b| b & 0xC0 == 0x80) {
+                    self.advance();
+                }
+                let text = std::str::from_utf8(&self.source[start..self.pos])
+                    .map_err(|_| ParseError::InvalidUtf8(start))?;
+                content.push_str(text);
             }
         }
 
@@ -530,6 +618,18 @@ impl<'src> Tokenizer<'src> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keeps_non_ascii_characters_of_strings() {
+        // Arrange
+        let source = "\"\u{e9}\u{6f22} x\"";
+
+        // Act
+        let tokens = tokenize(source).unwrap();
+
+        // Assert
+        assert_eq!(tokens[0].text, "\u{e9}\u{6f22} x");
+    }
 
     #[test]
     fn test_basic_tokens() {
@@ -576,6 +676,26 @@ mod tests {
     }
 
     #[test]
+    fn hexadecimal_floats_become_decimal() {
+        // Act
+        let tokens = tokenize("0x1.8p3 0x.8p0 0XAp-1").unwrap();
+
+        // Assert
+        let texts: Vec<_> = tokens[..3].iter().map(|token| &token.text).collect();
+        assert_eq!(texts, ["12.0", "0.5", "5.0"]);
+        assert!(tokens[..3].iter().all(|t| t.kind == TokenKind::FloatLit));
+    }
+
+    #[test]
+    fn a_hexadecimal_float_needs_digits_and_an_exponent() {
+        // Act
+        let results = ["0x1p", "0x1.8", "0x.p1"].map(tokenize);
+
+        // Assert
+        assert!(results.iter().all(|result| result.is_err()));
+    }
+
+    #[test]
     fn test_numbers() {
         let tokens = tokenize("42 0xFF 3.14 1e10 .5").unwrap();
         assert_eq!(tokens[0].kind, TokenKind::IntLit);
@@ -602,6 +722,19 @@ mod tests {
         let tokens = tokenize("'hello'").unwrap();
         assert_eq!(tokens[0].kind, TokenKind::StringLit);
         assert_eq!(tokens[0].text, "hello");
+    }
+
+    #[test]
+    fn a_carriage_return_ends_a_comment() {
+        // Arrange
+        let source = "// a\r/// b\r\ntable";
+
+        // Act
+        let tokens = tokenize(source).unwrap();
+
+        // Assert
+        let texts: Vec<_> = tokens.iter().map(|token| token.text.as_str()).collect();
+        assert_eq!(texts, [" b", "table", ""]);
     }
 
     #[test]

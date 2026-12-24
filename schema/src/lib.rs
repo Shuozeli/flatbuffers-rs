@@ -337,6 +337,11 @@ pub struct Field {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_string: Option<String>,
 
+    /// The default of a float as written in the schema, such as `1.50`. Some
+    /// target languages repeat it instead of formatting the value.
+    #[serde(skip)]
+    pub default_float_text: Option<String>,
+
     #[serde(
         rename = "deprecated",
         default,
@@ -527,6 +532,23 @@ pub struct SchemaFile {
 
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub included_filenames: Vec<String>,
+
+    /// The `include` statements as written, parallel to `included_filenames`.
+    #[serde(skip)]
+    pub include_statements: Vec<String>,
+
+    /// The `native_include` statements, which only C++ uses.
+    #[serde(skip)]
+    pub native_includes: Vec<String>,
+
+    /// The path under which the file was opened: the command-line argument, or
+    /// a search directory joined with the `include` statement.
+    #[serde(skip)]
+    pub opened_path: String,
+
+    /// The namespace at the end of the file.
+    #[serde(skip)]
+    pub last_namespace: Option<Namespace>,
 }
 
 // ---------------------------------------------------------------------------

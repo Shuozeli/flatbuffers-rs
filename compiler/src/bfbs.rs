@@ -978,6 +978,7 @@ fn read_field(
             None
         },
         default_string: None,
+        default_float_text: None,
         is_deprecated: field.deprecated(),
         is_required: field.required(),
         is_key: field.key(),
@@ -1141,6 +1142,7 @@ fn read_schema_file(sf: &refl::SchemaFile<'_>) -> schema::SchemaFile {
     schema::SchemaFile {
         filename: Some(sf.filename().to_string()),
         included_filenames: included,
+        ..Default::default()
     }
 }
 
@@ -1240,6 +1242,7 @@ mod tests {
                 default_integer: None,
                 default_real: None,
                 default_string: None,
+                default_float_text: None,
                 is_deprecated: false,
                 is_required: false,
                 is_key: false,

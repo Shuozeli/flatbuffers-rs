@@ -180,6 +180,8 @@ pub struct ResolvedField {
     pub default_integer: Option<i64>,
     pub default_real: Option<f64>,
     pub default_string: Option<String>,
+    /// The default of a float as written in the schema.
+    pub default_float_text: Option<String>,
     pub is_deprecated: bool,
     pub is_required: bool,
     pub is_key: bool,
@@ -189,6 +191,14 @@ pub struct ResolvedField {
     pub padding: Option<u32>,
     pub is_offset_64: bool,
     pub span: Option<Span>,
+}
+
+impl ResolvedField {
+    /// Whether a table must have the field: a key that is a string is required
+    /// without the attribute.
+    pub fn must_be_present(&self) -> bool {
+        self.is_required || (self.is_key && self.type_.base_type == BaseType::BASE_TYPE_STRING)
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -240,6 +250,13 @@ pub struct ResolvedObject {
     pub span: Option<Span>,
 }
 
+impl ResolvedEnum {
+    /// Return the canonical fully-qualified enum or union name.
+    pub fn fully_qualified_name(&self) -> String {
+        fully_qualified_name(&self.name, self.namespace.as_ref())
+    }
+}
+
 impl ResolvedObject {
     /// Return the canonical fully-qualified object name.
     pub fn fully_qualified_name(&self) -> String {
@@ -280,7 +297,7 @@ pub struct ResolvedService {
 // ResolvedSchema
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct ResolvedSchema {
     pub objects: Vec<ResolvedObject>,
     pub enums: Vec<ResolvedEnum>,
@@ -344,10 +361,10 @@ impl ResolvedSchema {
         for (enum_index, enum_def) in self.enums.iter().enumerate() {
             let path = format!("enums[{enum_index}] ({})", enum_def.name);
             if enum_def.is_union {
-                if enum_def.underlying_type.base_type != BaseType::BASE_TYPE_U_TYPE {
+                if !enum_def.underlying_type.base_type.is_scalar() {
                     return Err(invalid(
                         format!("{path}.underlying_type"),
-                        "a union must use U_TYPE as its underlying type",
+                        "a union must use an integer as its underlying type",
                     ));
                 }
                 for (value_index, value) in enum_def.values.iter().enumerate() {
@@ -511,11 +528,7 @@ impl ResolvedSchema {
     ) -> Result<(), ResolveError> {
         match ty.base_type {
             BaseType::BASE_TYPE_NONE => Err(invalid(path, "NONE is not a valid field type")),
-            BaseType::BASE_TYPE_VECTOR64 => Err(invalid(
-                path,
-                "Vector64 is not supported by the Rust and TypeScript generators",
-            )),
-            BaseType::BASE_TYPE_VECTOR => {
+            BaseType::BASE_TYPE_VECTOR | BaseType::BASE_TYPE_VECTOR64 => {
                 if in_struct {
                     return Err(invalid(path, "a struct cannot contain a vector"));
                 }
@@ -552,7 +565,7 @@ impl ResolvedSchema {
             BaseType::BASE_TYPE_U_TYPE => self.validate_enum_reference(ty, true, path),
             scalar if scalar.is_scalar() => {
                 if ty.index.is_some() {
-                    self.validate_enum_reference(ty, false, path)
+                    self.validate_enum_reference(ty, self.is_discriminator(ty), path)
                 } else {
                     Ok(())
                 }
@@ -599,12 +612,15 @@ impl ResolvedSchema {
                 if is_array {
                     return Err(invalid(path, "a fixed array cannot contain unions"));
                 }
-                self.validate_enum_reference(ty, true, path)
+                self.validate_enum_reference_for_base(ty, element, true, path)
             }
-            BaseType::BASE_TYPE_U_TYPE => self.validate_enum_reference(ty, true, path),
+            BaseType::BASE_TYPE_U_TYPE => {
+                self.validate_enum_reference_for_base(ty, element, true, path)
+            }
             scalar if scalar.is_scalar() => {
                 if ty.index.is_some() {
-                    self.validate_enum_reference_for_base(ty, scalar, false, path)
+                    let is_discriminator = self.is_discriminator(ty);
+                    self.validate_enum_reference_for_base(ty, scalar, is_discriminator, path)
                 } else {
                     Ok(())
                 }
@@ -649,6 +665,44 @@ impl ResolvedSchema {
         Ok(())
     }
 
+    /// Whether an integer type is the discriminator of a union.
+    fn is_discriminator(&self, ty: &ResolvedType) -> bool {
+        ty.index
+            .and_then(|index| usize::try_from(index).ok())
+            .and_then(|index| self.enums.get(index))
+            .is_some_and(|enum_def| enum_def.is_union)
+    }
+
+    /// Fail if a field uses 64-bit offsets, for consumers that cannot
+    /// represent them.
+    pub fn require_32_bit_offsets(&self) -> Result<(), ResolveError> {
+        for object in &self.objects {
+            for field in &object.fields {
+                if field.is_offset_64 || field.type_.base_type == BaseType::BASE_TYPE_VECTOR64 {
+                    return Err(invalid(
+                        format!("{}.{}", object.name, field.name),
+                        "64-bit offsets are not supported here",
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Fail if a union declares an underlying type, for consumers that expect
+    /// discriminators of one byte.
+    pub fn require_ubyte_unions(&self) -> Result<(), ResolveError> {
+        for enum_def in self.enums.iter().filter(|enum_def| enum_def.is_union) {
+            if enum_def.underlying_type.base_type != BaseType::BASE_TYPE_U_TYPE {
+                return Err(invalid(
+                    enum_def.name.clone(),
+                    "an underlying type of a union is not supported here",
+                ));
+            }
+        }
+        Ok(())
+    }
+
     fn validate_enum_reference(
         &self,
         ty: &ResolvedType,
@@ -685,7 +739,8 @@ impl ResolvedSchema {
                 ),
             ));
         }
-        if !expect_union && enum_def.underlying_type.base_type != referenced_base {
+        let is_union_value = expect_union && referenced_base == BaseType::BASE_TYPE_UNION;
+        if !is_union_value && enum_def.underlying_type.base_type != referenced_base {
             return Err(invalid(
                 format!("{path}.index"),
                 format!(
@@ -781,6 +836,27 @@ impl ResolvedSchema {
             }
         }
         Ok(())
+    }
+
+    /// The index of the table `name` as written in `namespace`: the innermost
+    /// namespace first, then each enclosing one, then the root.
+    pub fn find_table_in_scope(&self, name: &str, namespace: &str) -> Option<usize> {
+        let mut scope: Vec<&str> = namespace.split('.').filter(|p| !p.is_empty()).collect();
+        loop {
+            let mut candidate = scope.join(".");
+            if !candidate.is_empty() {
+                candidate.push('.');
+            }
+            candidate.push_str(name);
+            let found = self
+                .objects
+                .iter()
+                .position(|o| !o.is_struct && o.fully_qualified_name() == candidate);
+            if found.is_some() {
+                return found;
+            }
+            scope.pop()?;
+        }
     }
 }
 
@@ -904,6 +980,7 @@ impl ResolvedField {
             default_integer: f.default_integer,
             default_real: f.default_real,
             default_string: f.default_string.clone(),
+            default_float_text: f.default_float_text.clone(),
             is_deprecated: f.is_deprecated,
             is_required: f.is_required,
             is_key: f.is_key,
@@ -1101,6 +1178,7 @@ impl ResolvedSchema {
                         default_integer: f.default_integer,
                         default_real: f.default_real,
                         default_string: f.default_string.clone(),
+                        default_float_text: f.default_float_text.clone(),
                         is_deprecated: f.is_deprecated,
                         is_required: f.is_required,
                         is_key: f.is_key,
@@ -1342,6 +1420,7 @@ mod validation_tests {
             default_integer: None,
             default_real: None,
             default_string: None,
+            default_float_text: None,
             is_deprecated: false,
             is_required: false,
             is_key: false,
@@ -1548,6 +1627,6 @@ mod validation_tests {
 
         let mut vector64 = schema();
         vector64.objects[0].fields[0].type_ = ty(BaseType::BASE_TYPE_VECTOR64);
-        assert_invalid(vector64, "Vector64 is not supported");
+        assert_invalid(vector64, "needs an element type");
     }
 }

@@ -1,1 +1,1 @@
-ANALYZE ERROR: Some(Span { file: Some("testdata/golden/error_duplicate_enum_name.fbs"), line: 2, col: 1 }): duplicate type name: Color
+PARSE ERROR: syntax error at line 2, column 6: enum already exists: Color

@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::{Duration, Instant};
 #[cfg(target_arch = "wasm32")]
@@ -28,12 +29,36 @@ pub struct ParserState {
     pub root_type_span: Option<schema::Span>,
     pub file_ident_span: Option<schema::Span>,
     pub declared_attributes: Vec<String>,
+    /// The `native_include` statements, in order.
+    pub native_includes: Vec<String>,
+    /// The namespace that was active at the end of the file.
+    pub last_namespace: Option<schema::Namespace>,
+    /// The number of `include` statements before each `native_include`.
+    pub includes_before_native: Vec<usize>,
 }
 
 /// Result of parsing a single `.fbs` file.
 pub struct ParseOutput {
     pub schema: schema::Schema,
     pub state: ParserState,
+}
+
+/// An error at `token`.
+fn syntax_error(token: &Token, context: String) -> ParseError {
+    ParseError::SyntaxError {
+        line: token.line as usize,
+        column: token.col as usize,
+        context,
+    }
+}
+
+/// What a syntax error says, in the words of upstream.
+fn expectation(expected: &str, found: &Token) -> String {
+    let found = match found.kind {
+        TokenKind::Ident => found.text.clone(),
+        _ => found.kind.to_string(),
+    };
+    format!("expecting: {expected} instead got: {found}")
 }
 
 // ---------------------------------------------------------------------------
@@ -48,6 +73,8 @@ pub struct FbsParser<'src> {
     schema: schema::Schema,
     state: ParserState,
     namespace: Option<schema::Namespace>,
+    /// The full names of the types so far, with whether it is an enum or union.
+    declared: HashSet<(String, bool)>,
     deadline: Option<Instant>,
 }
 
@@ -61,6 +88,7 @@ impl<'src> FbsParser<'src> {
             schema: schema::Schema::default(),
             state: ParserState::default(),
             namespace: None,
+            declared: HashSet::new(),
             deadline: None,
         }
     }
@@ -71,7 +99,26 @@ impl<'src> FbsParser<'src> {
     }
 
     /// Parse the source and return the schema + parser state.
-    pub fn parse(mut self) -> Result<ParseOutput> {
+    pub fn parse(self) -> Result<ParseOutput> {
+        match self.parse_until_error() {
+            (output, None) => Ok(output),
+            (_, Some(error)) => Err(error),
+        }
+    }
+
+    /// Parse the source up to the first error, and return the declarations
+    /// before it as well.
+    pub fn parse_until_error(mut self) -> (ParseOutput, Option<ParseError>) {
+        let result = self.parse_declarations();
+        self.state.last_namespace = self.namespace;
+        let output = ParseOutput {
+            schema: self.schema,
+            state: self.state,
+        };
+        (output, result.err())
+    }
+
+    fn parse_declarations(&mut self) -> Result<()> {
         if self.source.len() > MAX_INPUT_SIZE {
             return Err(ParseError::InputTooLarge {
                 size: self.source.len(),
@@ -119,10 +166,7 @@ impl<'src> FbsParser<'src> {
             }
         }
 
-        Ok(ParseOutput {
-            schema: self.schema,
-            state: self.state,
-        })
+        Ok(())
     }
 
     // -----------------------------------------------------------------------
@@ -169,11 +213,7 @@ impl<'src> FbsParser<'src> {
     fn expect_kind(&mut self, kind: TokenKind) -> Result<&Token> {
         let tok = &self.tokens[self.pos];
         if tok.kind != kind {
-            return Err(ParseError::SyntaxError {
-                line: tok.line as usize,
-                column: tok.col as usize,
-                context: format!("expected {:?}, found '{}'", kind, tok.text),
-            });
+            return Err(syntax_error(tok, expectation(&kind.to_string(), tok)));
         }
         self.pos += 1;
         Ok(&self.tokens[self.pos - 1])
@@ -182,11 +222,7 @@ impl<'src> FbsParser<'src> {
     fn expect_ident(&mut self, keyword: &str) -> Result<&Token> {
         let tok = &self.tokens[self.pos];
         if tok.kind != TokenKind::Ident || tok.text != keyword {
-            return Err(ParseError::SyntaxError {
-                line: tok.line as usize,
-                column: tok.col as usize,
-                context: format!("expected '{}', found '{}'", keyword, tok.text),
-            });
+            return Err(syntax_error(tok, expectation(keyword, tok)));
         }
         self.pos += 1;
         Ok(&self.tokens[self.pos - 1])
@@ -196,11 +232,7 @@ impl<'src> FbsParser<'src> {
     fn expect_ident_any(&mut self) -> Result<&Token> {
         let tok = &self.tokens[self.pos];
         if tok.kind != TokenKind::Ident {
-            return Err(ParseError::SyntaxError {
-                line: tok.line as usize,
-                column: tok.col as usize,
-                context: format!("expected identifier, found '{}'", tok.text),
-            });
+            return Err(syntax_error(tok, expectation("identifier", tok)));
         }
         self.pos += 1;
         Ok(&self.tokens[self.pos - 1])
@@ -258,7 +290,11 @@ impl<'src> FbsParser<'src> {
 
     fn parse_native_include(&mut self) -> Result<()> {
         self.expect_ident("native_include")?;
-        self.expect_kind(TokenKind::StringLit)?;
+        let name = unescape_string(&self.expect_kind(TokenKind::StringLit)?.text)?;
+        self.state.native_includes.push(name);
+        self.state
+            .includes_before_native
+            .push(self.schema.fbs_files.len());
         self.expect_kind(TokenKind::Semicolon)?;
         Ok(())
     }
@@ -269,13 +305,37 @@ impl<'src> FbsParser<'src> {
 
     fn parse_namespace(&mut self) -> Result<()> {
         self.expect_ident("namespace")?;
-        let ns_text = self.parse_full_ident()?;
-        self.expect_kind(TokenKind::Semicolon)?;
-        let ns = schema::Namespace {
-            namespace: Some(ns_text),
+        // `namespace;` goes back to the root namespace.
+        self.namespace = match self.peek_kind() {
+            TokenKind::Semicolon => None,
+            _ => Some(schema::Namespace {
+                namespace: Some(self.parse_full_ident()?),
+            }),
         };
-        self.namespace = Some(ns);
+        self.state.last_namespace = self.namespace.clone();
+        self.expect_kind(TokenKind::Semicolon)?;
         Ok(())
+    }
+
+    /// Enter the name of a type. Like upstream, only look for others of its kind
+    /// here; the analyzer finds the rest, and those in other files.
+    fn declare_type(&mut self, name: &Token, is_enum: bool) -> Result<()> {
+        let full_name = self.full_name(&name.text);
+        if self.declared.insert((full_name.clone(), is_enum)) {
+            return Ok(());
+        }
+        let kind = if is_enum { "enum" } else { "datatype" };
+        let context = format!("{kind} already exists: {full_name}");
+        Err(syntax_error(name, context))
+    }
+
+    /// `name` in the current namespace.
+    fn full_name(&self, name: &str) -> String {
+        let namespace = self.namespace.as_ref().and_then(|n| n.namespace.as_deref());
+        match namespace {
+            Some(namespace) => format!("{namespace}.{name}"),
+            None => name.to_string(),
+        }
     }
 
     /// Parse a dotted identifier like `Foo.Bar.Baz`.
@@ -304,8 +364,9 @@ impl<'src> FbsParser<'src> {
         let kind_tok = self.advance();
         obj.is_struct = kind_tok.text == "struct";
 
-        let name_tok = self.expect_ident_any()?;
-        obj.name = Some(name_tok.text.clone());
+        let name = self.expect_ident_any()?.clone();
+        self.declare_type(&name, false)?;
+        obj.name = Some(name.text);
 
         self.set_namespace(&mut obj);
 
@@ -382,6 +443,21 @@ impl<'src> FbsParser<'src> {
                 "optional" => field.is_optional = true,
                 "deprecated" => field.is_deprecated = true,
                 "key" => field.is_key = true,
+                "offset64" | "vector64" => {
+                    // The analyzer checks the other types, when it knows them.
+                    let ty = field.type_.as_ref();
+                    let ty = ty.filter(|ty| ty.base_type == Some(BaseType::BASE_TYPE_VECTOR));
+                    let element = ty.and_then(|ty| ty.unresolved_name.as_ref());
+                    let is_enum =
+                        |name: &String| self.declared.contains(&(self.full_name(name), true));
+                    if element.is_some_and(is_enum) {
+                        return Err(ParseError::UnexpectedContent {
+                            found: field.name.clone().unwrap_or_default(),
+                            context: "only vectors of scalars are allowed to be 64-bit."
+                                .to_string(),
+                        });
+                    }
+                }
                 "id" => {
                     let val_str =
                         entry
@@ -419,6 +495,16 @@ impl<'src> FbsParser<'src> {
         if *self.peek_kind() == TokenKind::LBracket {
             self.advance(); // [
             let element_type = self.parse_type()?;
+            if matches!(
+                element_type.base_type,
+                Some(BaseType::BASE_TYPE_VECTOR | BaseType::BASE_TYPE_ARRAY)
+            ) {
+                return Err(syntax_error(
+                    self.peek(),
+                    "nested vector types are not supported (wrap the inner one in a table)"
+                        .to_string(),
+                ));
+            }
 
             if *self.peek_kind() == TokenKind::Colon {
                 // Fixed-length array: [type:N]
@@ -452,6 +538,9 @@ impl<'src> FbsParser<'src> {
         }
 
         // Scalar or user-defined type
+        if *self.peek_kind() != TokenKind::Ident {
+            return Err(syntax_error(self.peek(), "illegal type syntax".to_string()));
+        }
         let tok = self.expect_ident_any()?;
         let type_text = tok.text.clone();
 
@@ -491,6 +580,31 @@ impl<'src> FbsParser<'src> {
     // -----------------------------------------------------------------------
 
     fn parse_default_value(&mut self, field: &mut schema::Field) -> Result<()> {
+        // `[]` and string defaults share `default_string`, so the kind of the
+        // default has to be checked here, against the declared type.
+        let base_type = field.type_.as_ref().and_then(|t| t.base_type);
+        let mismatch = match (base_type, self.peek_kind()) {
+            (Some(BaseType::BASE_TYPE_VECTOR), TokenKind::LBracket) => None,
+            (Some(BaseType::BASE_TYPE_VECTOR), _) => {
+                Some("type mismatch, a vector default must be []".to_string())
+            }
+            (Some(BaseType::BASE_TYPE_STRING), TokenKind::StringLit) => None,
+            (Some(BaseType::BASE_TYPE_STRING), _) if self.peek_text() == "null" => None,
+            (Some(BaseType::BASE_TYPE_STRING), TokenKind::LBracket) => {
+                Some("Cannot assign token starting with '[' to value of <string> type.".to_string())
+            }
+            (Some(BaseType::BASE_TYPE_STRING), _) => {
+                Some(expectation("string constant", self.peek()))
+            }
+            (_, TokenKind::LBracket) => Some("only a vector can have the default []".to_string()),
+            _ => None,
+        };
+        if let Some(reason) = mismatch {
+            let name = field.name.as_deref().unwrap_or("<unknown>");
+            let context = format!("{reason} (field '{name}')");
+            return Err(syntax_error(self.peek(), context));
+        }
+
         // Check for empty array default `[]`
         if *self.peek_kind() == TokenKind::LBracket {
             self.advance(); // [
@@ -503,7 +617,7 @@ impl<'src> FbsParser<'src> {
             return Err(ParseError::UnexpectedContent {
                 found: format!("[{}...", self.peek_text()),
                 context: format!(
-                    "non-empty array/object default values are not supported for field '{}'",
+                    "Expected `]`, only the default [] is supported for field '{}'",
                     field.name.as_deref().unwrap_or("<unknown>")
                 ),
             });
@@ -554,7 +668,15 @@ impl<'src> FbsParser<'src> {
         // String default
         if *self.peek_kind() == TokenKind::StringLit {
             let tok = self.advance();
-            field.default_string = Some(unescape_string(&tok.text)?);
+            let text = unescape_string(&tok.text)?;
+            // A builtin scalar may be written as a string, such as "5". The
+            // default of an enum is a name, which is resolved later.
+            let builtin_scalar =
+                base_type.filter(|bt| bt.is_scalar() && !names_user_type(field.type_.as_ref()));
+            if let Some(bt) = builtin_scalar {
+                return set_scalar_default(field, bt, text.trim());
+            }
+            field.default_string = Some(text);
             return Ok(());
         }
 
@@ -570,7 +692,7 @@ impl<'src> FbsParser<'src> {
             let tok = self.advance();
             let text = format!("{}{}", sign, tok.text);
             if let Ok(f) = parse_float(&text) {
-                field.default_real = Some(f);
+                set_float_default(field, f, &text);
                 return Ok(());
             }
         }
@@ -592,7 +714,7 @@ impl<'src> FbsParser<'src> {
 
             // Float special values
             if let Ok(f) = parse_float(&text) {
-                field.default_real = Some(f);
+                set_float_default(field, f, &text);
                 return Ok(());
             }
 
@@ -629,16 +751,26 @@ impl<'src> FbsParser<'src> {
 
         self.expect_ident("enum")?;
 
-        let name_tok = self.expect_ident_any()?;
-        enum_decl.name = Some(name_tok.text.clone());
+        let name = self.expect_ident_any()?.clone();
+        self.declare_type(&name, true)?;
+        enum_decl.name = Some(name.text);
 
         self.set_namespace(&mut enum_decl);
 
         // Underlying type: `enum Foo : byte`
         self.expect_kind(TokenKind::Colon)?;
-        let type_tok = self.expect_ident_any()?;
+        let type_tok = self.expect_ident_any()?.clone();
         let bt = lookup_base_type(&type_tok.text)
             .ok_or_else(|| ParseError::UnknownBaseType(type_tok.text.clone()))?;
+        if !bt.is_scalar()
+            || matches!(
+                bt,
+                BaseType::BASE_TYPE_BOOL | BaseType::BASE_TYPE_FLOAT | BaseType::BASE_TYPE_DOUBLE
+            )
+        {
+            let context = "underlying enum type must be integral".to_string();
+            return Err(syntax_error(&type_tok, context));
+        }
         let mut underlying = schema::Type::default();
         underlying.base_type = Some(bt);
         enum_decl.underlying_type = Some(underlying);
@@ -695,9 +827,17 @@ impl<'src> FbsParser<'src> {
                 };
                 let int_tok = self.expect_kind(TokenKind::IntLit)?;
                 let text = format!("{}{}", sign, int_tok.text);
-                let value = parse_signed_int(&text).map_err(|_| ParseError::InvalidInteger {
+                let value = if bt == BaseType::BASE_TYPE_U_LONG {
+                    // Stored as the `i64` with the same bits, like a default.
+                    parse_wide_int(&text)
+                        .and_then(|value| u64::try_from(value).map_err(|_| ()))
+                        .map(|value| value as i64)
+                } else {
+                    parse_signed_int(&text)
+                };
+                let value = value.map_err(|()| ParseError::InvalidInteger {
                     value: text.clone(),
-                    reason: "enum value must be an integer".into(),
+                    reason: format!("enum value does not fit {}", type_tok.text),
                 })?;
                 eval.value = Some(value);
             }
@@ -709,6 +849,13 @@ impl<'src> FbsParser<'src> {
         }
 
         self.expect_kind(TokenKind::RBrace)?;
+
+        if enum_decl.values.is_empty() {
+            // Like upstream, an enum always has a value.
+            let mut none = schema::EnumVal::default();
+            none.name = Some("NONE".to_string());
+            enum_decl.values.push(none);
+        }
 
         self.schema.enums.push(enum_decl);
         Ok(())
@@ -727,8 +874,9 @@ impl<'src> FbsParser<'src> {
 
         self.expect_ident("union")?;
 
-        let name_tok = self.expect_ident_any()?;
-        union_decl.name = Some(name_tok.text.clone());
+        let name = self.expect_ident_any()?.clone();
+        self.declare_type(&name, true)?;
+        union_decl.name = Some(name.text);
 
         self.set_namespace(&mut union_decl);
 
@@ -739,7 +887,11 @@ impl<'src> FbsParser<'src> {
             let bt = lookup_base_type(&type_tok.text)
                 .ok_or_else(|| ParseError::UnknownBaseType(type_tok.text.clone()))?;
             let mut underlying = schema::Type::default();
-            underlying.base_type = Some(bt);
+            // `ubyte` is what a union uses anyway.
+            underlying.base_type = Some(match bt {
+                BaseType::BASE_TYPE_U_BYTE => BaseType::BASE_TYPE_U_TYPE,
+                other => other,
+            });
             union_decl.underlying_type = Some(underlying);
         } else {
             // Default: UType (uint8 discriminator)
@@ -826,14 +978,14 @@ impl<'src> FbsParser<'src> {
                     reason: "union discriminant must be an integer".into(),
                 })?;
                 eval.value = Some(value);
-                index = value + 1; // Next auto-value follows this
+                index = value; // Next auto-value follows this
             }
 
             // Optional metadata on union variant
             eval.attributes = self.parse_optional_metadata()?;
 
             union_decl.values.push(eval);
-            index += 1;
+            index = index.saturating_add(1);
         }
 
         self.expect_kind(TokenKind::RBrace)?;
@@ -849,8 +1001,7 @@ impl<'src> FbsParser<'src> {
     fn parse_root_decl(&mut self) -> Result<()> {
         let span_token = self.peek().clone();
         self.expect_ident("root_type")?;
-        let ident_tok = self.expect_ident_any()?;
-        self.state.root_type_name = Some(ident_tok.text.clone());
+        self.state.root_type_name = Some(self.parse_full_ident()?);
         self.state.root_type_span = Some(self.get_span(&span_token));
         self.state.root_type_namespace =
             self.namespace.as_ref().and_then(|ns| ns.namespace.clone());
@@ -906,12 +1057,14 @@ impl<'src> FbsParser<'src> {
         service.name = Some(name_tok.text.clone());
 
         self.set_namespace(&mut service);
+        service.attributes = self.parse_optional_metadata()?;
 
         self.expect_kind(TokenKind::LBrace)?;
 
-        while *self.peek_kind() != TokenKind::RBrace && !self.at_eof() {
+        loop {
             let method_docs = self.collect_doc_comments();
-            if *self.peek_kind() == TokenKind::RBrace {
+            // Upstream requires at least one method.
+            if *self.peek_kind() == TokenKind::RBrace && !service.calls.is_empty() {
                 break;
             }
             let method_span_token = if !method_docs.is_empty() {
@@ -940,17 +1093,15 @@ impl<'src> FbsParser<'src> {
         call.name = Some(name_tok.text.clone());
 
         self.expect_kind(TokenKind::LParen)?;
-        let param_tok = self.expect_ident_any()?;
         let mut req = schema::Object::default();
-        req.name = Some(param_tok.text.clone());
+        req.name = Some(self.parse_full_ident()?);
         call.request = Some(req);
         self.expect_kind(TokenKind::RParen)?;
 
         self.expect_kind(TokenKind::Colon)?;
 
-        let return_tok = self.expect_ident_any()?;
         let mut resp = schema::Object::default();
-        resp.name = Some(return_tok.text.clone());
+        resp.name = Some(self.parse_full_ident()?);
         call.response = Some(resp);
 
         call.attributes = self.parse_optional_metadata()?;
@@ -1040,11 +1191,10 @@ impl<'src> FbsParser<'src> {
             }
             _ => {
                 let tok = self.peek();
-                Err(ParseError::SyntaxError {
-                    line: tok.line as usize,
-                    column: tok.col as usize,
-                    context: format!("expected value, found '{}'", tok.text),
-                })
+                Err(syntax_error(
+                    tok,
+                    format!("expected value, found '{}'", tok.text),
+                ))
             }
         }
     }
@@ -1120,6 +1270,35 @@ fn parse_wide_int(s: &str) -> std::result::Result<i128, ()> {
     Ok(if negative { -value } else { value })
 }
 
+fn names_user_type(ty: Option<&schema::Type>) -> bool {
+    ty.is_some_and(|t| t.unresolved_name.is_some())
+}
+
+/// Store a bool or a number of type `base_type` as the default of `field`.
+fn set_scalar_default(field: &mut schema::Field, base_type: BaseType, text: &str) -> Result<()> {
+    match (base_type, text) {
+        (BaseType::BASE_TYPE_BOOL, "true") => field.default_integer = Some(1),
+        (BaseType::BASE_TYPE_BOOL, "false") => field.default_integer = Some(0),
+        _ => set_integer_default(field, text)?,
+    }
+    Ok(())
+}
+
+/// Store the default of a float field, together with its text in the schema.
+/// A text without a fraction or exponent gets `.0`, as in upstream `flatc`.
+fn set_float_default(field: &mut schema::Field, value: f64, text: &str) {
+    let is_number = !text
+        .trim_start_matches([' ', '+', '-'])
+        .starts_with(|c: char| c.is_ascii_alphabetic() || c == '_');
+    let suffix = if is_number && !text.contains(['.', 'e', 'E', 'p', 'P']) {
+        ".0"
+    } else {
+        ""
+    };
+    field.default_real = Some(value);
+    field.default_float_text = Some(format!("{text}{suffix}"));
+}
+
 /// Store an integer literal as the default of `field`.
 fn set_integer_default(field: &mut schema::Field, text: &str) -> Result<()> {
     let base_type = field.type_.as_ref().and_then(|t| t.base_type);
@@ -1136,7 +1315,7 @@ fn set_integer_default(field: &mut schema::Field, text: &str) -> Result<()> {
             let value = parse_float(text)
                 .or_else(|()| parse_wide_int(text).map(|value| value as f64))
                 .map_err(|()| invalid("is not a number"))?;
-            field.default_real = Some(value);
+            set_float_default(field, value, text);
         }
         Some(BaseType::BASE_TYPE_U_LONG) => {
             let value = parse_wide_int(text)
@@ -1146,7 +1325,7 @@ fn set_integer_default(field: &mut schema::Field, text: &str) -> Result<()> {
             field.default_integer = Some(value as i64);
         }
         _ => {
-            let value = parse_signed_int(text).map_err(|_| invalid("is out of range"))?;
+            let value = parse_signed_int(text).map_err(|_| invalid("does not fit a long"))?;
             field.default_integer = Some(value);
         }
     }
@@ -1167,26 +1346,27 @@ fn parse_float(s: &str) -> std::result::Result<f64, ()> {
 
 /// Unescape a string literal's contents (between the quotes).
 fn unescape_string(s: &str) -> Result<String> {
-    let mut result = String::with_capacity(s.len());
+    // `\x` gives a byte, so that the characters are only known at the end.
+    let mut result = Vec::with_capacity(s.len());
     let mut chars = s.chars();
 
     while let Some(c) = chars.next() {
         if c != '\\' {
-            result.push(c);
+            push_char(&mut result, c);
             continue;
         }
 
         match chars.next() {
-            Some('n') => result.push('\n'),
-            Some('t') => result.push('\t'),
-            Some('r') => result.push('\r'),
-            Some('\\') => result.push('\\'),
-            Some('"') => result.push('"'),
+            Some('n') => result.push(b'\n'),
+            Some('t') => result.push(b'\t'),
+            Some('r') => result.push(b'\r'),
+            Some('b') => result.push(0x08),
+            Some('f') => result.push(0x0c),
+            Some(c @ ('\\' | '"' | '\'' | '/')) => push_char(&mut result, c),
             Some(d @ '0'..='7') => {
                 // Octal escape: 1-3 octal digits
-                let mut octal = String::new();
-                octal.push(d);
-                for _ in 0..2 {
+                let mut octal = String::from(d);
+                while octal.len() < 3 {
                     match chars.clone().next() {
                         Some(c @ '0'..='7') => {
                             octal.push(c);
@@ -1197,33 +1377,34 @@ fn unescape_string(s: &str) -> Result<String> {
                 }
                 let code = u32::from_str_radix(&octal, 8)
                     .map_err(|_| ParseError::InvalidEscape(format!("\\{octal}")))?;
-                let ch = char::from_u32(code)
-                    .ok_or_else(|| ParseError::InvalidEscape(format!("\\{octal}")))?;
-                result.push(ch);
+                push_code_point(&mut result, code, "\\", &octal)?;
             }
             Some('x') => {
-                let hex: String = chars.by_ref().take(2).collect();
-                let code = u32::from_str_radix(&hex, 16)
-                    .map_err(|_| ParseError::InvalidEscape(format!("\\x{hex}")))?;
-                let ch = char::from_u32(code)
-                    .ok_or_else(|| ParseError::InvalidEscape(format!("\\x{hex}")))?;
-                result.push(ch);
+                let (code, _) = hex_escape(&mut chars, 'x', 2)?;
+                // Two digits are at most 0xff.
+                result.push(code as u8);
             }
             Some('u') => {
-                let hex: String = chars.by_ref().take(4).collect();
-                let code = u32::from_str_radix(&hex, 16)
-                    .map_err(|_| ParseError::InvalidEscape(format!("\\u{hex}")))?;
-                let ch = char::from_u32(code)
-                    .ok_or_else(|| ParseError::InvalidEscape(format!("\\u{hex}")))?;
-                result.push(ch);
+                let (code, hex) = hex_escape(&mut chars, 'u', 4)?;
+                if !(0xd800..0xdc00).contains(&code) {
+                    push_code_point(&mut result, code, "\\u", &hex)?;
+                    continue;
+                }
+                // The first half of a surrogate pair.
+                let unpaired = || ParseError::InvalidEscape(format!("\\u{hex} is unpaired"));
+                if (chars.next(), chars.next()) != (Some('\\'), Some('u')) {
+                    return Err(unpaired());
+                }
+                let (low, _) = hex_escape(&mut chars, 'u', 4)?;
+                if !(0xdc00..0xe000).contains(&low) {
+                    return Err(unpaired());
+                }
+                let code = 0x10000 + ((code & 0x3ff) << 10) + (low & 0x3ff);
+                push_code_point(&mut result, code, "\\u", &hex)?;
             }
             Some('U') => {
-                let hex: String = chars.by_ref().take(8).collect();
-                let code = u32::from_str_radix(&hex, 16)
-                    .map_err(|_| ParseError::InvalidEscape(format!("\\U{hex}")))?;
-                let ch = char::from_u32(code)
-                    .ok_or_else(|| ParseError::InvalidEscape(format!("\\U{hex}")))?;
-                result.push(ch);
+                let (code, hex) = hex_escape(&mut chars, 'U', 8)?;
+                push_code_point(&mut result, code, "\\U", &hex)?;
             }
             Some(other) => {
                 return Err(ParseError::InvalidEscape(format!("\\{other}")));
@@ -1234,7 +1415,29 @@ fn unescape_string(s: &str) -> Result<String> {
         }
     }
 
-    Ok(result)
+    String::from_utf8(result).map_err(|_| ParseError::InvalidEscape(format!("no UTF-8 in \"{s}\"")))
+}
+
+fn push_char(result: &mut Vec<u8>, c: char) {
+    result.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
+}
+
+fn push_code_point(result: &mut Vec<u8>, code: u32, prefix: &str, digits: &str) -> Result<()> {
+    let c = char::from_u32(code)
+        .ok_or_else(|| ParseError::InvalidEscape(format!("{prefix}{digits}")))?;
+    push_char(result, c);
+    Ok(())
+}
+
+/// The number after `\x`, `\u` or `\U`, and its text.
+fn hex_escape(chars: &mut std::str::Chars<'_>, kind: char, digits: usize) -> Result<(u32, String)> {
+    let hex: String = chars.by_ref().take(digits).collect();
+    if hex.len() != digits || !hex.bytes().all(|digit| digit.is_ascii_hexdigit()) {
+        return Err(ParseError::InvalidEscape(format!("\\{kind}{hex}")));
+    }
+    let code = u32::from_str_radix(&hex, 16)
+        .map_err(|_| ParseError::InvalidEscape(format!("\\{kind}{hex}")))?;
+    Ok((code, hex))
 }
 
 // ---------------------------------------------------------------------------
@@ -1295,6 +1498,59 @@ mod tests {
         assert_eq!(unescape_string("a\\\\b").unwrap(), "a\\b");
         assert_eq!(unescape_string("a\\\"b").unwrap(), "a\"b");
         assert_eq!(unescape_string("a\\0b").unwrap(), "a\0b");
+    }
+
+    #[test]
+    fn every_escape_of_upstream_is_known() {
+        // Arrange
+        let text = r#"\b\f\'\/\xC3\xA9\u00e9\ud83d\ude00"#;
+
+        // Act
+        let result = unescape_string(text);
+
+        // Assert
+        assert_eq!(result.unwrap(), "\u{8}\u{c}'/\u{e9}\u{e9}\u{1f600}");
+    }
+
+    #[test]
+    fn halves_of_characters_are_an_error() {
+        // Arrange
+        let texts = [
+            r"\ud83d",
+            r"\ud83dx",
+            r"\ud83d\n",
+            r"\ud83d\ud83d",
+            r"\ude00",
+            r"\xC3",
+            r"\x4",
+            r"\u12",
+        ];
+
+        for text in texts {
+            // Act
+            let result = unescape_string(text);
+
+            // Assert
+            assert!(result.is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn quotes_can_be_escaped_in_either_kind_of_string() {
+        // Arrange
+        let source = r#"table T { a:string = 'it\'s "a"'; b:string = "it's \"a\""; }"#;
+
+        // Act
+        let output = FbsParser::new(source).parse();
+
+        // Assert
+        let schema = output.unwrap().schema;
+        let defaults: Vec<_> = schema.objects[0]
+            .fields
+            .iter()
+            .map(|field| field.default_string.as_deref())
+            .collect();
+        assert_eq!(defaults, [Some("it's \"a\""), Some("it's \"a\"")]);
     }
 
     #[test]

@@ -1,1 +1,1 @@
-ANALYZE ERROR: Some(Span { file: Some("testdata/golden/error_duplicate_name.fbs"), line: 2, col: 1 }): duplicate type name: Monster
+PARSE ERROR: syntax error at line 2, column 7: datatype already exists: Monster

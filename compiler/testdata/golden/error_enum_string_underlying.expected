@@ -1,1 +1,1 @@
-ANALYZE ERROR: None: invalid underlying type for enum 'Foo': must be an integer type
+PARSE ERROR: syntax error at line 1, column 10: underlying enum type must be integral

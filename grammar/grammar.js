@@ -395,7 +395,7 @@ module.exports = grammar({
     comment: ($) =>
       token(
         choice(
-          prec(1, seq("//", /.*/)),
+          prec(1, seq("//", /[^\r\n]*/)),
           seq("/*", /[^*]*\*+([^/*][^*]*\*+)*/, "/"),
         ),
       ),

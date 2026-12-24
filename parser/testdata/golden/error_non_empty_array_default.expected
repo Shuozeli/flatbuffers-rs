@@ -1,1 +1,1 @@
-ERROR: unexpected content '[1...': non-empty array/object default values are not supported for field 'items'
+ERROR: unexpected content '[1...': Expected `]`, only the default [] is supported for field 'items'
