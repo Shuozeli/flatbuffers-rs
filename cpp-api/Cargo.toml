@@ -1,0 +1,21 @@
+[package]
+name = "flatc-rs-cpp-api"
+description = "The C++ library API of FlatBuffers (Parser, GenText, reflection), implemented by flatc-rs"
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+doctest = false
+
+[dependencies]
+flatc-rs-compiler = { path = "../compiler" }
+flatc-rs-schema = { path = "../schema" }
+
+[dev-dependencies]
+tempfile = "3"

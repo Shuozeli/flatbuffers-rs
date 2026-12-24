@@ -258,6 +258,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "flatc-rs-cpp-api"
+version = "0.1.0"
+dependencies = [
+ "flatc-rs-compiler",
+ "flatc-rs-schema",
+ "tempfile",
+]
+
+[[package]]
 name = "flatc-rs-data-gen"
 version = "0.1.0"
 dependencies = [

@@ -15,6 +15,11 @@ path = "src/main.rs"
 required-features = ["cli"]
 
 [[test]]
+name = "upstream_cpp_test"
+path = "tests/upstream_cpp_test.rs"
+required-features = ["cli"]
+
+[[test]]
 name = "swift_object_api_test"
 path = "tests/swift_object_api_test.rs"
 required-features = ["cli"]
