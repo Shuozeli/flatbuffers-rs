@@ -21,22 +21,92 @@ pub fn json_to_flexbuffer(
 /// Convert the value that starts at the current token of `lexer`, and leave the
 /// lexer after it.
 pub(crate) fn parse_value(lexer: &mut Lexer, strict: bool) -> Result<Vec<u8>, FlexBufferError> {
+    let mut builder = Builder::new();
     let mut parser = Parser {
         lexer,
         strict,
-        builder: Builder::new(),
+        builder: &mut builder,
     };
     parser.value(1)?;
-    parser.builder.finish()
+    builder.finish()
 }
 
-struct Parser<'l, 's> {
+/// Like [`json_to_flexbuffer`], with a builder of the caller. What it got before
+/// an error stays there.
+pub fn read_json(
+    source: &[u8],
+    strict: bool,
+    allow_non_utf8: bool,
+    builder: &mut impl JsonBuilder,
+) -> Result<(), FlexBufferError> {
+    let mut lexer = Lexer::new(source, allow_non_utf8).map_err(FlexBufferError::Json)?;
+    let mut parser = Parser {
+        lexer: &mut lexer,
+        strict,
+        builder,
+    };
+    parser.value(1)
+}
+
+/// Takes the values of a JSON text in order. The methods do the same as those of
+/// [`Builder`].
+pub trait JsonBuilder {
+    fn null(&mut self);
+    fn bool(&mut self, value: bool);
+    fn int(&mut self, value: i64);
+    fn double(&mut self, value: f64);
+    fn string(&mut self, text: &[u8]);
+    fn key(&mut self, key: &[u8]);
+    fn start(&self) -> usize;
+    fn end_vector(&mut self, start: usize) -> Result<(), FlexBufferError>;
+    fn end_map(&mut self, start: usize) -> Result<(), FlexBufferError>;
+}
+
+impl JsonBuilder for Builder {
+    fn null(&mut self) {
+        self.null();
+    }
+
+    fn bool(&mut self, value: bool) {
+        self.bool(value);
+    }
+
+    fn int(&mut self, value: i64) {
+        self.int(value);
+    }
+
+    fn double(&mut self, value: f64) {
+        self.double(value);
+    }
+
+    fn string(&mut self, text: &[u8]) {
+        self.string(text);
+    }
+
+    fn key(&mut self, key: &[u8]) {
+        self.key(key);
+    }
+
+    fn start(&self) -> usize {
+        self.start()
+    }
+
+    fn end_vector(&mut self, start: usize) -> Result<(), FlexBufferError> {
+        self.end_vector(start)
+    }
+
+    fn end_map(&mut self, start: usize) -> Result<(), FlexBufferError> {
+        self.end_map(start)
+    }
+}
+
+struct Parser<'l, 's, B> {
     lexer: &'l mut Lexer<'s>,
     strict: bool,
-    builder: Builder,
+    builder: &'l mut B,
 }
 
-impl Parser<'_, '_> {
+impl<B: JsonBuilder> Parser<'_, '_, B> {
     fn value(&mut self, depth: usize) -> Result<(), FlexBufferError> {
         if depth > MAX_DEPTH {
             return self.error(format!("maximum parsing depth {depth} reached"));
@@ -59,20 +129,20 @@ impl Parser<'_, '_> {
             Token::Integer => {
                 // Upstream writes 0 for a number that is hexadecimal or does
                 // not fit, too.
-                self.builder.int(self.lexer.text().parse().unwrap_or(0));
+                let value = self.lexer.borrowed_text().parse().unwrap_or(0);
+                self.builder.int(value);
                 self.next()
             }
-            Token::Float => self.float(self.lexer.text()),
+            Token::Float => self.float(""),
             Token::Symbol(sign @ (b'+' | b'-')) => {
                 self.next()?;
-                let name = format!("{}{}", char::from(sign), self.lexer.text());
-                self.float(name)
+                self.float(if sign == b'-' { "-" } else { "+" })
             }
-            Token::Identifier => match self.lexer.text().as_str() {
-                "true" => self.word(|builder| builder.bool(true)),
-                "false" => self.word(|builder| builder.bool(false)),
-                "null" => self.word(Builder::null),
-                name @ ("nan" | "inf" | "infinity") => self.float(name.to_string()),
+            Token::Identifier => match self.lexer.text.as_slice() {
+                b"true" => self.word(|builder| builder.bool(true)),
+                b"false" => self.word(|builder| builder.bool(false)),
+                b"null" => self.word(B::null),
+                b"nan" | b"inf" | b"infinity" => self.float(""),
                 _ => self.unexpected_value(),
             },
             _ => self.unexpected_value(),
@@ -94,12 +164,17 @@ impl Parser<'_, '_> {
         self.lexer.next().map_err(FlexBufferError::Json)
     }
 
-    fn word(&mut self, add: impl FnOnce(&mut Builder)) -> Result<(), FlexBufferError> {
-        add(&mut self.builder);
+    fn word(&mut self, add: impl FnOnce(&mut B)) -> Result<(), FlexBufferError> {
+        add(self.builder);
         self.next()
     }
 
-    fn float(&mut self, text: String) -> Result<(), FlexBufferError> {
+    /// The token is a float, or what follows the token `sign`.
+    fn float(&mut self, sign: &str) -> Result<(), FlexBufferError> {
+        let mut text = self.lexer.borrowed_text();
+        if !sign.is_empty() {
+            text.to_mut().insert_str(0, sign);
+        }
         let Some(value) = float_constant(&text) else {
             return self.error(format!("unexpected floating-point constant: {text}"));
         };

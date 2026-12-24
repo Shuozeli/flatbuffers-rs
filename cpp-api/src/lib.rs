@@ -24,6 +24,7 @@
 mod definitions;
 mod ffi;
 mod files;
+mod flexbuffer;
 mod languages;
 mod messages;
 mod parser;
@@ -33,11 +34,12 @@ mod text;
 
 use std::ffi::{c_char, c_void};
 
-use flatc_rs_compiler::flexbuffers::json_to_flexbuffer;
+use flatc_rs_compiler::flexbuffers::read_json;
 use flatc_rs_compiler::reflection::reflection::BaseType;
 
 use crate::definitions::DefinitionVisitor;
 use crate::ffi::{list_element, path, Bytes, Options, Sink};
+use crate::flexbuffer::FlexBuilder;
 use crate::parser::{Parsed, Parser, Source};
 use crate::raw_table::RawTable;
 use crate::reflection::{Builder, Object, Schema, VectorSize, Verifier};
@@ -144,13 +146,22 @@ fn write_result(
 pub unsafe extern "C" fn flatc_rs_parse_flexbuffer(
     text: Bytes,
     options: *const Options,
-    output: Sink,
+    builder: flexbuffer::Methods,
     error: Sink,
 ) -> bool {
     // SAFETY: as promised by the caller.
-    let (text, options) = unsafe { (text.get(), &*options) };
-    let buffer = json_to_flexbuffer(text, options.strict_json, options.allow_non_utf8);
-    write_result(buffer, output, error)
+    let (text, options, mut builder) =
+        unsafe { (text.get(), &*options, FlexBuilder::new(builder)) };
+    let result = read_json(
+        text,
+        options.strict_json,
+        options.allow_non_utf8,
+        &mut builder,
+    );
+    if let Err(message) = &result {
+        error.write(message.to_string());
+    }
+    result.is_ok()
 }
 
 /// # Safety

@@ -492,9 +492,13 @@ impl<'a> Reader<'a> {
             sign = if symbol == b'-' { "-" } else { "+" };
         }
         let token = self.lexer.token;
-        let text = format!("{sign}{}", self.lexer.text());
         if token == Token::Identifier && self.lexer.is_call() {
-            return self.function(&text, name, ty, depth);
+            let function = format!("{sign}{}", self.lexer.text());
+            return self.function(&function, name, ty, depth);
+        }
+        let mut text = self.lexer.borrowed_text();
+        if !sign.is_empty() {
+            text.to_mut().insert_str(0, sign);
         }
         if token == Token::String && !self.lexer.is_plain_string() {
             return Err(self.error(format!(

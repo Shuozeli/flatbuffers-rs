@@ -1,6 +1,8 @@
 //! The lexer of upstream's `idl_parser.cpp` (`Parser::Next`, Apache-2.0). It
 //! reads `.proto` files and the JSON of FlexBuffers.
 
+use std::borrow::Cow;
+
 /// What the lexer has read last. Its text is in [`Lexer::text`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Token {
@@ -73,7 +75,11 @@ impl<'a> Lexer<'a> {
 
     /// The text of the token, which is UTF-8 unless that is not checked.
     pub fn text(&self) -> String {
-        String::from_utf8_lossy(&self.text).into_owned()
+        self.borrowed_text().into_owned()
+    }
+
+    pub fn borrowed_text(&self) -> Cow<'_, str> {
+        String::from_utf8_lossy(&self.text)
     }
 
     /// How messages name the current token.
@@ -461,9 +467,14 @@ fn hexadecimal_float(text: &str) -> Option<f64> {
 /// Like upstream, `natural_utf8` leaves control characters unescaped as well,
 /// although JSON does not allow these in a string.
 pub fn escape_string(bytes: &[u8], allow_non_utf8: bool, natural_utf8: bool) -> Option<String> {
-    let mut output = String::from("\"");
+    let mut output = String::with_capacity(bytes.len() + 2);
+    output.push('"');
     for chunk in bytes.utf8_chunks() {
-        for character in chunk.valid().chars() {
+        let is_plain = |byte: &u8| matches!(byte, b' '..=b'~') && !matches!(byte, b'"' | b'\\');
+        let plain = chunk.valid().bytes().take_while(|byte| is_plain(byte));
+        let (plain, rest) = chunk.valid().split_at(plain.count());
+        output.push_str(plain);
+        for character in rest.chars() {
             match character {
                 '\n' => output.push_str("\\n"),
                 '\t' => output.push_str("\\t"),

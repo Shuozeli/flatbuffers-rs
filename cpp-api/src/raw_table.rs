@@ -65,6 +65,16 @@ impl RawTable {
         })
     }
 
+    /// One of [`Self::tables`], without going through those before it.
+    pub fn table_at(self, vtable_offset: u16, index: usize) -> Option<Self> {
+        let vector = self.pointer(vtable_offset)?;
+        // SAFETY: a valid vector starts with its length, and `index` is less.
+        unsafe {
+            let length = read_u32(vector) as usize;
+            (index < length).then(|| Self(follow(vector.add(4 + 4 * index))))
+        }
+    }
+
     pub fn string(self, vtable_offset: u16) -> &'static [u8] {
         let string = self.pointer(vtable_offset);
         // SAFETY: a valid string. The callers do not keep it.

@@ -13,6 +13,8 @@ pub(crate) type Position = usize;
 /// The offset of the first field in a vtable.
 const FIRST_SLOT: usize = 4;
 
+const INITIAL_SIZE: usize = 1024;
+
 /// What is too large for the format.
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum BuilderError {
@@ -51,26 +53,57 @@ pub(crate) struct Table {
 }
 
 pub(crate) struct FlatBuilder {
-    /// The buffer backwards, since it is built from its end.
-    reversed: Vec<u8>,
+    /// The buffer is built from its end. What is in front of `head` is free.
+    buffer: Vec<u8>,
+    head: usize,
     min_align: usize,
     vtables: Vec<Position>,
     shared_strings: HashMap<Vec<u8>, Position>,
+    /// Memory for the next table, which one table after the other uses.
+    spare_fields: Vec<(usize, Position)>,
+    spare_vtable: Vec<u8>,
 }
 
 impl FlatBuilder {
     pub(crate) fn new() -> Self {
         Self {
-            reversed: Vec::with_capacity(1024),
+            buffer: vec![0; INITIAL_SIZE],
+            head: INITIAL_SIZE,
             min_align: 1,
             vtables: Vec::new(),
             shared_strings: HashMap::new(),
+            spare_fields: Vec::new(),
+            spare_vtable: Vec::new(),
         }
     }
 
     /// The position of what was written last.
     pub(crate) fn position(&self) -> Position {
-        self.reversed.len()
+        self.buffer.len() - self.head
+    }
+
+    /// The bytes that start at `position`.
+    fn at(&mut self, position: Position) -> &mut [u8] {
+        let start = self.buffer.len() - position;
+        &mut self.buffer[start..]
+    }
+
+    /// Make room for `count` more bytes, and return it.
+    fn extend(&mut self, count: usize) -> &mut [u8] {
+        if count > self.head {
+            self.grow(count);
+        }
+        self.head -= count;
+        &mut self.buffer[self.head..self.head + count]
+    }
+
+    fn grow(&mut self, count: usize) {
+        let used = self.position();
+        let size = (used + count).max(2 * self.buffer.len());
+        let mut larger = vec![0; size];
+        larger[size - used..].copy_from_slice(&self.buffer[self.head..]);
+        self.buffer = larger;
+        self.head = size - used;
     }
 
     /// The alignment that the finished buffer needs.
@@ -79,12 +112,14 @@ impl FlatBuilder {
     }
 
     fn pad(&mut self, count: usize) {
-        self.reversed.resize(self.reversed.len() + count, 0);
+        if count > 0 {
+            self.extend(count).fill(0);
+        }
     }
 
     pub(crate) fn align(&mut self, alignment: usize) {
         self.min_align = self.min_align.max(alignment);
-        self.pad(self.reversed.len().next_multiple_of(alignment) - self.reversed.len());
+        self.pad(self.position().next_multiple_of(alignment) - self.position());
     }
 
     /// Align so that what follows `length` more bytes is aligned.
@@ -93,12 +128,12 @@ impl FlatBuilder {
             return;
         }
         self.min_align = self.min_align.max(alignment);
-        let end = self.reversed.len() + length;
+        let end = self.position() + length;
         self.pad(end.next_multiple_of(alignment) - end);
     }
 
     pub(crate) fn push_bytes(&mut self, bytes: &[u8]) {
-        self.reversed.extend(bytes.iter().rev());
+        self.extend(bytes.len()).copy_from_slice(bytes);
     }
 
     /// Write a little endian scalar, aligned to its size.
@@ -193,10 +228,10 @@ impl FlatBuilder {
     // Tables
     // -------------------------------------------------------------------
 
-    pub(crate) fn start_table(&self) -> Table {
+    pub(crate) fn start_table(&mut self) -> Table {
         Table {
             end: self.position(),
-            fields: Vec::new(),
+            fields: std::mem::take(&mut self.spare_fields),
         }
     }
 
@@ -205,12 +240,14 @@ impl FlatBuilder {
         table.fields.push((FIRST_SLOT + 2 * id, self.position()));
     }
 
-    pub(crate) fn end_table(&mut self, table: Table) -> Result<Position, BuilderError> {
+    pub(crate) fn end_table(&mut self, mut table: Table) -> Result<Position, BuilderError> {
         self.push_scalar(&0_i32.to_le_bytes());
         let start = self.position();
 
         let last_slot = table.fields.iter().map(|(slot, _)| *slot).max();
-        let mut vtable = vec![0; last_slot.map_or(FIRST_SLOT, |slot| slot + 2)];
+        let mut vtable = std::mem::take(&mut self.spare_vtable);
+        vtable.clear();
+        vtable.resize(last_slot.map_or(FIRST_SLOT, |slot| slot + 2), 0);
         let mut set = |slot: usize, value: usize| -> Result<(), BuilderError> {
             let value = u16::try_from(value).map_err(|_| BuilderError::Table(value))?;
             vtable[slot..slot + 2].copy_from_slice(&value.to_le_bytes());
@@ -218,9 +255,10 @@ impl FlatBuilder {
         };
         set(0, last_slot.map_or(FIRST_SLOT, |slot| slot + 2))?;
         set(2, start - table.end)?;
-        for (slot, position) in table.fields {
+        for (slot, position) in table.fields.drain(..) {
             set(slot, start - position)?;
         }
+        self.spare_fields = table.fields;
 
         let mut known = self.vtables.iter().copied();
         let same = known.find(|position| self.starts_with(*position, &vtable));
@@ -229,22 +267,17 @@ impl FlatBuilder {
             self.vtables.push(self.position());
             self.position()
         });
+        self.spare_vtable = vtable;
         let distance = vtable_position as i64 - start as i64;
         let distance = i32::try_from(distance)
             .map_err(|_| BuilderError::Buffer(distance.unsigned_abs() as usize))?;
-        for (i, byte) in distance.to_le_bytes().into_iter().enumerate() {
-            self.reversed[start - 1 - i] = byte;
-        }
+        self.at(start)[..4].copy_from_slice(&distance.to_le_bytes());
         Ok(start)
     }
 
     fn starts_with(&self, position: Position, bytes: &[u8]) -> bool {
         // The size at the start of a vtable differs if the length does.
-        bytes.len() <= position
-            && self.reversed[position - bytes.len()..position]
-                .iter()
-                .rev()
-                .eq(bytes)
+        self.buffer[self.buffer.len() - position..].starts_with(bytes)
     }
 
     /// Write the root offset, and return the buffer.
@@ -262,11 +295,11 @@ impl FlatBuilder {
         }
         self.push_offset(root)?;
         if size_prefixed {
-            let size = to_u32(self.reversed.len())?;
+            let size = to_u32(self.position())?;
             self.push_bytes(&size.to_le_bytes());
         }
-        self.reversed.reverse();
-        Ok(self.reversed)
+        self.buffer.drain(..self.head);
+        Ok(self.buffer)
     }
 }
 

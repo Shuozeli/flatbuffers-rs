@@ -96,6 +96,21 @@ struct FlatcRsBuilder {
   uint32_t (*end_table)(void* context, uint32_t start);
 };
 
+struct FlatcRsFlexBuilder {
+  void* context;
+  void (*null)(void* context);
+  void (*boolean)(void* context, bool value);
+  void (*integer)(void* context, int64_t value);
+  void (*number)(void* context, double value);
+  // There is a zero byte after the text.
+  void (*string)(void* context, FlatcRsBytes text);
+  void (*key)(void* context, FlatcRsBytes key);
+  size_t (*start)(void* context);
+  void (*end_vector)(void* context, size_t start);
+  // Returns whether all keys are different.
+  bool (*end_map)(void* context, size_t start);
+};
+
 struct FlatcRsVector {
   size_t position;
   uint32_t length;
@@ -125,7 +140,7 @@ bool flatc_rs_parse_json(const FlatcRsParser* parser, FlatcRsBytes text,
                          FlatcRsParseSinks sinks);
 bool flatc_rs_parse_flexbuffer(FlatcRsBytes text,
                                const FlatcRsOptions* options,
-                               FlatcRsSink output, FlatcRsSink error);
+                               FlatcRsFlexBuilder builder, FlatcRsSink error);
 bool flatc_rs_deserialize(FlatcRsParser* parser, FlatcRsBytes schema,
                           FlatcRsSink error);
 bool flatc_rs_serialize(const FlatcRsParser* parser,

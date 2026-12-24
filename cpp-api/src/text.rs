@@ -170,8 +170,9 @@ impl<'a> Extent<'a> {
                 follow(at)
             }
         };
-        let type_name = format!("{}_type", field.name);
-        let type_field = || object.fields.iter().find(|other| other.name == type_name);
+        let is_type_field =
+            |other: &&ResolvedField| other.name.strip_suffix("_type") == Some(field.name.as_str());
+        let type_field = || object.fields.iter().find(is_type_field);
         match ty.base_type {
             BaseType::BASE_TYPE_VECTOR | BaseType::BASE_TYPE_VECTOR64 => {
                 let types = type_field().and_then(|types| table.pointer(vtable_offset(types)));

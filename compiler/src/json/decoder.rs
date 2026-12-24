@@ -5,8 +5,7 @@
 
 use flatc_rs_schema::buf_reader::BufReader;
 use flatc_rs_schema::resolved::{
-    ObjectIndex, ObjectLookupError, ResolvedEnum, ResolvedField, ResolvedObject, ResolvedSchema,
-    ResolvedType,
+    ObjectLookupError, ResolvedEnum, ResolvedField, ResolvedObject, ResolvedSchema, ResolvedType,
 };
 use flatc_rs_schema::BaseType;
 use serde_json::{json, Map, Value};
@@ -109,7 +108,6 @@ struct Decoder<'a> {
     reader: BufReader<'a>,
     schema: &'a ResolvedSchema,
     opts: &'a JsonOptions,
-    object_index: ObjectIndex,
 }
 
 #[derive(Default)]
@@ -120,12 +118,10 @@ struct TableUnionValues {
 
 impl<'a> Decoder<'a> {
     fn new(reader: BufReader<'a>, schema: &'a ResolvedSchema, opts: &'a JsonOptions) -> Self {
-        let object_index = schema.build_object_index();
         Self {
             reader,
             schema,
             opts,
-            object_index,
         }
     }
 
@@ -163,7 +159,8 @@ impl<'a> Decoder<'a> {
     // -------------------------------------------------------------------
 
     fn find_object_index(&self, name: &str) -> Result<usize, JsonError> {
-        self.object_index
+        self.schema
+            .build_object_index()
             .resolve(name)
             .map_err(|error| match error {
                 ObjectLookupError::NotFound { .. } => JsonError::RootTypeNotFound {
@@ -211,7 +208,7 @@ impl<'a> Decoder<'a> {
         }
 
         let obj = self.get_object(obj_idx)?;
-        let mut fields: Vec<ResolvedField> = obj.fields.clone();
+        let mut fields: Vec<_> = obj.fields.iter().collect();
         fields.sort_by_key(|field| field.id);
 
         // Read soffset to vtable
@@ -223,7 +220,7 @@ impl<'a> Decoder<'a> {
         let mut union_values = TableUnionValues::default();
 
         // First pass: read the type fields of unions
-        for field in &fields {
+        for field in fields.iter().copied() {
             let ty = &field.type_;
             let is_vector = ty.base_type == BaseType::BASE_TYPE_VECTOR;
             let value_type = if is_vector {
@@ -276,7 +273,7 @@ impl<'a> Decoder<'a> {
         // Second pass: decode all fields
         let mut result = Map::new();
 
-        for field in &fields {
+        for field in fields {
             let ty = &field.type_;
             let bt = ty.base_type;
 
@@ -537,11 +534,9 @@ impl<'a> Decoder<'a> {
         }
 
         let obj = self.get_object(obj_idx)?;
-        let fields: Vec<ResolvedField> = obj.fields.clone();
-
         let mut result = Map::new();
 
-        for field in &fields {
+        for field in &obj.fields {
             let field_ty = &field.type_;
             let field_bt = field_ty.base_type;
             let field_offset = offset + field.offset.unwrap_or(0) as usize;

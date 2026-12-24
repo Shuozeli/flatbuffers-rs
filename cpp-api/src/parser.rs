@@ -1,5 +1,6 @@
 //! What is behind `flatbuffers::Parser`.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -8,14 +9,14 @@ use flatc_rs_compiler::bfbs::{
 };
 use flatc_rs_compiler::conform::check_conform;
 use flatc_rs_compiler::json::{
-    json_to_binary_with_opts, read_typed_json, EncoderOptions, TypedJsonOptions,
+    read_typed_json, root_json_to_binary, EncoderOptions, TypedJsonOptions,
 };
 use flatc_rs_compiler::lint::{declaration_warnings, field_without_explicit_id, schema_warnings};
 use flatc_rs_compiler::parser::FbsParser;
 use flatc_rs_compiler::proto::{ConvertedProto, IdGapAction, ParsedProto, ProtoOptions};
 use flatc_rs_compiler::session::{json_start, SchemaSession};
 use flatc_rs_compiler::{check_private_leak, CompilerError};
-use flatc_rs_schema::resolved::{ResolvedObject, ResolvedSchema};
+use flatc_rs_schema::resolved::ResolvedSchema;
 
 use crate::ffi::Options;
 use crate::languages;
@@ -137,8 +138,8 @@ impl Parser {
             check_private_leak(&schema)
                 .map_err(|error| compiler_message(&CompilerError::AnalyzeError(error)))?;
         }
-        if let Some(field) = field_without_explicit_id(&schema) {
-            if options.require_explicit_ids {
+        if options.require_explicit_ids {
+            if let Some(field) = field_without_explicit_id(&schema) {
                 return Err(format!(
                     "all fields must have an 'id' attribute when --require-explicit-ids is used: \
                      {field}"
@@ -172,10 +173,14 @@ impl Parser {
     ) -> Result<usize, String> {
         // Blank out the declarations, which keeps the line numbers.
         let blank = |byte: &u8| if *byte == b'\n' { b'\n' } else { b' ' };
-        let declarations = source[..start].iter().map(blank);
-        let text: Vec<u8> = declarations
-            .chain(source[start..].iter().copied())
-            .collect();
+        let text = if start == 0 {
+            Cow::Borrowed(source)
+        } else {
+            let declarations = source[..start].iter().map(blank);
+            declarations
+                .chain(source[start..].iter().copied())
+                .collect()
+        };
 
         let empty = ResolvedSchema::default();
         let schema = self.schema.as_ref().unwrap_or(&empty);
@@ -187,19 +192,17 @@ impl Parser {
             allow_non_utf8: options.allow_non_utf8,
             ignore_trailing_text: !options.require_json_eof,
         };
-        let json = read_typed_json(&text, schema, schema.root_table_index, &json_options)?;
-        let root = schema
-            .root_table_index
-            .and_then(|index| schema.objects.get(index))
-            .map(ResolvedObject::fully_qualified_name)
-            .unwrap_or_default();
+        let root = schema.root_table_index;
+        let json = read_typed_json(&text, schema, root, &json_options)?;
         let encoder_options = EncoderOptions {
             force_defaults: options.force_defaults,
             json_nested_bytes: options.json_nested_legacy_flatbuffers,
             size_prefixed: options.size_prefixed,
             ..EncoderOptions::default()
         };
-        parsed.buffer = json_to_binary_with_opts(&json.value, schema, &root, &encoder_options)
+        // Without a root there is an error above.
+        let root = root.unwrap_or_default();
+        parsed.buffer = root_json_to_binary(&json.value, schema, root, &encoder_options)
             .map_err(|error| error.to_string())?;
         Ok(json.length)
     }

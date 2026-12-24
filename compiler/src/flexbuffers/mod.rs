@@ -9,8 +9,8 @@ mod reader;
 mod tests;
 
 pub use builder::{BitWidth, Builder, Value};
-pub use json::json_to_flexbuffer;
 pub(crate) use json::parse_value;
+pub use json::{json_to_flexbuffer, read_json, JsonBuilder};
 pub use reader::{Reference, TextOptions};
 
 /// The deepest nesting of vectors and maps.

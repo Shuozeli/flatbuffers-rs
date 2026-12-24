@@ -101,60 +101,39 @@ bool Parser::Finish(bool ok, const std::vector<uint8_t>& buffer,
 
 namespace {
 
-// Add a value to another FlexBuffer.
-void AddValue(flexbuffers::Reference value, flexbuffers::Builder* builder) {
-  switch (value.GetType()) {
-    case flexbuffers::FBT_NULL:
-      builder->Null();
-      break;
-    case flexbuffers::FBT_BOOL:
-      builder->Bool(value.AsBool());
-      break;
-    case flexbuffers::FBT_INT:
-      builder->Int(value.AsInt64());
-      break;
-    case flexbuffers::FBT_UINT:
-      builder->UInt(value.AsUInt64());
-      break;
-    case flexbuffers::FBT_FLOAT:
-      builder->Double(value.AsDouble());
-      break;
-    case flexbuffers::FBT_STRING: {
-      const auto text = value.AsString();
-      builder->String(text.c_str(), text.length());
-      break;
-    }
-    case flexbuffers::FBT_MAP: {
-      const auto map = value.AsMap();
-      const auto keys = map.Keys();
-      const auto values = map.Values();
-      const auto start = builder->StartMap();
-      for (size_t i = 0; i < keys.size(); i++) {
-        builder->Key(keys[i].AsKey());
-        AddValue(values[i], builder);
-      }
-      builder->EndMap(start);
-      break;
-    }
-    default: {
-      // JSON arrays are vectors, with or without a type for all elements.
-      const auto is_typed = value.IsTypedVector();
-      const auto start = builder->StartVector();
-      if (is_typed) {
-        const auto elements = value.AsTypedVector();
-        for (size_t i = 0; i < elements.size(); i++) {
-          AddValue(elements[i], builder);
-        }
-      } else {
-        const auto elements = value.AsVector();
-        for (size_t i = 0; i < elements.size(); i++) {
-          AddValue(elements[i], builder);
-        }
-      }
-      builder->EndVector(start, is_typed, false);
-      break;
-    }
-  }
+FlatcRsFlexBuilder Methods(flexbuffers::Builder* target) {
+  using flexbuffers::Builder;
+  FlatcRsFlexBuilder result;
+  result.context = target;
+  result.null = [](void* builder) { static_cast<Builder*>(builder)->Null(); };
+  result.boolean = [](void* builder, bool value) {
+    static_cast<Builder*>(builder)->Bool(value);
+  };
+  result.integer = [](void* builder, int64_t value) {
+    static_cast<Builder*>(builder)->Int(value);
+  };
+  result.number = [](void* builder, double value) {
+    static_cast<Builder*>(builder)->Double(value);
+  };
+  result.string = [](void* builder, FlatcRsBytes text) {
+    static_cast<Builder*>(builder)->String(
+        reinterpret_cast<const char*>(text.data), text.size);
+  };
+  result.key = [](void* builder, FlatcRsBytes key) {
+    static_cast<Builder*>(builder)->Key(
+        reinterpret_cast<const char*>(key.data), key.size);
+  };
+  result.start = [](void* builder) {
+    return static_cast<Builder*>(builder)->StartVector();
+  };
+  result.end_vector = [](void* builder, size_t start) {
+    static_cast<Builder*>(builder)->EndVector(start, false, false);
+  };
+  result.end_map = [](void* builder, size_t start) {
+    static_cast<Builder*>(builder)->EndMap(start);
+    return !static_cast<Builder*>(builder)->HasDuplicateKeys();
+  };
+  return result;
 }
 
 }  // namespace
@@ -162,14 +141,12 @@ void AddValue(flexbuffers::Reference value, flexbuffers::Builder* builder) {
 bool Parser::ParseFlexBuffer(const char* source, const char* source_filename,
                              flexbuffers::Builder* builder) {
   (void)source_filename;
-  std::vector<uint8_t> buffer;
   const auto options = Options(opts);
   error_.clear();
-  if (!flatc_rs_parse_flexbuffer(Bytes(source), &options, SinkTo(&buffer),
+  if (!flatc_rs_parse_flexbuffer(Bytes(source), &options, Methods(builder),
                                  SinkTo(&error_))) {
     return false;
   }
-  AddValue(flexbuffers::GetRoot(buffer), builder);
   builder->Finish();
   return true;
 }

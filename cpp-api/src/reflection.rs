@@ -5,6 +5,7 @@
 //! buffer is known, all access to it is checked.
 
 use std::ffi::c_void;
+use std::rc::Rc;
 
 use flatc_rs_compiler::json::escape_string;
 use flatc_rs_compiler::reflection::reflection as refl;
@@ -53,8 +54,8 @@ impl Kind {
 
 impl Schema {
     fn object(self, index: i32) -> Option<Object> {
-        let mut objects = self.0.tables(refl::Schema::VT_OBJECTS);
-        objects.nth(usize::try_from(index).ok()?).map(Object)
+        let index = usize::try_from(index).ok()?;
+        self.0.table_at(refl::Schema::VT_OBJECTS, index).map(Object)
     }
 
     fn root(self) -> Option<Object> {
@@ -64,7 +65,7 @@ impl Schema {
     /// The types of the variants of the union with this index, by value.
     fn variants(self, union_index: i32) -> impl Iterator<Item = (i64, Kind)> {
         let index = usize::try_from(union_index).unwrap_or(usize::MAX);
-        let union_def = self.0.tables(refl::Schema::VT_ENUMS).nth(index);
+        let union_def = self.0.table_at(refl::Schema::VT_ENUMS, index);
         let values = union_def.map(|union_def| union_def.tables(refl::Enum::VT_VALUES));
         values.into_iter().flatten().filter_map(|value| {
             let ty = value.table(refl::EnumVal::VT_UNION_TYPE)?;
@@ -636,28 +637,30 @@ impl Builder {
                 return (self.structure)(self.context, at, object.byte_size(), object.alignment());
             }
             let table = RawTable::new(at);
-            let present: Vec<_> = object
-                .fields()
-                .filter_map(|field| Some((field, table.field(field.offset())?)))
-                .collect();
             // What the fields point to has to be written before the table.
-            let mut offsets = Vec::with_capacity(present.len());
-            for (field, at) in &present {
-                offsets.push(self.copy_target(schema, table, *field, *at));
+            let fields = object.fields();
+            let mut present = Vec::with_capacity(fields.len());
+            for field in fields {
+                let vtable_offset = field.offset();
+                if let Some(at) = table.field(vtable_offset) {
+                    let kind = field.kind();
+                    let target = self.copy_target(schema, table, field, kind, at);
+                    present.push((vtable_offset, at, kind, target));
+                }
             }
             let start = (self.start_table)(self.context);
-            for ((field, at), offset) in present.into_iter().zip(offsets) {
-                if let Some(offset) = offset {
-                    (self.offset)(self.context, field.offset(), offset);
+            for (field, at, kind, target) in present {
+                if let Some(target) = target {
+                    (self.offset)(self.context, field, target);
                     continue;
                 }
-                let kind = field.kind();
-                let size = schema.size(kind);
-                let alignment = match schema.object(kind.index) {
-                    Some(object) if kind.base_type == refl::BaseType::Obj => object.alignment(),
-                    _ => size,
+                let (size, alignment) = match kind.base_type {
+                    refl::BaseType::Obj => schema
+                        .object(kind.index)
+                        .map_or((0, 1), |object| (object.byte_size(), object.alignment())),
+                    base_type => (size(base_type), size(base_type)),
                 };
-                (self.inline)(self.context, field.offset(), at, size, alignment);
+                (self.inline)(self.context, field, at, size, alignment);
             }
             (self.end_table)(self.context, start)
         }
@@ -669,9 +672,9 @@ impl Builder {
         schema: Schema,
         table: RawTable,
         field: Field,
+        kind: Kind,
         at: *const u8,
     ) -> Option<u32> {
-        let kind = field.kind();
         // SAFETY: as promised by the caller.
         unsafe {
             match kind.base_type {
@@ -742,6 +745,29 @@ impl Builder {
 // Verifying
 // ---------------------------------------------------------------------------
 
+/// After this many tables it is worth to keep what the schema says about them.
+const TABLES_BEFORE_CACHE: u32 = 64;
+
+/// What the schema says about a field.
+#[derive(Clone, Copy)]
+struct FieldRule {
+    offset: u16,
+    type_offset: u16,
+    is_required: bool,
+    kind: Kind,
+}
+
+impl From<Field> for FieldRule {
+    fn from(field: Field) -> Self {
+        Self {
+            offset: field.offset(),
+            type_offset: field.type_offset(),
+            is_required: field.is_required(),
+            kind: field.kind(),
+        }
+    }
+}
+
 /// Upstream's `Verifier` and `VerifyObject`.
 pub struct Verifier<'a> {
     pub schema: Schema,
@@ -750,14 +776,27 @@ pub struct Verifier<'a> {
     pub max_tables: u32,
     depth: u32,
     tables: u32,
+    /// The fields of the types in a buffer with many tables, by type index.
+    rules: Vec<Option<Rc<[FieldRule]>>>,
 }
 
-/// Where the vtable and the table start.
+/// A table in the buffer.
 #[derive(Clone, Copy)]
-struct TableAt {
-    table: usize,
-    vtable: usize,
-    vtable_size: usize,
+struct Table<'a> {
+    start: usize,
+    vtable: &'a [u8],
+}
+
+impl Table<'_> {
+    /// The position of a field; outside the buffer if the table is damaged.
+    fn field(self, offset: u16) -> Option<usize> {
+        let (entry, _) = self
+            .vtable
+            .get(usize::from(offset)..)?
+            .split_first_chunk()?;
+        let field = u16::from_le_bytes(*entry);
+        (field != 0).then(|| self.start + usize::from(field))
+    }
 }
 
 impl<'a> Verifier<'a> {
@@ -769,18 +808,20 @@ impl<'a> Verifier<'a> {
             max_tables,
             depth: 0,
             tables: 0,
+            rules: Vec::new(),
         }
     }
 
     /// Whether the buffer has a valid table with the type `root`. Its offset is
     /// at `start`.
     pub fn verify(&mut self, root: Object, start: usize) -> bool {
-        self.object(root, self.follow(start)).is_some()
+        self.object(root, None, self.follow(start)).is_some()
     }
 
     /// `size` bytes at `at`, if they are in the buffer and `at` is aligned.
+    /// `alignment` is a power of two.
     fn range(&self, at: usize, size: usize, alignment: usize) -> Option<&'a [u8]> {
-        if !at.is_multiple_of(alignment.max(1)) {
+        if at & alignment.saturating_sub(1) != 0 {
             return None;
         }
         self.buffer.get(at..at.checked_add(size)?)
@@ -802,19 +843,10 @@ impl<'a> Verifier<'a> {
         at.checked_add(offset as usize)
     }
 
-    /// The position of a field; outside the buffer if the table is damaged.
-    fn field(&self, at: TableAt, offset: u16) -> Option<usize> {
-        let offset = usize::from(offset);
-        if offset + 2 > at.vtable_size {
-            return None;
-        }
-        let field = self.u16(at.vtable + offset).unwrap_or(0);
-        (field != 0).then(|| at.table + usize::from(field))
-    }
-
     // From here on, `None` means that something is not valid.
 
-    fn object(&mut self, object: Object, table: Option<usize>) -> Option<()> {
+    /// Check a table. `index` is the one of its type, unless it is the root.
+    fn object(&mut self, object: Object, index: Option<i32>, table: Option<usize>) -> Option<()> {
         let table = table?;
         let distance = self.u32(table)? as i32;
         let vtable = usize::try_from(table as i64 - i64::from(distance)).ok()?;
@@ -824,35 +856,50 @@ impl<'a> Verifier<'a> {
             return None;
         }
         let vtable_size = usize::from(self.u16(vtable)?);
-        self.range(vtable, vtable_size, 2)?;
+        let vtable = self.range(vtable, vtable_size, 2)?;
         if vtable_size % 2 != 0 {
             return None;
         }
-        let at = TableAt {
-            table,
+        let at = Table {
+            start: table,
             vtable,
-            vtable_size,
         };
-        for field in object.fields() {
-            self.verify_field(at, field)?;
+        let index = index.filter(|_| self.tables > TABLES_BEFORE_CACHE);
+        if let Some(index) = index.and_then(|index| usize::try_from(index).ok()) {
+            for rule in self.cached_rules(object, index).iter() {
+                self.verify_field(at, *rule)?;
+            }
+        } else {
+            for field in object.fields() {
+                self.verify_field(at, field.into())?;
+            }
         }
         self.depth -= 1;
         Some(())
     }
 
-    fn verify_field(&mut self, table: TableAt, field: Field) -> Option<()> {
-        let kind = field.kind();
-        let Some(at) = self.field(table, field.offset()) else {
-            return (!field.is_required()).then_some(());
+    fn cached_rules(&mut self, object: Object, index: usize) -> Rc<[FieldRule]> {
+        if index >= self.rules.len() {
+            self.rules.resize(index + 1, None);
+        }
+        let rules =
+            self.rules[index].get_or_insert_with(|| object.fields().map(FieldRule::from).collect());
+        Rc::clone(rules)
+    }
+
+    fn verify_field(&mut self, table: Table, field: FieldRule) -> Option<()> {
+        let Some(at) = table.field(field.offset) else {
+            return (!field.is_required).then_some(());
         };
+        let kind = field.kind;
         match kind.base_type {
             refl::BaseType::Vector => {
                 let vector = self.follow(at)?;
-                let types = self.field(table, field.type_offset());
+                let types = table.field(field.type_offset);
                 self.vector(kind, vector, types)
             }
             refl::BaseType::Union => {
-                let types = self.field(table, field.type_offset());
+                let types = table.field(field.type_offset);
                 let value = match types {
                     Some(types) => *self.buffer.get(types)?,
                     None => 0,
@@ -866,7 +913,7 @@ impl<'a> Verifier<'a> {
                     self.range(at, object.byte_size(), object.alignment())?;
                     return Some(());
                 }
-                self.object(object, Some(self.follow(at)?))
+                self.object(object, Some(kind.index), Some(self.follow(at)?))
             }
             base_type if is_scalar(base_type) => {
                 self.range(at, size(base_type), size(base_type))?;
@@ -889,7 +936,7 @@ impl<'a> Verifier<'a> {
                     self.range(target?, object.byte_size(), object.alignment())?;
                     return Some(());
                 }
-                self.object(object, target)
+                self.object(object, Some(variant.index), target)
             }
             _ => None,
         }
@@ -935,11 +982,59 @@ impl<'a> Verifier<'a> {
         for index in 0..length {
             let target = self.follow(vector + OFFSET * (1 + index));
             match object {
-                Some(object) => self.object(object, target)?,
+                Some(object) => self.object(object, Some(kind.index), target)?,
                 None if elements.base_type == refl::BaseType::String => self.string(target?)?,
                 None => self.union_value(kind.index, *self.buffer.get(types + index)?, target)?,
             }
         }
         Some(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Schema, Verifier, TABLES_BEFORE_CACHE};
+    use crate::raw_table::{follow, RawTable};
+
+    use flatc_rs_compiler::bfbs::serialize_schema;
+    use flatc_rs_compiler::json::{root_json_to_binary, EncoderOptions};
+    use flatc_rs_compiler::session::SchemaSession;
+
+    /// Whether a buffer with `count` tables is valid, after `damage` to it.
+    fn is_valid(count: u32, damage: fn(&mut Vec<u8>)) -> bool {
+        let source = "table Item { text:string; } table List { items:[Item]; } root_type List;";
+        let schema = SchemaSession::new().add(source, None, &|_| None).unwrap();
+        let items: Vec<_> = (0..count)
+            .map(|_| serde_json::json!({ "text": "abc" }))
+            .collect();
+        let json = serde_json::json!({ "items": items });
+        let root = schema.root_table_index.unwrap();
+        let options = EncoderOptions::default();
+        let mut buffer = root_json_to_binary(&json, &schema, root, &options).unwrap();
+        damage(&mut buffer);
+        let binary_schema = serialize_schema(&schema).unwrap();
+        // SAFETY: the compiler has just made this binary schema.
+        let schema = Schema(unsafe { RawTable::new(follow(binary_schema.as_ptr())) });
+        Verifier::new(schema, &buffer, 64, u32::MAX).verify(schema.root().unwrap(), 0)
+    }
+
+    /// Remove the zero byte after the last string.
+    fn damage_last_string(buffer: &mut Vec<u8>) {
+        let start = buffer.windows(4).rposition(|bytes| bytes == b"abc\0");
+        buffer[start.unwrap() + 3] = 1;
+    }
+
+    #[test]
+    fn many_tables_are_verified_like_few() {
+        // Arrange
+        let counts = [1, TABLES_BEFORE_CACHE, 10 * TABLES_BEFORE_CACHE];
+
+        // Act
+        let intact = counts.map(|count| is_valid(count, |_| {}));
+        let damaged = counts.map(|count| is_valid(count, damage_last_string));
+
+        // Assert
+        assert_eq!(intact, [true; 3]);
+        assert_eq!(damaged, [false; 3]);
     }
 }

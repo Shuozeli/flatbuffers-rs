@@ -4,12 +4,12 @@
 //! `idl_parser.cpp` (Apache-2.0), so the bytes are the ones of `flatc`.
 
 use flatc_rs_schema::resolved::{
-    ObjectIndex, ObjectLookupError, ResolvedEnum, ResolvedField, ResolvedObject, ResolvedSchema,
-    ResolvedType,
+    ObjectLookupError, ResolvedEnum, ResolvedField, ResolvedObject, ResolvedSchema, ResolvedType,
 };
 use flatc_rs_schema::{Attributes, BaseType};
 use serde_json::{Map, Number, Value};
 use std::cmp::Ordering;
+use std::fmt::Display;
 
 use super::decoder::{is_flexbuffer, nested_table_index};
 use super::error::{json_type_name, JsonError};
@@ -54,8 +54,32 @@ pub fn json_to_binary_with_opts(
     root_type: &str,
     opts: &EncoderOptions,
 ) -> Result<Vec<u8>, JsonError> {
+    let root = find_object_index(schema, root_type)?;
+    root_json_to_binary(json, schema, root, opts)
+}
+
+/// Like [`json_to_binary_with_opts`], for the table with the index `root`.
+pub fn root_json_to_binary(
+    json: &Value,
+    schema: &ResolvedSchema,
+    root: usize,
+    opts: &EncoderOptions,
+) -> Result<Vec<u8>, JsonError> {
     schema.validate()?;
-    Encoder::new(schema, opts).encode(json, root_type)
+    Encoder::new(schema, opts).encode(json, root)
+}
+
+fn find_object_index(schema: &ResolvedSchema, name: &str) -> Result<usize, JsonError> {
+    let index = schema.build_object_index();
+    index.resolve(name).map_err(|error| match error {
+        ObjectLookupError::NotFound { .. } => JsonError::RootTypeNotFound {
+            name: name.to_string(),
+        },
+        ObjectLookupError::Ambiguous { candidates, .. } => JsonError::AmbiguousRootType {
+            name: name.to_string(),
+            candidates,
+        },
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -66,12 +90,30 @@ struct Encoder<'a> {
     schema: &'a ResolvedSchema,
     opts: &'a EncoderOptions,
     builder: FlatBuilder,
-    object_index: ObjectIndex,
+}
+
+/// A scalar as it is stored.
+#[derive(Clone, Copy)]
+struct Scalar {
+    bytes: [u8; 8],
+    length: usize,
+}
+
+impl Scalar {
+    fn new<const N: usize>(value: [u8; N]) -> Self {
+        let mut bytes = [0; 8];
+        bytes[..N].copy_from_slice(&value);
+        Self { bytes, length: N }
+    }
+
+    fn as_bytes(&self) -> &[u8] {
+        &self.bytes[..self.length]
+    }
 }
 
 /// A field of a table whose children are written, but which is not yet itself.
 enum Stored {
-    Scalar(Vec<u8>),
+    Scalar(Scalar),
     Struct { bytes: Vec<u8>, alignment: usize },
     Offset(Position),
     Offset64(Position),
@@ -81,7 +123,7 @@ impl Stored {
     /// Fields are ordered by this size. For structs it is not the real one.
     fn size_class(&self, field: &ResolvedField) -> usize {
         match self {
-            Self::Scalar(bytes) => bytes.len(),
+            Self::Scalar(scalar) => scalar.length,
             Self::Offset64(_) if field.type_.base_type == BaseType::BASE_TYPE_VECTOR64 => 8,
             Self::Struct { .. } | Self::Offset(_) | Self::Offset64(_) => 4,
         }
@@ -90,18 +132,15 @@ impl Stored {
 
 impl<'a> Encoder<'a> {
     fn new(schema: &'a ResolvedSchema, opts: &'a EncoderOptions) -> Self {
-        let object_index = schema.build_object_index();
         Self {
             schema,
             opts,
             builder: FlatBuilder::new(),
-            object_index,
         }
     }
 
-    fn encode(mut self, json: &Value, root_type: &str) -> Result<Vec<u8>, JsonError> {
-        let root_idx = self.find_object_index(root_type)?;
-        let root = self.encode_table(json, root_idx, 0)?;
+    fn encode(mut self, json: &Value, root: usize) -> Result<Vec<u8>, JsonError> {
+        let root = self.encode_table(json, root, 0)?;
         let identifier = self.schema.file_ident.as_ref().map(|text| {
             let mut identifier = [0; 4];
             identifier
@@ -118,20 +157,6 @@ impl<'a> Encoder<'a> {
     // -------------------------------------------------------------------
     // Schema lookup helpers
     // -------------------------------------------------------------------
-
-    fn find_object_index(&self, name: &str) -> Result<usize, JsonError> {
-        self.object_index
-            .resolve(name)
-            .map_err(|error| match error {
-                ObjectLookupError::NotFound { .. } => JsonError::RootTypeNotFound {
-                    name: name.to_string(),
-                },
-                ObjectLookupError::Ambiguous { candidates, .. } => JsonError::AmbiguousRootType {
-                    name: name.to_string(),
-                    candidates,
-                },
-            })
-    }
 
     fn get_object(&self, idx: usize) -> Result<&'a ResolvedObject, JsonError> {
         self.schema
@@ -212,7 +237,7 @@ impl<'a> Encoder<'a> {
         let mut table = self.builder.start_table();
         for (field, value) in stored {
             match value {
-                Stored::Scalar(bytes) => self.builder.push_scalar(&bytes),
+                Stored::Scalar(scalar) => self.builder.push_scalar(scalar.as_bytes()),
                 Stored::Struct { bytes, alignment } => {
                     self.builder.align(alignment);
                     self.builder.push_bytes(&bytes);
@@ -246,12 +271,11 @@ impl<'a> Encoder<'a> {
         };
         let target = match ty.base_type {
             bt if bt.is_scalar() => {
-                let mut bytes = Vec::new();
-                self.encode_scalar_value(value, bt, ty, fname, &mut bytes)?;
+                let scalar = self.encode_scalar_value(value, bt, ty, fname)?;
                 let is_default = !self.opts.force_defaults
                     && !field.is_optional
-                    && is_same_scalar(bt, &bytes, &scalar_default_bytes(field, bt));
-                return Ok((!is_default).then_some(Stored::Scalar(bytes)));
+                    && is_same_scalar(bt, scalar.as_bytes(), default_scalar(field, bt).as_bytes());
+                return Ok((!is_default).then_some(Stored::Scalar(scalar)));
             }
             BaseType::BASE_TYPE_STRUCT => {
                 let index = require_type_index(ty, fname)?;
@@ -348,16 +372,15 @@ impl<'a> Encoder<'a> {
         json_val: &Value,
         bt: BaseType,
         ty: &ResolvedType,
-        field_name: &str,
-        buf: &mut Vec<u8>,
-    ) -> Result<(), JsonError> {
+        field_name: impl Display + Copy,
+    ) -> Result<Scalar, JsonError> {
         // Check if this is an enum type
         let enum_idx = ty.index;
         if let Some(idx) = enum_idx {
             if (idx as usize) < self.schema.enums.len() {
                 if let Value::String(_) = json_val {
                     let val = self.resolve_enum_value(json_val, idx as usize, field_name)?;
-                    return self.integer_to_bytes(val, bt, field_name, buf);
+                    return self.integer_to_bytes(val, bt, field_name);
                 }
             }
         }
@@ -389,65 +412,54 @@ impl<'a> Encoder<'a> {
                         });
                     }
                 };
-                buf.push(if v { 1 } else { 0 });
-                Ok(())
+                Ok(Scalar::new([u8::from(v)]))
             }
 
             BaseType::BASE_TYPE_BYTE => {
                 let v: i8 = checked_signed(json_val, field_name, bt)?;
-                buf.extend_from_slice(&v.to_le_bytes());
-                Ok(())
+                Ok(Scalar::new(v.to_le_bytes()))
             }
             BaseType::BASE_TYPE_U_BYTE | BaseType::BASE_TYPE_U_TYPE => {
                 let v: u8 = checked_unsigned(json_val, field_name, bt)?;
-                buf.extend_from_slice(&v.to_le_bytes());
-                Ok(())
+                Ok(Scalar::new(v.to_le_bytes()))
             }
             BaseType::BASE_TYPE_SHORT => {
                 let v: i16 = checked_signed(json_val, field_name, bt)?;
-                buf.extend_from_slice(&v.to_le_bytes());
-                Ok(())
+                Ok(Scalar::new(v.to_le_bytes()))
             }
             BaseType::BASE_TYPE_U_SHORT => {
                 let v: u16 = checked_unsigned(json_val, field_name, bt)?;
-                buf.extend_from_slice(&v.to_le_bytes());
-                Ok(())
+                Ok(Scalar::new(v.to_le_bytes()))
             }
             BaseType::BASE_TYPE_INT => {
                 let v: i32 = checked_signed(json_val, field_name, bt)?;
-                buf.extend_from_slice(&v.to_le_bytes());
-                Ok(())
+                Ok(Scalar::new(v.to_le_bytes()))
             }
             BaseType::BASE_TYPE_U_INT => {
                 let v: u32 = checked_unsigned(json_val, field_name, bt)?;
-                buf.extend_from_slice(&v.to_le_bytes());
-                Ok(())
+                Ok(Scalar::new(v.to_le_bytes()))
             }
             BaseType::BASE_TYPE_LONG => {
                 let v: i64 = checked_signed(json_val, field_name, bt)?;
-                buf.extend_from_slice(&v.to_le_bytes());
-                Ok(())
+                Ok(Scalar::new(v.to_le_bytes()))
             }
             BaseType::BASE_TYPE_U_LONG => {
                 let v: u64 = checked_unsigned(json_val, field_name, bt)?;
-                buf.extend_from_slice(&v.to_le_bytes());
-                Ok(())
+                Ok(Scalar::new(v.to_le_bytes()))
             }
             BaseType::BASE_TYPE_FLOAT => {
                 let v = json_as_f64(json_val, field_name, bt)? as f32;
-                buf.extend_from_slice(&v.to_le_bytes());
-                Ok(())
+                Ok(Scalar::new(v.to_le_bytes()))
             }
             BaseType::BASE_TYPE_DOUBLE => {
                 let v = json_as_f64(json_val, field_name, bt)?;
-                buf.extend_from_slice(&v.to_le_bytes());
-                Ok(())
+                Ok(Scalar::new(v.to_le_bytes()))
             }
 
-            _ => {
-                buf.extend_from_slice(&[0; 16][..bt.scalar_byte_size()]);
-                Ok(())
-            }
+            _ => Ok(Scalar {
+                bytes: [0; 8],
+                length: bt.scalar_byte_size(),
+            }),
         }
     }
 
@@ -455,52 +467,38 @@ impl<'a> Encoder<'a> {
         &self,
         val: i64,
         bt: BaseType,
-        field_name: &str,
-        buf: &mut Vec<u8>,
-    ) -> Result<(), JsonError> {
+        field_name: impl Display + Copy,
+    ) -> Result<Scalar, JsonError> {
         match bt {
-            BaseType::BASE_TYPE_BOOL => {
-                buf.push(if val != 0 { 1 } else { 0 });
-                Ok(())
-            }
+            BaseType::BASE_TYPE_BOOL => Ok(Scalar::new([u8::from(val != 0)])),
             BaseType::BASE_TYPE_BYTE => {
                 let value = checked_enum_value::<i8>(val, bt, field_name)?;
-                buf.extend_from_slice(&value.to_le_bytes());
-                Ok(())
+                Ok(Scalar::new(value.to_le_bytes()))
             }
             BaseType::BASE_TYPE_U_BYTE | BaseType::BASE_TYPE_U_TYPE => {
                 let value = checked_enum_value::<u8>(val, bt, field_name)?;
-                buf.extend_from_slice(&value.to_le_bytes());
-                Ok(())
+                Ok(Scalar::new(value.to_le_bytes()))
             }
             BaseType::BASE_TYPE_SHORT => {
                 let value = checked_enum_value::<i16>(val, bt, field_name)?;
-                buf.extend_from_slice(&value.to_le_bytes());
-                Ok(())
+                Ok(Scalar::new(value.to_le_bytes()))
             }
             BaseType::BASE_TYPE_U_SHORT => {
                 let value = checked_enum_value::<u16>(val, bt, field_name)?;
-                buf.extend_from_slice(&value.to_le_bytes());
-                Ok(())
+                Ok(Scalar::new(value.to_le_bytes()))
             }
             BaseType::BASE_TYPE_INT => {
                 let value = checked_enum_value::<i32>(val, bt, field_name)?;
-                buf.extend_from_slice(&value.to_le_bytes());
-                Ok(())
+                Ok(Scalar::new(value.to_le_bytes()))
             }
             BaseType::BASE_TYPE_U_INT => {
                 let value = checked_enum_value::<u32>(val, bt, field_name)?;
-                buf.extend_from_slice(&value.to_le_bytes());
-                Ok(())
+                Ok(Scalar::new(value.to_le_bytes()))
             }
-            BaseType::BASE_TYPE_LONG => {
-                buf.extend_from_slice(&val.to_le_bytes());
-                Ok(())
-            }
+            BaseType::BASE_TYPE_LONG => Ok(Scalar::new(val.to_le_bytes())),
             BaseType::BASE_TYPE_U_LONG => {
                 // The schema stores ulong values by their bits.
-                buf.extend_from_slice(&val.to_le_bytes());
-                Ok(())
+                Ok(Scalar::new(val.to_le_bytes()))
             }
             _ => Err(JsonError::NumberOutOfRange {
                 field_name: field_name.to_string(),
@@ -518,7 +516,7 @@ impl<'a> Encoder<'a> {
         &self,
         json_val: &Value,
         enum_idx: usize,
-        field_name: &str,
+        field_name: impl Display + Copy,
     ) -> Result<i64, JsonError> {
         let enum_def = self.get_enum(enum_idx)?;
         let enum_name = enum_def.name.clone();
@@ -565,85 +563,102 @@ impl<'a> Encoder<'a> {
         depth: usize,
     ) -> Result<Vec<u8>, JsonError> {
         self.builder.align(self.struct_alignment(obj_idx)?);
-        self.encode_struct_inline(json_val, obj_idx, depth)
+        self.struct_bytes(json_val, obj_idx, depth)
     }
 
-    fn encode_struct_inline(
+    fn struct_bytes(
         &self,
         json_val: &Value,
         obj_idx: usize,
         depth: usize,
     ) -> Result<Vec<u8>, JsonError> {
+        let mut bytes = vec![0; self.struct_size(obj_idx)?];
+        self.write_struct(json_val, obj_idx, depth, &mut bytes)?;
+        Ok(bytes)
+    }
+
+    fn struct_size(&self, obj_idx: usize) -> Result<usize, JsonError> {
+        let size = self.get_object(obj_idx)?.byte_size.unwrap_or(0);
+        Ok(usize::try_from(size).unwrap_or(0))
+    }
+
+    /// Write a struct into `output`, which has its size.
+    fn write_struct(
+        &self,
+        json_val: &Value,
+        obj_idx: usize,
+        depth: usize,
+        output: &mut [u8],
+    ) -> Result<(), JsonError> {
         if depth > MAX_DEPTH {
             return Err(JsonError::MaxDepthExceeded { max: MAX_DEPTH });
         }
-
         let obj = self.get_object(obj_idx)?;
-        let type_name = obj.name.clone();
-        let byte_size = obj.byte_size.unwrap_or(0) as usize;
-        let fields = obj.fields.clone();
-
         let json_obj = json_val
             .as_object()
             .ok_or_else(|| JsonError::ExpectedObject {
-                type_name: type_name.clone(),
+                type_name: obj.name.clone(),
                 actual: json_type_name(json_val),
             })?;
-
-        let mut data = vec![0u8; byte_size];
-
-        for field in &fields {
+        for field in &obj.fields {
             let fname = &field.name;
-            let field_offset = field.offset.unwrap_or(0) as usize;
             let ty = &field.type_;
-            let bt = ty.base_type;
-
-            let json_field_val =
-                json_obj
-                    .get(fname.as_str())
-                    .ok_or_else(|| JsonError::MissingStructField {
-                        field_name: fname.clone(),
-                    })?;
-
-            match bt {
+            let value = json_obj
+                .get(fname)
+                .ok_or_else(|| JsonError::MissingStructField {
+                    field_name: fname.clone(),
+                })?;
+            let output = &mut output[field.offset.unwrap_or(0) as usize..];
+            match ty.base_type {
                 BaseType::BASE_TYPE_STRUCT => {
-                    let inner_idx = require_type_index(ty, fname)?;
-                    let inner_bytes =
-                        self.encode_struct_inline(json_field_val, inner_idx, depth + 1)?;
-                    let end = (field_offset + inner_bytes.len()).min(byte_size);
-                    data[field_offset..end].copy_from_slice(&inner_bytes[..end - field_offset]);
+                    let index = require_type_index(ty, fname)?;
+                    let size = self.struct_size(index)?;
+                    self.write_struct(value, index, depth + 1, &mut output[..size])?;
                 }
                 BaseType::BASE_TYPE_ARRAY => {
-                    let array_bytes =
-                        self.encode_fixed_array_inline(json_field_val, ty, fname, depth + 1)?;
-                    let end = (field_offset + array_bytes.len()).min(byte_size);
-                    data[field_offset..end].copy_from_slice(&array_bytes[..end - field_offset]);
+                    self.write_fixed_array(value, ty, fname, depth + 1, output)?;
                 }
-                _ => {
-                    let mut buf = Vec::new();
-                    self.encode_scalar_value(json_field_val, bt, ty, fname, &mut buf)?;
-                    let end = (field_offset + buf.len()).min(byte_size);
-                    data[field_offset..end].copy_from_slice(&buf[..end - field_offset]);
+                bt => {
+                    let scalar = self.encode_scalar_value(value, bt, ty, fname)?;
+                    output[..scalar.length].copy_from_slice(scalar.as_bytes());
                 }
             }
         }
-
-        Ok(data)
+        Ok(())
     }
 
-    fn encode_fixed_array_inline(
+    fn fixed_array_bytes(
         &self,
         json_val: &Value,
         ty: &ResolvedType,
         field_name: &str,
         depth: usize,
     ) -> Result<Vec<u8>, JsonError> {
-        let values = json_val
-            .as_array()
-            .ok_or_else(|| JsonError::ExpectedArray {
-                field_name: field_name.to_string(),
-                actual: json_type_name(json_val),
-            })?;
+        let length = ty.fixed_length.unwrap_or(0) as usize;
+        let mut bytes = vec![0; length * self.array_element_size(ty)?];
+        self.write_fixed_array(json_val, ty, field_name, depth, &mut bytes)?;
+        Ok(bytes)
+    }
+
+    fn array_element_size(&self, ty: &ResolvedType) -> Result<usize, JsonError> {
+        match ty.element_type {
+            Some(BaseType::BASE_TYPE_STRUCT) => {
+                self.struct_size(require_type_index(ty, "array element")?)
+            }
+            element => Ok(element.map_or(1, BaseType::scalar_byte_size)),
+        }
+    }
+
+    /// Write an array to the start of `output`.
+    fn write_fixed_array(
+        &self,
+        json_val: &Value,
+        ty: &ResolvedType,
+        field_name: &str,
+        depth: usize,
+        output: &mut [u8],
+    ) -> Result<(), JsonError> {
+        let values = expect_array(json_val, field_name)?;
         let expected = ty.fixed_length.unwrap_or(0) as usize;
         if values.len() != expected {
             return Err(JsonError::FixedArrayLength {
@@ -652,30 +667,19 @@ impl<'a> Encoder<'a> {
                 actual: values.len(),
             });
         }
-
-        let elem_bt = ty.element_type.unwrap_or(BaseType::BASE_TYPE_U_BYTE);
-        let mut output = Vec::new();
-        match elem_bt {
-            BaseType::BASE_TYPE_STRUCT => {
+        let element = ty.element_type.unwrap_or(BaseType::BASE_TYPE_U_BYTE);
+        let size = self.array_element_size(ty)?.max(1);
+        for (index, (value, output)) in values.iter().zip(output.chunks_mut(size)).enumerate() {
+            if element == BaseType::BASE_TYPE_STRUCT {
                 let object_index = require_type_index(ty, field_name)?;
-                for value in values {
-                    output.extend(self.encode_struct_inline(value, object_index, depth + 1)?);
-                }
+                self.write_struct(value, object_index, depth + 1, output)?;
+            } else {
+                let name = format_args!("{field_name}[{index}]");
+                let scalar = self.encode_scalar_value(value, element, ty, name)?;
+                output.copy_from_slice(scalar.as_bytes());
             }
-            bt if bt.is_scalar() => {
-                for (index, value) in values.iter().enumerate() {
-                    self.encode_scalar_value(
-                        value,
-                        bt,
-                        ty,
-                        &format!("{field_name}[{index}]"),
-                        &mut output,
-                    )?;
-                }
-            }
-            _ => {}
         }
-        Ok(output)
+        Ok(())
     }
 
     // -------------------------------------------------------------------
@@ -702,24 +706,33 @@ impl<'a> Encoder<'a> {
             bt if bt.is_scalar() => {
                 alignment = bt.scalar_byte_size();
                 for (i, elem) in arr.iter().enumerate() {
-                    let elem_name = format!("{field_name}[{i}]");
-                    self.encode_scalar_value(elem, bt, ty, &elem_name, &mut inline)?;
+                    let elem_name = format_args!("{field_name}[{i}]");
+                    let scalar = self.encode_scalar_value(elem, bt, ty, elem_name)?;
+                    inline.extend_from_slice(scalar.as_bytes());
                 }
             }
             BaseType::BASE_TYPE_STRUCT => {
                 let index = require_type_index(ty, field_name)?;
                 alignment = self.struct_alignment(index)?;
-                let mut elements = Vec::with_capacity(arr.len());
-                for elem in arr {
-                    elements.push(self.encode_struct(elem, index, depth + 1)?);
+                let size = self.struct_size(index)?;
+                inline.resize(arr.len() * size, 0);
+                // `flatc` assembles each at the end of the buffer.
+                if !arr.is_empty() {
+                    self.builder.align(alignment);
                 }
-                for i in self.key_order(arr, index)? {
-                    inline.extend_from_slice(&elements[i]);
+                for (output, elem) in inline.chunks_mut(size.max(1)).zip(arr) {
+                    self.write_struct(elem, index, depth + 1, output)?;
+                }
+                if self.key_field(index)?.is_some() {
+                    let elements = std::mem::take(&mut inline);
+                    for i in self.key_order(arr, index)? {
+                        inline.extend_from_slice(&elements[i * size..][..size]);
+                    }
                 }
             }
             BaseType::BASE_TYPE_STRING => {
                 for (i, elem) in arr.iter().enumerate() {
-                    let text = expect_string(elem, &format!("{field_name}[{i}]"))?;
+                    let text = expect_string(elem, format_args!("{field_name}[{i}]"))?;
                     targets.push(self.builder.create_string(string_bytes(text))?);
                 }
             }
@@ -752,10 +765,15 @@ impl<'a> Encoder<'a> {
         Ok(self.builder.end_vector(arr.len(), length_size)?)
     }
 
+    fn key_field(&self, obj_idx: usize) -> Result<Option<&'a ResolvedField>, JsonError> {
+        let mut fields = self.get_object(obj_idx)?.fields.iter();
+        Ok(fields.find(|field| field.is_key))
+    }
+
     /// The order of the elements by their key field, which lookups rely on, or
     /// the given order if the element type has no key.
     fn key_order(&self, elements: &[Value], obj_idx: usize) -> Result<Vec<usize>, JsonError> {
-        let Some(key) = self.get_object(obj_idx)?.fields.iter().find(|f| f.is_key) else {
+        let Some(key) = self.key_field(obj_idx)? else {
             return Ok((0..elements.len()).collect());
         };
         let bt = key.type_.base_type;
@@ -767,19 +785,18 @@ impl<'a> Encoder<'a> {
                     string_bytes(text).into_owned()
                 }
                 Some(value) if bt.is_scalar() => {
-                    let mut bytes = Vec::new();
-                    self.encode_scalar_value(value, bt, &key.type_, &key.name, &mut bytes)?;
-                    bytes
+                    let scalar = self.encode_scalar_value(value, bt, &key.type_, &key.name)?;
+                    scalar.as_bytes().to_vec()
                 }
                 Some(value) if bt == BaseType::BASE_TYPE_STRUCT => {
                     let index = require_type_index(&key.type_, &key.name)?;
-                    self.encode_struct_inline(value, index, 0)?
+                    self.struct_bytes(value, index, 0)?
                 }
                 Some(value) if bt == BaseType::BASE_TYPE_ARRAY => {
-                    self.encode_fixed_array_inline(value, &key.type_, &key.name, 0)?
+                    self.fixed_array_bytes(value, &key.type_, &key.name, 0)?
                 }
                 // Encoding the element reports a key that has the wrong type.
-                _ => scalar_default_bytes(key, bt),
+                _ => default_scalar(key, bt).as_bytes().to_vec(),
             };
             keyed.push((bytes, i));
         }
@@ -843,11 +860,11 @@ impl<'a> Encoder<'a> {
         json_val: &Value,
         type_values: &Value,
         ty: &ResolvedType,
-        field_name: &str,
+        field_name: impl Display + Copy,
         depth: usize,
     ) -> Result<Position, JsonError> {
         let values = expect_array(json_val, field_name)?;
-        let discriminants = expect_array(type_values, &format!("{field_name}_type"))?;
+        let discriminants = expect_array(type_values, format_args!("{field_name}_type"))?;
         if values.len() != discriminants.len() {
             return Err(JsonError::UnionVectorLengthMismatch {
                 field_name: field_name.to_string(),
@@ -859,8 +876,8 @@ impl<'a> Encoder<'a> {
         let enum_index = require_type_index(ty, field_name)?;
         let mut targets = Vec::with_capacity(values.len());
         for (index, (value, discriminant)) in values.iter().zip(discriminants).enumerate() {
-            let type_name = format!("{field_name}_type[{index}]");
-            let discriminant = self.resolve_enum_value(discriminant, enum_index, &type_name)?;
+            let type_name = format_args!("{field_name}_type[{index}]");
+            let discriminant = self.resolve_enum_value(discriminant, enum_index, type_name)?;
             let target =
                 self.encode_union_data(value, enum_index, discriminant, field_name, depth + 1)?;
             targets.push(target);
@@ -887,7 +904,7 @@ impl<'a> Encoder<'a> {
         json_val: &Value,
         enum_idx: usize,
         discriminant: i64,
-        field_name: &str,
+        field_name: impl Display + Copy,
         depth: usize,
     ) -> Result<Option<Position>, JsonError> {
         if discriminant == 0 {
@@ -956,14 +973,14 @@ fn length_size(ty: &ResolvedType) -> LengthSize {
     }
 }
 
-fn expect_string<'v>(value: &'v Value, field_name: &str) -> Result<&'v str, JsonError> {
+fn expect_string(value: &Value, field_name: impl Display + Copy) -> Result<&str, JsonError> {
     value.as_str().ok_or_else(|| JsonError::ExpectedString {
         field_name: field_name.to_string(),
         actual: json_type_name(value),
     })
 }
 
-fn expect_array<'v>(value: &'v Value, field_name: &str) -> Result<&'v Vec<Value>, JsonError> {
+fn expect_array(value: &Value, field_name: impl Display + Copy) -> Result<&Vec<Value>, JsonError> {
     value.as_array().ok_or_else(|| JsonError::ExpectedArray {
         field_name: field_name.to_string(),
         actual: json_type_name(value),
@@ -1101,7 +1118,7 @@ fn compare_scalars(bt: BaseType, a: &[u8], b: &[u8]) -> Ordering {
 }
 
 /// Extract a non-negative type index from a `ResolvedType`, or return a `JsonError`.
-fn require_type_index(ty: &ResolvedType, context: &str) -> Result<usize, JsonError> {
+fn require_type_index(ty: &ResolvedType, context: impl Display) -> Result<usize, JsonError> {
     ty.index
         .filter(|&i| i >= 0)
         .map(|i| i as usize)
@@ -1116,7 +1133,7 @@ struct ExactInteger {
     magnitude: u128,
 }
 
-fn number_out_of_range(field_name: &str, bt: BaseType, value: &Value) -> JsonError {
+fn number_out_of_range(field_name: impl Display + Copy, bt: BaseType, value: &Value) -> JsonError {
     JsonError::NumberOutOfRange {
         field_name: field_name.to_string(),
         base_type: format!("{bt:?}"),
@@ -1124,7 +1141,11 @@ fn number_out_of_range(field_name: &str, bt: BaseType, value: &Value) -> JsonErr
     }
 }
 
-fn number_text_out_of_range(field_name: &str, bt: BaseType, value: impl ToString) -> JsonError {
+fn number_text_out_of_range(
+    field_name: impl Display + Copy,
+    bt: BaseType,
+    value: impl ToString,
+) -> JsonError {
     JsonError::NumberOutOfRange {
         field_name: field_name.to_string(),
         base_type: format!("{bt:?}"),
@@ -1132,7 +1153,11 @@ fn number_text_out_of_range(field_name: &str, bt: BaseType, value: impl ToString
     }
 }
 
-fn checked_signed<T>(v: &Value, field_name: &str, bt: BaseType) -> Result<T, JsonError>
+fn checked_signed<T>(
+    v: &Value,
+    field_name: impl Display + Copy,
+    bt: BaseType,
+) -> Result<T, JsonError>
 where
     T: TryFrom<i64>,
 {
@@ -1140,7 +1165,11 @@ where
     T::try_from(value).map_err(|_| number_out_of_range(field_name, bt, v))
 }
 
-fn checked_unsigned<T>(v: &Value, field_name: &str, bt: BaseType) -> Result<T, JsonError>
+fn checked_unsigned<T>(
+    v: &Value,
+    field_name: impl Display + Copy,
+    bt: BaseType,
+) -> Result<T, JsonError>
 where
     T: TryFrom<u64>,
 {
@@ -1148,14 +1177,22 @@ where
     T::try_from(value).map_err(|_| number_out_of_range(field_name, bt, v))
 }
 
-fn checked_enum_value<T>(val: i64, bt: BaseType, field_name: &str) -> Result<T, JsonError>
+fn checked_enum_value<T>(
+    val: i64,
+    bt: BaseType,
+    field_name: impl Display + Copy,
+) -> Result<T, JsonError>
 where
     T: TryFrom<i64>,
 {
     T::try_from(val).map_err(|_| number_text_out_of_range(field_name, bt, val))
 }
 
-fn enum_number_as_i64(value: &Value, bt: BaseType, field_name: &str) -> Result<i64, JsonError> {
+fn enum_number_as_i64(
+    value: &Value,
+    bt: BaseType,
+    field_name: impl Display + Copy,
+) -> Result<i64, JsonError> {
     match bt {
         BaseType::BASE_TYPE_BYTE => checked_signed::<i8>(value, field_name, bt).map(i64::from),
         BaseType::BASE_TYPE_U_BYTE | BaseType::BASE_TYPE_U_TYPE => {
@@ -1175,7 +1212,7 @@ fn enum_number_as_i64(value: &Value, bt: BaseType, field_name: &str) -> Result<i
     }
 }
 
-fn json_as_i64(v: &Value, field_name: &str, bt: BaseType) -> Result<i64, JsonError> {
+fn json_as_i64(v: &Value, field_name: impl Display + Copy, bt: BaseType) -> Result<i64, JsonError> {
     match v {
         Value::Number(n) => exact_integer(n)
             .and_then(exact_integer_as_i64)
@@ -1189,7 +1226,7 @@ fn json_as_i64(v: &Value, field_name: &str, bt: BaseType) -> Result<i64, JsonErr
     }
 }
 
-fn json_as_u64(v: &Value, field_name: &str, bt: BaseType) -> Result<u64, JsonError> {
+fn json_as_u64(v: &Value, field_name: impl Display + Copy, bt: BaseType) -> Result<u64, JsonError> {
     match v {
         Value::Number(n) => exact_integer(n)
             .and_then(exact_integer_as_u64)
@@ -1294,7 +1331,7 @@ fn exact_integer_as_u64(value: ExactInteger) -> Option<u64> {
     u64::try_from(value.magnitude).ok()
 }
 
-fn json_as_f64(v: &Value, field_name: &str, bt: BaseType) -> Result<f64, JsonError> {
+fn json_as_f64(v: &Value, field_name: impl Display + Copy, bt: BaseType) -> Result<f64, JsonError> {
     match v {
         Value::Number(n) => n.as_f64().ok_or_else(|| JsonError::NumberOutOfRange {
             field_name: field_name.to_string(),
@@ -1313,20 +1350,20 @@ fn json_as_f64(v: &Value, field_name: &str, bt: BaseType) -> Result<f64, JsonErr
     }
 }
 
-fn scalar_default_bytes(field: &ResolvedField, bt: BaseType) -> Vec<u8> {
+fn default_scalar(field: &ResolvedField, bt: BaseType) -> Scalar {
     let integer = field.default_integer.unwrap_or(0);
     let real = field.default_real.unwrap_or(0.0);
     match bt {
-        BaseType::BASE_TYPE_BOOL | BaseType::BASE_TYPE_BYTE => vec![integer as u8],
-        BaseType::BASE_TYPE_U_BYTE | BaseType::BASE_TYPE_U_TYPE => vec![integer as u8],
-        BaseType::BASE_TYPE_SHORT => (integer as i16).to_le_bytes().to_vec(),
-        BaseType::BASE_TYPE_U_SHORT => (integer as u16).to_le_bytes().to_vec(),
-        BaseType::BASE_TYPE_INT => (integer as i32).to_le_bytes().to_vec(),
-        BaseType::BASE_TYPE_U_INT => (integer as u32).to_le_bytes().to_vec(),
-        BaseType::BASE_TYPE_LONG => integer.to_le_bytes().to_vec(),
-        BaseType::BASE_TYPE_U_LONG => (integer as u64).to_le_bytes().to_vec(),
-        BaseType::BASE_TYPE_FLOAT => (real as f32).to_le_bytes().to_vec(),
-        BaseType::BASE_TYPE_DOUBLE => real.to_le_bytes().to_vec(),
-        _ => Vec::new(),
+        BaseType::BASE_TYPE_BOOL | BaseType::BASE_TYPE_BYTE => Scalar::new([integer as u8]),
+        BaseType::BASE_TYPE_U_BYTE | BaseType::BASE_TYPE_U_TYPE => Scalar::new([integer as u8]),
+        BaseType::BASE_TYPE_SHORT => Scalar::new((integer as i16).to_le_bytes()),
+        BaseType::BASE_TYPE_U_SHORT => Scalar::new((integer as u16).to_le_bytes()),
+        BaseType::BASE_TYPE_INT => Scalar::new((integer as i32).to_le_bytes()),
+        BaseType::BASE_TYPE_U_INT => Scalar::new((integer as u32).to_le_bytes()),
+        BaseType::BASE_TYPE_LONG => Scalar::new(integer.to_le_bytes()),
+        BaseType::BASE_TYPE_U_LONG => Scalar::new((integer as u64).to_le_bytes()),
+        BaseType::BASE_TYPE_FLOAT => Scalar::new((real as f32).to_le_bytes()),
+        BaseType::BASE_TYPE_DOUBLE => Scalar::new(real.to_le_bytes()),
+        _ => Scalar::new([]),
     }
 }
