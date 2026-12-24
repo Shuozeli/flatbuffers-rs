@@ -1,0 +1,6 @@
+// Written for this project, not copied from upstream.
+native_include "deep_first.h";
+include "cpp_common.fbs";
+native_include "deep_second.h";
+namespace Deep;
+table Deep { common:Shared.Types.Common; }

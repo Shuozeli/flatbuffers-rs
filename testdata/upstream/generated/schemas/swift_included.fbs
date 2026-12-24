@@ -1,0 +1,5 @@
+// Written for this project: included by swift_corner_cases.fbs.
+namespace Swift.Corner.Inner;
+enum Color : int { Red, Green }
+struct Pair { a:int; b:ubyte; }
+table Thing { id:ulong; name:string; }

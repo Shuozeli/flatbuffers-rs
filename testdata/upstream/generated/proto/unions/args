@@ -1,0 +1,4 @@
+--proto
+--oneof-union
+--keep-proto-id
+generated/schemas/proto/unions.proto

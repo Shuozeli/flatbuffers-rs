@@ -1,0 +1,8 @@
+--python
+--python-typing
+--python-version
+3
+--gen-object-api
+--gen-compare
+--no-includes
+generated/schemas/python_corner_cases.fbs

@@ -1,0 +1,306 @@
+{
+  "$schema": "https://json-schema.org/draft/2019-09/schema",
+  "definitions": {
+    "lambda_Inner_Shade" : {
+      "type" : "string",
+      "enum": ["Dark", "None", "Light"]
+    },
+    "lambda_Inner_Things" : {
+      "type" : "string",
+      "enum": ["NONE", "Shared", "Alias"]
+    },
+    "lambda_class_kind" : {
+      "type" : "string",
+      "enum": ["None", "from", "zero", "print", "True", "camelCase", "snake_case_2"]
+    },
+    "lambda_Huge" : {
+      "type" : "string",
+      "enum": ["Small", "Big"]
+    },
+    "lambda_Local" : {
+      "type" : "string",
+      "enum": ["NONE", "Empty", "python_table", "other", "Keyed"]
+    },
+    "lambda_Inner_Point" : {
+      "type" : "object",
+      "properties" : {
+        "x" : {
+                "type" : "integer", "minimum" : -32768, "maximum" : 32767
+              },
+        "is" : {
+                "$ref" : "#/definitions/lambda_Inner_Shade"
+              }
+      },
+      "additionalProperties" : false
+    },
+    "lambda_Inner_Shared" : {
+      "type" : "object",
+      "properties" : {
+        "name" : {
+                "type" : "string"
+              }
+      },
+      "additionalProperties" : false
+    },
+    "lambda_lowerCase" : {
+      "type" : "object",
+      "properties" : {
+        "a_byte" : {
+                "type" : "integer", "minimum" : -128, "maximum" : 127,
+                "description" : "Documented field."
+              },
+        "global" : {
+                "type" : "number"
+              },
+        "kind" : {
+                "$ref" : "#/definitions/lambda_class_kind"
+              }
+      },
+      "additionalProperties" : false
+    },
+    "lambda_Nested" : {
+      "type" : "object",
+      "properties" : {
+        "before" : {
+                "type" : "boolean"
+              },
+        "items" : {
+                "type" : "array", "items" : {"$ref" : "#/definitions/lambda_lowerCase"},
+                "minItems": 2,
+                "maxItems": 2
+              },
+        "flags" : {
+                "type" : "array", "items" : {"type" : "boolean"},
+                "minItems": 3,
+                "maxItems": 3
+              },
+        "kinds" : {
+                "type" : "array", "items" : {"$ref" : "#/definitions/lambda_class_kind"},
+                "minItems": 2,
+                "maxItems": 2
+              },
+        "point" : {
+                "$ref" : "#/definitions/lambda_Inner_Point"
+              },
+        "longs" : {
+                "type" : "array", "items" : {"type" : "integer", "minimum" : -9223372036854775808, "maximum" : 9223372036854775807},
+                "minItems": 2,
+                "maxItems": 2
+              },
+        "shades" : {
+                "type" : "array", "items" : {"$ref" : "#/definitions/lambda_Inner_Shade"},
+                "minItems": 2,
+                "maxItems": 2
+              }
+      },
+      "additionalProperties" : false
+    },
+    "lambda_Outer" : {
+      "type" : "object",
+      "properties" : {
+        "nested" : {
+                "type" : "array", "items" : {"$ref" : "#/definitions/lambda_Nested"},
+                "minItems": 2,
+                "maxItems": 2
+              },
+        "last" : {
+                "$ref" : "#/definitions/lambda_Nested"
+              },
+        "after" : {
+                "type" : "integer", "minimum" : 0, "maximum" :255
+              }
+      },
+      "additionalProperties" : false
+    },
+    "lambda_Empty" : {
+      "type" : "object",
+      "properties" : {
+      },
+      "additionalProperties" : false
+    },
+    "lambda_AllDeprecated" : {
+      "type" : "object",
+      "properties" : {
+        "gone" : {
+                "type" : "integer", "minimum" : -2147483648, "maximum" : 2147483647,
+                "deprecated" : true
+              }
+      },
+      "additionalProperties" : false
+    },
+    "lambda_python_table" : {
+      "type" : "object",
+      "description" : "A table with doc comments.",
+      "properties" : {
+        "class" : {
+                "type" : "integer", "minimum" : -2147483648, "maximum" : 2147483647
+              },
+        "class_" : {
+                "type" : "integer", "minimum" : -32768, "maximum" : 32767
+              },
+        "None" : {
+                "type" : "string"
+              },
+        "import" : {
+                "type" : "array", "items" : {"type" : "string"}
+              },
+        "del" : {
+                "$ref" : "#/definitions/lambda_lowerCase"
+              },
+        "self_" : {
+                "$ref" : "#/definitions/lambda_python_table"
+              },
+        "children" : {
+                "type" : "array", "items" : {"$ref" : "#/definitions/lambda_python_table"}
+              },
+        "nested" : {
+                "$ref" : "#/definitions/lambda_Nested"
+              },
+        "nesteds" : {
+                "type" : "array", "items" : {"$ref" : "#/definitions/lambda_Nested"}
+              },
+        "outer" : {
+                "$ref" : "#/definitions/lambda_Outer"
+              },
+        "bytes" : {
+                "type" : "array", "items" : {"type" : "integer", "minimum" : 0, "maximum" :255}
+              },
+        "bytes_here" : {
+                "type" : "array", "items" : {"type" : "integer", "minimum" : 0, "maximum" :255}
+              },
+        "bytes_elsewhere" : {
+                "type" : "array", "items" : {"type" : "integer", "minimum" : 0, "maximum" :255}
+              },
+        "bools" : {
+                "type" : "array", "items" : {"type" : "boolean"}
+              },
+        "byte_list" : {
+                "type" : "array", "items" : {"type" : "integer", "minimum" : -128, "maximum" : 127}
+              },
+        "shorts" : {
+                "type" : "array", "items" : {"type" : "integer", "minimum" : -32768, "maximum" : 32767}
+              },
+        "ushorts" : {
+                "type" : "array", "items" : {"type" : "integer", "minimum" : 0, "maximum" : 65535}
+              },
+        "ints" : {
+                "type" : "array", "items" : {"type" : "integer", "minimum" : -2147483648, "maximum" : 2147483647}
+              },
+        "uints" : {
+                "type" : "array", "items" : {"type" : "integer", "minimum" : 0, "maximum" : 4294967295}
+              },
+        "longs" : {
+                "type" : "array", "items" : {"type" : "integer", "minimum" : -9223372036854775808, "maximum" : 9223372036854775807}
+              },
+        "ulongs" : {
+                "type" : "array", "items" : {"type" : "integer", "minimum" : 0, "maximum" : 18446744073709551615}
+              },
+        "floats" : {
+                "type" : "array", "items" : {"type" : "number"}
+              },
+        "doubles" : {
+                "type" : "array", "items" : {"type" : "number"}
+              },
+        "kinds" : {
+                "type" : "array", "items" : {"$ref" : "#/definitions/lambda_class_kind"}
+              },
+        "hugest" : {
+                "type" : "array", "items" : {"$ref" : "#/definitions/lambda_Huge"}
+              },
+        "things_type" : {
+                "$ref" : "#/definitions/lambda_Inner_Things"
+              },
+        "things" : {
+                "anyOf": [{ "$ref" : "#/definitions/lambda_Inner_Shared" },{ "$ref" : "#/definitions/lambda_Inner_Shared" }]
+              },
+        "with_type" : {
+                "$ref" : "#/definitions/lambda_Local"
+              },
+        "with" : {
+                "anyOf": [{ "$ref" : "#/definitions/lambda_Empty" },{ "$ref" : "#/definitions/lambda_python_table" },{ "$ref" : "#/definitions/lambda_Inner_Shared" },{ "$ref" : "#/definitions/lambda_Keyed" }]
+              },
+        "old" : {
+                "type" : "string",
+                "deprecated" : true
+              },
+        "flag" : {
+                "type" : "boolean",
+                "description" : "Trailing words."
+              },
+        "not_flag" : {
+                "type" : "boolean"
+              },
+        "kind" : {
+                "$ref" : "#/definitions/lambda_class_kind"
+              },
+        "huge" : {
+                "$ref" : "#/definitions/lambda_Huge"
+              },
+        "shade" : {
+                "$ref" : "#/definitions/lambda_Inner_Shade"
+              },
+        "f_nan" : {
+                "type" : "number"
+              },
+        "f_inf" : {
+                "type" : "number"
+              },
+        "f_neg" : {
+                "type" : "number"
+              },
+        "f_num" : {
+                "type" : "number"
+              },
+        "f_exp" : {
+                "type" : "number"
+              },
+        "ulong_max" : {
+                "type" : "integer", "minimum" : 0, "maximum" : 18446744073709551615
+              },
+        "long_min" : {
+                "type" : "integer", "minimum" : -9223372036854775808, "maximum" : 9223372036854775807
+              },
+        "flex" : {
+                "type" : "array", "items" : {"type" : "integer", "minimum" : 0, "maximum" :255}
+              },
+        "hashed" : {
+                "type" : "integer", "minimum" : 0, "maximum" : 4294967295
+              },
+        "shared_text" : {
+                "type" : "string"
+              }
+      },
+      "required" : ["None"],
+      "additionalProperties" : false
+    },
+    "lambda_Keyed" : {
+      "type" : "object",
+      "properties" : {
+        "id" : {
+                "type" : "integer", "minimum" : 0, "maximum" : 18446744073709551615
+              },
+        "value" : {
+                "type" : "string"
+              }
+      },
+      "additionalProperties" : false
+    },
+    "lambda_KeyedByText" : {
+      "type" : "object",
+      "properties" : {
+        "id" : {
+                "type" : "string"
+              },
+        "points" : {
+                "type" : "array", "items" : {"$ref" : "#/definitions/lambda_Inner_Point"}
+              },
+        "shared" : {
+                "type" : "array", "items" : {"$ref" : "#/definitions/lambda_Inner_Shared"}
+              }
+      },
+      "required" : ["id"],
+      "additionalProperties" : false
+    }
+  },
+  "$ref" : "#/definitions/lambda_python_table"
+}

@@ -1,0 +1,6 @@
+--cpp
+--gen-object-api
+--gen-mutable
+--cpp-field-case-style
+lower
+union_vector_field_case_test.fbs

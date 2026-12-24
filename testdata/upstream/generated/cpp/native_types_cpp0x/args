@@ -1,0 +1,8 @@
+--cpp
+--cpp-std
+c++0x
+--gen-object-api
+--gen-nullable
+--object-prefix
+P
+generated/schemas/cpp_native.fbs

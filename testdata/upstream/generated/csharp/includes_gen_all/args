@@ -1,0 +1,4 @@
+--csharp
+--gen-all
+--gen-onefile
+generated/schemas/csharp_includes.fbs

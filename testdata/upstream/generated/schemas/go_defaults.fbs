@@ -1,0 +1,3 @@
+// Written for this repository: default strings and vectors.
+namespace Corner.Defaults;
+table T { a:string = "hello"; b:string = ""; c:[int] = []; d:[string] = []; e:string (required); }

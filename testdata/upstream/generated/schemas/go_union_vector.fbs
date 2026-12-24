@@ -1,0 +1,8 @@
+// Written for this repository: vectors of unions, and unions of strings and
+// structs.
+namespace Corner.UnionVector;
+struct S { a:int; }
+table T { a:int; }
+union U { T, S, Text:string, Other:T }
+table Holder { one:U; many:[U]; old_many:[U] (deprecated); }
+root_type Holder;

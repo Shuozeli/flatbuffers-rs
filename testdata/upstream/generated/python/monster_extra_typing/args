@@ -1,0 +1,6 @@
+--python
+--python-typing
+--python-decode-obj-api-strings
+--gen-object-api
+--gen-compare
+monster_extra.fbs

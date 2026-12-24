@@ -1,0 +1,18 @@
+// Written for this project, not copied from upstream.
+namespace Nest;
+union All { Payload, Alias:Payload, N }
+table Payload { x:int; }
+struct S { a:int; }
+enum Color : byte { Red = 1, Green, Blue = 8 }
+table N {
+  buf:[ubyte] (nested_flatbuffer: "Payload", required);
+  flex:[ubyte] (flexbuffer);
+  bytes:[byte];
+  bools:[bool]; i16s:[short]; u16s:[ushort]; i32s:[int]; u32s:[uint]; i64s:[long]; u64s:[ulong]; fs:[float]; ds:[double];
+  colors:[Color]; strs:[string] (required);
+  ss:[S]; ps:[Payload];
+  all:All (required); 
+  s:S; p:Payload (required);
+  old:[int] (deprecated);
+  tail:string (required);
+}

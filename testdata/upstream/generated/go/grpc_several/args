@@ -1,0 +1,3 @@
+--go
+--grpc
+generated/schemas/grpc_several.fbs

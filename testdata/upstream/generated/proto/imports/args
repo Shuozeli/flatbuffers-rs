@@ -1,0 +1,4 @@
+--proto
+-I
+generated/schemas/proto
+generated/schemas/proto/imports.proto

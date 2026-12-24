@@ -1,0 +1,9 @@
+--swift
+--gen-mutable
+--gen-object-api
+--gen-json-emit
+--object-prefix
+P
+--object-suffix
+Obj
+union_vector/union_vector.fbs

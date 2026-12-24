@@ -1,0 +1,4 @@
+--lobster
+-I
+include_test
+monster_test.fbs

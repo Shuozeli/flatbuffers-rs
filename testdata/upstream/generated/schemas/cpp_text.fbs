@@ -1,0 +1,13 @@
+// Written for this project, not copied from upstream.
+/// Doc {{STRUCT_NAME}} of {{NOTHING}} \
+/// backslash \\ and "quotes" */ /*
+table T {
+  /// field {{FIELD_NAME}} \
+  ///
+  s:string = "quo\"te {{X}} { \\ \n\t } \u00e9";
+  a:int; }
+///
+///  indented
+enum E:int {
+ /// v {{KEY}}
+ a }

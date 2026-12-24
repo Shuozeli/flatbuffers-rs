@@ -1,0 +1,5 @@
+--csharp
+--gen-object-api
+--gen-onefile
+--java-primitive-has-method
+generated/schemas/csharp_nested.fbs

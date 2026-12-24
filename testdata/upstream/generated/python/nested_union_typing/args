@@ -1,0 +1,5 @@
+--python
+--python-typing
+--python-decode-obj-api-strings
+--gen-object-api
+nested_union_test.fbs

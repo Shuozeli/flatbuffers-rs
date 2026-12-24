@@ -1,0 +1,4 @@
+--kotlin-kmp
+--gen-all
+--gen-jvmstatic
+generated/schemas/java_kotlin_corner.fbs

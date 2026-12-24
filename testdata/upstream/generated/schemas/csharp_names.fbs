@@ -1,0 +1,40 @@
+// Written for this project, not copied from upstream.
+namespace Key_Words.v2Name3x;
+attribute "priv";
+/// Enum with keywords.
+enum class_ : ubyte { abstract, base, late, get, Function, value }
+enum object : int { NULL = 3, params = 4 }
+enum late : ubyte (bit_flags) { one, two }
+struct fixed { int_:int; string_:bool; in_:[ubyte:3]; }
+table Lock {
+  /// A keyword.
+  params:int;
+  default_:object = NULL;
+  event:string (required);
+  lock:string;
+  this:[fixed];
+  base:fixed;
+  is:[string];
+  late:late;
+  get:bool = true;
+  switch:[object];
+  Uint8_value:ubyte;
+  _under:int;
+  trailing_:int;
+  a__b:int;
+  camelCase:int;
+  x1y2_3z:int;
+}
+table Holder { holder:int = 5; val:Holder2; }
+table Holder2 (csharp_partial) { holder2:[int]; as:[Lock]; }
+union Value { Lock, Holder, h2:Holder2 }
+table Foo { foo:Value; value:Value; }
+enum Priv : ushort (private, bit_flags) { p0 (bit_flags), p1 }
+table Text (private, original_order) { text:string (key, shared); texts:[string]; a:byte; b:long; c:short; d:Priv; }
+union PrivU (private) { Text }
+table UsesPriv (private) { p:Priv = p1; u:PrivU; n:int (hash:"fnv1a_32"); l:ulong (hash:"fnv1_64"); }
+table ByName { Name:string (key); }
+table NumKey { numKey:float (key); lst:[NumKey]; byname:[ByName]; }
+table EnumKey { k:object = params (key); }
+table EnumKeys { ks:[EnumKey]; }
+root_type Foo;

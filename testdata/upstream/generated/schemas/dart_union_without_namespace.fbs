@@ -1,0 +1,3 @@
+// Written for this project, not copied from upstream.
+table A {x:int;} 
+namespace a.b; union U4 {A} table T3 { u:U4; }

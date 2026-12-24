@@ -1,0 +1,5 @@
+--proto
+--keep-prefix
+-I
+generated/schemas/proto
+generated/schemas/proto/imports.proto

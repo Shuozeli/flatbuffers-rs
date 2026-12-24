@@ -1,0 +1,2 @@
+// Written for this repository: only an include.
+include "go_keys.fbs";

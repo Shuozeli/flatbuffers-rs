@@ -1,0 +1,26 @@
+{
+  name: "h\xFF\u20AC",
+  flex: { a: [ 1, 2.5, "\u00E9\xFF", nan, 0, 0, -inf, true, null ], "b c": "x", flex: { flex: [  ] } },
+  names: [
+    "\u00E9",
+    "\u0001\u007F\"\\/\n",
+    "\u65E5\u672C \uD83D\uDE0E",
+    "\xE2\x82"
+  ],
+  nested: {
+    x: 5
+  },
+  ts: [
+    {
+      name: "z",
+      flex: "text"
+    },
+    {
+      name: "\x80"
+    },
+    {
+      name: "\xFF",
+      flex: 5
+    }
+  ]
+}

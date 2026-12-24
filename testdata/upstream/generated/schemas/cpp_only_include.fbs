@@ -1,0 +1,3 @@
+// Written for this project, not copied from upstream.
+include "cpp_common.fbs";
+root_type Shared.Types.Common;

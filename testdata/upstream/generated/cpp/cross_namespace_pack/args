@@ -1,0 +1,4 @@
+--cpp
+--gen-object-api
+--gen-compare
+cross_namespace_pack_test.fbs

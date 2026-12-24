@@ -1,0 +1,4 @@
+--nim
+--bfbs-filenames
+generated
+generated/schemas/go_namespaces.fbs

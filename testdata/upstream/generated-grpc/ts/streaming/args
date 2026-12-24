@@ -1,0 +1,3 @@
+--ts
+--grpc
+generated/schemas/grpc_streaming.fbs

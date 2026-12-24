@@ -1,0 +1,6 @@
+// Written for this project, not copied from upstream.
+native_include "common_native.h";
+namespace Shared.Types;
+enum Level : short { Low = -5, Mid, High = 7 }
+struct Point { x:float; y:double; }
+table Common { level:Level = Mid; at:Point; name:string; }

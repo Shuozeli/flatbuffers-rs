@@ -1,0 +1,4 @@
+// Not from upstream: JSON corner cases, written by us.
+table Inner { x:int; }
+table T { name:string (key); flex:[ubyte](flexbuffer); names:[string]; nested:[ubyte](nested_flatbuffer:"Inner"); ts:[T]; }
+root_type T;

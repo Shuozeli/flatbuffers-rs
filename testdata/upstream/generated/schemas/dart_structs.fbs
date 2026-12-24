@@ -1,0 +1,12 @@
+// Written for this project, not copied from upstream.
+namespace Structs;
+enum Kind : ushort { K0, K1 }
+struct Inner { a:byte; k:Kind; d:double; b:bool; }
+struct Aligned (force_align: 16) { a:byte; inner:Inner; last:short; }
+struct Deep { one:byte; al:Aligned; two:byte; }
+struct Keyed { id:uint (key); v:float; }
+union U { T, OnlyStructs }
+table T { deep:Deep; aligned:[Aligned]; keyed:[Keyed]; required_s:Keyed (required); }
+table OnlyStructs { a:Inner; b:Keyed; }
+table NoCreate { noCreate:int; a:Inner; dep:Inner (deprecated); u:U; b:bool; v:[ubyte]; sv:[Inner]; t:T; ts:[T]; s:string; ks:[Kind]; }
+root_type T;

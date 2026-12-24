@@ -1,0 +1,22 @@
+// Written for this project, not copied from upstream.
+include "csharp_included.fbs";
+include "csharp_included2.fbs";
+namespace Main;
+union Mixed { Outer, Main.Inner.Other, Third:Main.Inner.Deep.Leaf }
+table Outer {
+  inner:Main.Inner.Other;
+  inners:[Main.Inner.Other];
+  table_:Shared.Types2.V1Beta.Shared_Table;
+  tables:[Shared.Types2.V1Beta.Shared_Table];
+  points:[Shared.Types2.V1Beta.Point3];
+  point:Shared.Types2.V1Beta.Point3;
+  level:Shared.Types2.V1Beta.Level = Mid;
+  levels:[Shared.Types2.V1Beta.Level];
+  thing:GlobalThing;
+  things:[GlobalThing];
+  flags:GlobalEnum;
+  any:Shared.Types2.V1Beta.Any;
+}
+namespace Main.Inner.Deep;
+table Leaf { up:Main.Outer; mixed:Main.Mixed; }
+root_type Main.Outer;

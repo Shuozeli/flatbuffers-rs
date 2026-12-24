@@ -1,0 +1,51 @@
+// Generated from imports.proto
+
+namespace other;
+
+enum OneEnum : int {
+  O = 0,
+}
+
+namespace ;
+
+enum OneEnum : int {
+  P = 0,
+}
+
+namespace deep;
+
+table Two {
+  x:int;
+}
+
+namespace other;
+
+table One {
+  t:deep.Two;
+}
+
+namespace ;
+
+table Three {
+  x:int;
+  z:int;
+}
+
+namespace root.pkg;
+
+table Four {
+  x:Three;
+}
+
+table Same {
+}
+
+table Root {
+  one:other.One;
+  two:deep.Two;
+  three:Three;
+  e:OneEnum;
+  f:root.pkg.Four;
+  same:root.pkg.Same;
+}
+

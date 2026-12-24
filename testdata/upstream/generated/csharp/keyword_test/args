@@ -1,0 +1,6 @@
+--csharp
+--gen-object-api
+--cs-gen-json-serializer
+--cs-global-alias
+--gen-onefile
+keyword_test.fbs

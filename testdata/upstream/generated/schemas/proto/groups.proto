@@ -1,0 +1,12 @@
+// Not from upstream: a corner case for --proto, written by us.
+message G {
+  required group Result = 1 { required string url = 2; optional group Sub = 3 { optional int32 z = 1; } }
+  repeated group Many = 4 { optional int32 q = 1; };
+  oneof one { int32 a = 5; string b = 6; bytes c = 7; }
+  /// second
+  oneof
+  /// inner
+  two { int32 d = 8; float e = 9; };
+  message N { oneof x { int32 y = 1; } }
+}
+message H { oneof only { G g = 1; G.N n = 2; } }

@@ -1,0 +1,6 @@
+--lua
+--bfbs-filenames
+.
+-I
+include_test
+monster_test.fbs

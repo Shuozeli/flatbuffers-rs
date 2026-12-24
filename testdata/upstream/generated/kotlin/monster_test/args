@@ -1,0 +1,6 @@
+--kotlin
+--reflect-names
+--gen-mutable
+-I
+include_test
+monster_test.fbs

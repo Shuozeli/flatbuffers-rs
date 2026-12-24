@@ -1,0 +1,8 @@
+--python
+--python-typing
+--gen-object-api
+--gen-onefile
+--no-python-gen-numpy
+--include-prefix
+prefix
+generated/schemas/python_corner_cases.fbs

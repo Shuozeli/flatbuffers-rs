@@ -1,0 +1,9 @@
+--cpp
+--gen-object-api
+--gen-compare
+--cpp-ptr-type
+std::shared_ptr
+--cpp-str-type
+my::str
+--cpp-str-flex-ctor
+generated/schemas/cpp_native.fbs

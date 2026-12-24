@@ -1,0 +1,6 @@
+--csharp
+--gen-onefile
+--filename-ext
+.g.cs
+--gen-object-api
+generated/schemas/csharp_defaults.fbs

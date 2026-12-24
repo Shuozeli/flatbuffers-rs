@@ -1,0 +1,9 @@
+--dart
+--gen-object-api
+--object-prefix
+Api
+--object-suffix
+Obj
+--filename-suffix
+_fb
+generated/schemas/dart_structs.fbs

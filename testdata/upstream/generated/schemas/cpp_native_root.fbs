@@ -1,0 +1,3 @@
+// Written for this project, not copied from upstream.
+table Native (native_type: "nat::Native", native_custom_alloc: "alloc_it") { a:int; s:string; }
+root_type Native;

@@ -1,0 +1,3 @@
+--swift
+--gen-json-emit
+optional_scalars.fbs

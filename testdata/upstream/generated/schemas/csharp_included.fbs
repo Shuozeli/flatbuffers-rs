@@ -1,0 +1,11 @@
+// Written for this project, not copied from upstream.
+namespace Shared.Types2.V1Beta;
+union Any { Shared_Table, Second }
+/// An enum of an included file.
+enum Level : short { Low = -5, Mid = 0, High = 7 }
+struct Point3 { x:float; y:float; z:double; }
+table Shared_Table { id:ulong (key); level:Level = High; at:Point3; }
+table Second {}
+namespace;
+table GlobalThing { n:int; }
+enum GlobalEnum : ubyte (bit_flags) { a, b }

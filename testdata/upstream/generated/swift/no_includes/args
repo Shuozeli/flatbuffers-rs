@@ -1,0 +1,7 @@
+--swift
+--gen-json-emit
+--reflect-names
+--gen-mutable
+--gen-object-api
+--no-includes
+swift/fuzzer/CodeGenerationTests/test_no_include.fbs

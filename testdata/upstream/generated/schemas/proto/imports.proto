@@ -1,0 +1,9 @@
+// Not from upstream: a corner case for --proto, written by us.
+syntax = "proto3";
+import public "one.proto";
+import "deep/two.proto";
+import "sub/three.proto";
+package root.pkg;
+import "sub/four.proto";
+option x = y;
+message Root { other.One one = 1; deep.Two two = 2; Three three = 3; OneEnum e = 4; Four f = 5; root.pkg.Same same = 6;}

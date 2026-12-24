@@ -1,0 +1,4 @@
+--python
+--grpc
+--python-typing
+generated/schemas/grpc_streaming.fbs

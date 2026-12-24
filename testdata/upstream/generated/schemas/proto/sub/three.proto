@@ -1,0 +1,2 @@
+// Not from upstream: a corner case for --proto, written by us.
+message Three { int32 x = 1; int32 z = 9; } enum OneEnum { P = 0; }

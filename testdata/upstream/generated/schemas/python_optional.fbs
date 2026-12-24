@@ -1,0 +1,9 @@
+// Written for this project: optional scalars next to all kinds of fields.
+enum Color : ubyte { Red = 1, Green }
+table Optional {
+  maybe_bool:bool = null;
+  maybe_int:int = null;
+  maybe_float:float = null;
+  maybe_color:Color = null;
+  color:Color = Green;
+}

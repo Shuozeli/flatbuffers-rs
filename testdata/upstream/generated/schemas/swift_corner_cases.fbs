@@ -1,0 +1,107 @@
+// Written for this project: corner cases of the Swift generator.
+include "swift_included.fbs";
+
+namespace Swift.Corner;
+
+/// Fruit, with a \ and {braces}.
+/// Second line.
+enum Fruit : ubyte (bit_flags) {
+  /// first
+  Apple, Banana, CHERRY_pie }
+enum Wide : ulong { None = 0, Big = 9223372036854775808, Top = 18446744073709551615 }
+enum Neg : byte { self = -3, zero_value = 0, nil = 5 }
+enum NoZero : short { One = 1, Two }
+enum Hidden : int (private) { A, B }
+
+/// A struct.
+struct Point { x:float; y:double; flag:bool; kind:Neg; }
+struct Nested (force_align: 16) { a:byte; p:Point; b:ushort; q:Inner.Pair; }
+struct Private (private) { v:long; }
+
+/// A table without fields.
+table Empty {}
+table OnlyOne { class:int; }
+table InternalTable (private) { p:Private; h:Hidden; }
+
+union Any { Point, OnlyOne, text:string, Empty, Inner.Thing, second:OnlyOne }
+union Tables { OnlyOne, Empty }
+
+table Everything {
+  /// The self field.
+  self:int = -7;
+  func:string;
+  b:bool = true;
+  b0:bool;
+  opt_bool:bool = null;
+  opt_int:int = null;
+  opt_enum:Neg = null;
+  i8:byte = -128;
+  u8:ubyte = 255;
+  i16:short = -32768;
+  u16:ushort = 65535;
+  u32:uint = 4294967295;
+  i64:long = -9223372036854775808;
+  u64:ulong = 18446744073709551615;
+  f:float = 1.5;
+  f3:float = +5;
+  f4:float = 1e10;
+  f5:float = 3;
+  f_nan:float = nan;
+  f_mnan:double = -nan;
+  f_inf:float = inf;
+  f_ninf:double = -inf;
+  f_inf2:double = +infinity;
+  opt_f:double = null;
+  fruit:Fruit = Banana;
+  combined:Fruit = 3;
+  wide:Wide = Top;
+  neg:Neg = self;
+  nozero:NoZero = Two;
+  str:string = "a default";
+  str_empty:string = "";
+  str_req:string (required);
+  point:Point;
+  point_req:Point (required);
+  nested_struct:Nested;
+  empty:Empty;
+  one_req:OnlyOne (required);
+  old:int (deprecated);
+  old_vec:[int] (deprecated);
+  v_bool:[bool];
+  v_byte:[byte];
+  v_ubyte:[ubyte] (nested_flatbuffer: "OnlyOne");
+  v_flex:[ubyte] (flexbuffer);
+  v_long:[long];
+  v_double:[double];
+  v_fruit:[Fruit];
+  v_wide:[Wide];
+  v_str:[string];
+  v_point:[Point];
+  v_point_req:[Point] (required);
+  v_table:[OnlyOne];
+  v_inc:[Inner.Thing];
+  v_def:[int] = [];
+  v_req:[int] (required);
+  any:Any;
+  any_req:Any (required);
+  tables:Tables;
+  many:[Any];
+  many_req:[Any] (required);
+  some_tables:[Tables];
+  inc:Inner.Thing;
+  inc_enum:Inner.Color = Green;
+  snake_case_name:int;
+  camelCaseName:int;
+  UpperName:int;
+  name_with_1_digit:int;
+  _leading:int;
+  trailing_:int;
+}
+
+table Recursive { next:Recursive; list:[Recursive]; }
+
+root_type Everything;
+file_identifier "SWFT";
+file_extension "swf";
+
+rpc_service Api { Call(OnlyOne):Empty; Stream(OnlyOne):Empty (streaming: "server"); }

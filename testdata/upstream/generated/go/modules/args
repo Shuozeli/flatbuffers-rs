@@ -1,0 +1,8 @@
+--go
+--gen-object-api
+--gen-all
+--go-module-name
+example.com/fbs
+--go-import
+example.com/flatbuffers
+generated/schemas/go_namespaces.fbs

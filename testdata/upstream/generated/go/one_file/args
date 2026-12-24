@@ -1,0 +1,7 @@
+--go
+--gen-object-api
+--gen-onefile
+--gen-all
+--go-namespace
+corner.all
+generated/schemas/go_namespaces.fbs

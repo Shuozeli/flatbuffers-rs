@@ -1,0 +1,7 @@
+--csharp
+--gen-object-api
+--gen-mutable
+--cs-gen-json-serializer
+-I
+include_test
+monster_test.fbs

@@ -1,0 +1,6 @@
+// Written by the flatc-rs authors: included by java_kotlin_corner.fbs.
+namespace included.other_space;
+enum Shade : ubyte { Light, Dark = 5 }
+struct Dot { x:short; shade:Shade; }
+table Note { text:string (key); }
+union Pick { Note, Dot }

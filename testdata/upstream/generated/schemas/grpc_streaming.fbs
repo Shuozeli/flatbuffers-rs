@@ -1,0 +1,29 @@
+// Written for this repository; not one of upstream's schemas.
+// All kinds of streaming, attributes and comments.
+namespace Grpc.Test_Space.v1;
+
+attribute "priority";
+
+/// A request.
+table Request { id:int; }
+table Response_message { text:string; }
+table lowerCase { x:float; }
+
+/// Service comment.
+///No leading space; costs $5 & <b>bold</b> @deprecated A */ {{x}}
+////slashes
+///
+/// $service_name$ in $Package$ and $unknown$ then $service_name$
+rpc_service StreamKinds {
+  /// Method comment.
+  /// $input_type$ and $lower_method_name$ and $5.
+  Unary(Request):Response_message;
+  None(Request):Response_message (streaming: "none");
+  ///Client comment.
+  ClientSide(Request):Response_message (streaming: "client");
+  serverSide(Response_message):Request (streaming: "server", idempotent);
+  both_ways_XY(lowerCase):lowerCase (streaming: "bidi");
+  Unknown(Request):Request (streaming: "both");
+  Idem(Request):lowerCase (idempotent, priority: 3);
+  LastServer(Request):lowerCase (streaming: "server");
+}

@@ -1,0 +1,8 @@
+// Written for this repository: keys of several types.
+namespace Keys;
+struct Pos { a:short (key); b:int; }
+table ByStruct { p:byte (key); }
+table ByBool { b:bool (key); }
+table ByDouble { d:double (key); }
+table ByLong { d:ulong (key); }
+table All { a:[ByStruct]; b:[ByBool]; c:[ByDouble]; d:[ByLong]; e:[Pos]; }

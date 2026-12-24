@@ -1,0 +1,10 @@
+--cpp
+--cpp-std
+c++17
+--cpp-static-reflection
+--gen-object-api
+--gen-compare
+--gen-absl-hash
+--gen-mutable
+key_field/key_field_sample.fbs
+generated/schemas/cpp_compare.fbs

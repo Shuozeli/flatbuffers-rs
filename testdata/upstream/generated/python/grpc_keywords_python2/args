@@ -1,0 +1,5 @@
+--python
+--grpc
+--python-version
+2.7
+generated/schemas/grpc_keywords.fbs

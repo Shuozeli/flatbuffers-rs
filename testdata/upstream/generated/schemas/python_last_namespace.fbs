@@ -1,0 +1,12 @@
+// Written for this project: nested buffers are looked up from the last
+// namespace of the file, and there is no file identifier.
+table NoNamespace { holder:First.Second.Holder; }
+namespace First.Second;
+table Payload { value:int; }
+table Holder {
+  qualified:[ubyte] (nested_flatbuffer: "First.Second.Payload");
+  short:[ubyte] (nested_flatbuffer: "Payload");
+}
+namespace Last;
+table Payload { other:int; }
+root_type NoNamespace;

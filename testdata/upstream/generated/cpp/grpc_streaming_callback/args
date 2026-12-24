@@ -1,0 +1,7 @@
+--cpp
+--grpc
+--grpc-callback-api
+--no-grpc-use-system-headers
+--grpc-search-path
+third/party
+generated/schemas/grpc_streaming.fbs

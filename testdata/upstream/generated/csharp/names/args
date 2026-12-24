@@ -1,0 +1,6 @@
+--csharp
+--gen-object-api
+--gen-mutable
+--gen-onefile
+--cs-gen-json-serializer
+generated/schemas/csharp_names.fbs

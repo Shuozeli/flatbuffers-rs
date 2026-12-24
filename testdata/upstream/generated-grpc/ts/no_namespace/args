@@ -1,0 +1,3 @@
+--ts
+--grpc
+generated/schemas/grpc_no_namespace.fbs

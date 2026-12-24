@@ -1,0 +1,2 @@
+// Not from upstream: a corner case for --proto, written by us.
+package other; import "deep/two.proto"; message One { deep.Two t = 1; } enum OneEnum { O = 0; }

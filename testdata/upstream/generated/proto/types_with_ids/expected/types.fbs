@@ -1,0 +1,96 @@
+// Generated from types.proto
+
+namespace a.b.c;
+
+/// Doc of the enum
+enum Color : int {
+  NEG = -1,
+  /// zero
+  RED = 0,
+  AZUR = 2,
+  GREEN = 5,
+  NEXT = 6,
+}
+
+namespace a.b.c.All_.Inner_.Deep_;
+
+enum Kind : int {
+  K0 = 0,
+  K1 = 1,
+}
+
+namespace a.b.c;
+
+enum Late : int {
+  L0 = 0,
+  L3 = 3,
+}
+
+table All {
+  /// a double
+  d:double = 1.5 (id: 0);
+  f:float = +inf (id: 1);
+  f2:float = -inf (id: 2);
+  f3:double (id: 3);
+  i:int = -3 (id: 4);
+  s:string (required,id: 5);
+  b:bool = true (id: 6);
+  b2:bool (id: 7);
+  c:a.b.c.Color (id: 8);
+  st:string (id: 9);
+  rb:[string] (id: 10);
+  ri:[long] (id: 11);
+  by:[ubyte] (id: 12);
+  rc:[a.b.c.Color] (id: 13);
+  s32:int (id: 14);
+  s64:long (id: 15);
+  x32:uint (id: 16);
+  x64:ulong (id: 17);
+  sx:int (id: 18);
+  sy:long (id: 19);
+  o:a.b.c.Other (required,id: 20);
+  late:a.b.c.Late (id: 21);
+  lates:[a.b.c.Late] (id: 22);
+  inner:a.b.c.All_.Inner (id: 23);
+  some_map_field:[a.b.c.All_.SomeMapFieldEntry] (id: 24);
+  _x:[a.b.c.All_._XEntry] (id: 25);
+  z_1:[a.b.c.All_.Z1Entry] (id: 26);
+  /// new
+  added:int (id: 27);
+}
+
+namespace a.b.c.All_;
+
+table Inner {
+  deep:a.b.c.All_.Inner_.Deep (id: 0);
+}
+
+namespace a.b.c.All_.Inner_;
+
+table Deep {
+  k:a.b.c.All_.Inner_.Deep_.Kind (id: 1);
+  self:a.b.c.All_.Inner_.Deep (id: 0);
+}
+
+namespace a.b.c.All_;
+
+table SomeMapFieldEntry {
+  key:string (key);
+  value:a.b.c.All_.Inner;
+}
+
+table _XEntry {
+  key:int (key);
+  value:a.b.c.Late;
+}
+
+table Z1Entry {
+  key:string (key);
+  value:string;
+}
+
+namespace a.b.c;
+
+table Other {
+}
+

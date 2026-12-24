@@ -1,0 +1,4 @@
+--python
+--gen-object-api
+--no-python-gen-numpy
+generated/schemas/python_corner_cases.fbs

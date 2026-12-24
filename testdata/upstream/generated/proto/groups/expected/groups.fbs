@@ -1,0 +1,61 @@
+// Generated from groups.proto
+
+namespace a.b;
+
+table G {
+  Result:a.b.G_.Anonymous0 (required,id: 2);
+  Many:[a.b.G_.Anonymous2] (id: 3);
+  one:a.b.G_.Anonymous3 (id: 0);
+  /// second
+  two:a.b.G_.Anonymous4 (id: 1);
+}
+
+namespace a.b.G_;
+
+table Anonymous0 {
+  url:string (required,id: 0);
+  Sub:a.b.G_.Anonymous1 (id: 1);
+}
+
+table Anonymous1 {
+  z:int (id: 0);
+}
+
+table Anonymous2 {
+  q:int (id: 0);
+}
+
+table Anonymous3 {
+  a:int (id: 0);
+  b:string (id: 1);
+  c:[ubyte] (id: 2);
+}
+
+table Anonymous4 {
+  d:int (id: 0);
+  e:float (id: 1);
+}
+
+table N {
+  x:a.b.G_.N_.Anonymous5;
+}
+
+namespace a.b.G_.N_;
+
+table Anonymous5 {
+  y:int (id: 0);
+}
+
+namespace a.b;
+
+table H {
+  only:a.b.H_.Anonymous6;
+}
+
+namespace a.b.H_;
+
+table Anonymous6 {
+  g:a.b.G (id: 0);
+  n:a.b.G_.N (id: 1);
+}
+

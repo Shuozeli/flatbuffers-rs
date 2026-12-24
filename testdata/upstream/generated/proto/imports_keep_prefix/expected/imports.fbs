@@ -1,0 +1,18 @@
+// Generated from imports.proto
+
+include "sub/three.fbs";
+include "one.fbs";
+include "sub/four.fbs";
+include "deep/two.fbs";
+
+namespace root.pkg;
+
+table Root {
+  one:other.One;
+  two:deep.Two;
+  three:Three;
+  e:OneEnum;
+  f:root.pkg.Four;
+  same:root.pkg.Same;
+}
+

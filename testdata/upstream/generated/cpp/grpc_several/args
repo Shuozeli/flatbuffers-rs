@@ -1,0 +1,13 @@
+--cpp
+--grpc
+--grpc-additional-header
+a.h
+--grpc-additional-header
+b.h
+--filename-ext
+hpp
+--filename-suffix
+_sfx
+--grpc-filename-suffix
+.x
+generated/schemas/grpc_several.fbs

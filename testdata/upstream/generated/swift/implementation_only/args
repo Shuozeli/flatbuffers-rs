@@ -1,0 +1,7 @@
+--swift
+--gen-json-emit
+--reflect-names
+--gen-mutable
+--gen-object-api
+--swift-implementation-only
+swift/fuzzer/CodeGenerationTests/test_import.fbs

@@ -1,0 +1,14 @@
+// Not from upstream: a corner case for --proto, written by us.
+package u;
+message A {} message B { optional int32 x = 1; }
+message M {
+  optional int32 first = 4;
+  /// about pick
+  oneof pick_one {
+    /// about a
+    A a = 1; B b = 2; Later l = 3; }
+  oneof _other { A c = 7; Nested n = 8; }
+  message Nested {}
+  optional string last = 5;
+}
+message Later {}

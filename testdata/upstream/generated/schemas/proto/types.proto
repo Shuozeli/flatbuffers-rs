@@ -1,0 +1,43 @@
+// Not from upstream: a corner case for --proto, written by us.
+syntax = "proto2";
+option java_package = "x.y";
+package a.b.c;
+/// Doc of the enum
+enum Color { option allow_alias = true;
+  /// zero
+  RED = 0; BLUE = 2 [deprecated=true]; AZUR = 2; NEG = -1; GREEN = 0x5; NEXT; }
+/// Doc of the message
+message All {
+  /// a double
+  optional double d = 1 [default = 1.5];
+  optional float f = 2 [default = inf];
+  optional float f2 = 3 [default = -inf];
+  optional double f3 = 4 [default = nan];
+  required int32 i = 5 [default = -3];
+  required string s = 6 [default = "5"];
+  optional bool b = 7 [default = true];
+  optional bool b2 = 8 [default = false];
+  optional Color c = 9 [default = BLUE];
+  optional string st = 10;
+  repeated bytes rb = 11;
+  repeated int64 ri = 12 [packed = true, (my.opt).x = { a: 1 { } }, deprecated = true];
+  optional bytes by = 13;
+  repeated Color rc = 14;
+  optional sint32 s32 = 15; optional sint64 s64 = 16; optional fixed32 x32 = 17; optional fixed64 x64 = 18; optional sfixed32 sx = 19; optional sfixed64 sy = 20;
+  required .a.b.c.Other o = 21;
+  optional Late late = 22; repeated Late lates = 23;
+  optional Inner inner = 24;
+  message Inner { optional Deep deep = 1; message Deep { optional Kind k = 3; enum Kind { K0 = 0; K1 = 1; } optional .a.b.c.All.Inner.Deep self = 1; } }
+  extensions 100 to max;
+  extensions 50;
+  reserved 30, 40 to 45; reserved "foo", "bar";
+  map<string, Inner> some_map_field = 25;
+  map<int32, Late> _x = 26;
+  map<string, string> z_1 = 27;
+};
+message Other {}
+enum Late { L0 = 0; L3 = 3; };
+extend All {
+ /// new
+ optional int32 added = 28; optional int32 i = 29; }
+service Svc { rpc Foo (All) returns (Other) { option x = 1; } }

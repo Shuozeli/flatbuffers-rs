@@ -1,0 +1,93 @@
+// Written for this project: what the upstream schemas do not cover for Python
+// and JSON Schema.
+include "python_sub/python_included.fbs";
+
+namespace lambda;
+
+/// An enum of "every" kind of name \ with	a tab.
+///
+///   é 漢字 
+enum class_kind : byte { None = -5, from = -1, zero, print = 3, True, camelCase, snake_case_2 }
+
+enum Huge : ulong { Small = 1, Big = 18446744073709551615 }
+
+struct lowerCase {
+  /// Documented field.
+  a_byte:byte;
+  global:double;
+  kind:class_kind;
+}
+
+struct Nested (force_align: 16) {
+  before:bool;
+  items:[lowerCase:2];
+  flags:[bool:3];
+  kinds:[class_kind:2];
+  point:lambda.Inner.Point;
+  longs:[long:2];
+  shades:[lambda.Inner.Shade:2];
+}
+
+struct Outer { nested:[Nested:2]; last:Nested; after:ubyte; }
+
+table Empty {}
+
+union Local { Empty, python_table, other:lambda.Inner.Shared, Keyed }
+
+table AllDeprecated { gone:int (deprecated); }
+
+/// A table with doc comments.
+table python_table (original_order) {
+  class:int = 7;
+  class_:short;
+  None:string (required);
+  import:[string];
+  del:lowerCase;
+  self_:python_table;
+  children:[python_table];
+  nested:Nested;
+  nesteds:[Nested];
+  outer:Outer;
+  bytes:[ubyte] (nested_flatbuffer: "lambda.python_table");
+  bytes_here:[ubyte] (nested_flatbuffer: "lambda.Empty");
+  bytes_elsewhere:[ubyte] (nested_flatbuffer: "lambda.Inner.Shared");
+  bools:[bool];
+  byte_list:[byte];
+  shorts:[short];
+  ushorts:[ushort];
+  ints:[int];
+  uints:[uint];
+  longs:[long];
+  ulongs:[ulong];
+  floats:[float];
+  doubles:[double];
+  kinds:[class_kind];
+  hugest:[Huge];
+  things:lambda.Inner.Things;
+  with:Local;
+  old:string (deprecated);
+  /// Trailing words.	
+  flag:bool = true;
+  not_flag:bool;
+  kind:class_kind = from;
+  huge:Huge = Big;
+  shade:lambda.Inner.Shade = Light;
+  f_nan:float = nan;
+  f_inf:float = inf;
+  f_neg:double = -inf;
+  f_num:double = 1.50;
+  f_exp:float = 2e10;
+  ulong_max:ulong = 18446744073709551615;
+  long_min:long = -9223372036854775808;
+  flex:[ubyte] (flexbuffer);
+  hashed:uint (hash: "fnv1_32");
+  shared_text:string (shared);
+}
+
+table Keyed { id:ulong (key); value:string; }
+table KeyedByText { id:string (key); points:[lambda.Inner.Point]; shared:[lambda.Inner.Shared]; }
+
+rpc_service Store { Get(Keyed):Empty; }
+
+root_type python_table;
+file_identifier "a\"\\b";

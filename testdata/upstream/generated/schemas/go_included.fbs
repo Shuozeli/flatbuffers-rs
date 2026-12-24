@@ -1,0 +1,12 @@
+// Written for this repository: types used from other namespaces.
+namespace Corner.Far.Away;
+enum Color:int { Red, Green }
+struct Point { x:float; color:Color; }
+table Thing { name:string (key); self:Thing; }
+union Pick { Thing }
+
+namespace;
+enum Bare:byte { A, B }
+struct BareStruct { a:Bare; }
+table BareTable { a:Bare = B; s:BareStruct; id:int (key); }
+table Builder { a:int; }

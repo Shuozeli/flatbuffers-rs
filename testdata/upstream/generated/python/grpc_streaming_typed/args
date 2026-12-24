@@ -1,0 +1,5 @@
+--python
+--grpc
+--python-typing
+--grpc-python-typed-handlers
+generated/schemas/grpc_streaming.fbs

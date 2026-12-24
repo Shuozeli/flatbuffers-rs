@@ -1,0 +1,10 @@
+--swift
+--gen-json-emit
+--bfbs-filenames
+.
+--reflect-names
+--gen-mutable
+--gen-object-api
+-I
+include_test
+monster_test.fbs

@@ -1,0 +1,7 @@
+// Written for this repository; not one of upstream's schemas.
+namespace Shared.Types;
+table SharedRequest { a:int; }
+table SharedResponse { b:string; }
+rpc_service SharedService {
+  Get(SharedRequest):SharedResponse;
+}

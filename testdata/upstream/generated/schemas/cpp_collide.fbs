@@ -1,0 +1,6 @@
+// Written for this project, not copied from upstream.
+namespace Col;
+table Foo { a:int; }
+table FooT { a:int; }
+table Bar { f:Foo; g:FooT; }
+root_type Bar;

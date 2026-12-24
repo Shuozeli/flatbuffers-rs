@@ -1,0 +1,1 @@
+{ "bar": [ 1, 2, 3 ], "bar3": [ 1, 2, 3 ], "bool": true, "bools": [ true, false, true, false ], "foo": 100.0, "mymap": { "foo": "Fred" }, "vec": [ -100, "Fred", 4.0, "M", false, 4.0 ] }

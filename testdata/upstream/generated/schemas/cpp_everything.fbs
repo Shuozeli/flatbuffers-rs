@@ -1,0 +1,94 @@
+// Written for this project, not copied from upstream.
+native_include "before.h";
+include "cpp_deep.fbs";
+native_include "between.h";
+include "cpp_common.fbs";
+native_include "after.h";
+/// Comment of the namespace?
+namespace Outer.Inner.v2;
+attribute "priv";
+
+/// An enum.
+/// With two lines.
+enum Signed : byte {
+  /// first
+  Min = -128, Zero = 0,
+  /// last
+  Max = 127 }
+enum Unsigned : ubyte { A, B, C }
+enum Sparse : int { Neg = -100, None = 0, Far = 100000 }
+enum Big : long { L = -9223372036854775808, Z = 0, H = 9223372036854775807 }
+enum UBig : ulong { Z = 0, One = 1, H = 18446744073709551615 }
+enum OneOnly : ushort { Only }
+enum NoZero : int { Five = 5, Six }
+enum Flags : ubyte (bit_flags) { read, write, exec }
+enum FlagsHole : uint (bit_flags) { a = 1, b = 5, c = 31 }
+enum FlagsBig : ulong (bit_flags) { lo, hi = 63 }
+enum FlagsOne : ushort (bit_flags) { only }
+
+struct Scalars {
+  b:bool; i8:byte; u8:ubyte; i16:short; u16:ushort; i32:int; u32:uint;
+  i64:long; u64:ulong; f:float; d:double; e:Signed; fl:Flags;
+}
+struct Small { a:ubyte; }
+struct Aligned (force_align: 16) { a:ubyte; v:float; }
+struct Nested { small:Small; al:Aligned; pt:Shared.Types.Point; n:short; }
+struct Arrays {
+  a:ubyte; ints:[int:3]; b:bool; bools:[bool:2]; points:[Shared.Types.Point:2]; flags:[Flags:5];
+  doubles:[double:1]; big:[UBig:2]; tail:ubyte;
+}
+struct KeyStruct { id:uint (key); v:float; }
+struct KeyFloat { f:float (key); }
+struct KeyEnum { e:Signed (key); g:Sparse; }
+struct KeyArr { v:[ubyte:4] (key); w:ubyte; }
+struct KeyNested { k:KeyStruct (key); x:int; }
+struct KeyNestedArr { k:[KeyStruct:2] (key); x:int; }
+struct KeyDeep { k:KeyNested (key); }
+struct KeyBool { k:bool (key); }
+
+union Any { Defaults, Shared.Types.Common, Vectors, KeyTable }
+union Mixed { Defaults, S: string, Second: string, P: Shared.Types.Point, Q: Scalars, again: Defaults }
+union OnlyStruct { Small }
+union Typed : ubyte { A : Defaults = 3, B : KeyTable = 9 }
+table Empty {}
+table OnlyDeprecated { a:int (deprecated); b:string (deprecated); u:Any (deprecated); }
+/// Table comment.
+table Defaults {
+  b:bool = true; i8:byte = -8; u8:ubyte = 250; i16:short = -300; u16:ushort = 60000;
+  i32:int = -2147483648; u32:uint = 4294967295; i64:long = -9223372036854775808; u64:ulong = 18446744073709551615;
+  f:float = 1.5; d:double = -2.25e10; fnan:float = nan; dnan:double = nan;
+  finf:float = inf; dinf:double = -inf; fneg:float = -inf; f3:float = 3; fsmall:float = 1e-20; d0:double = 0;
+  e:Signed = Max; e2:Sparse = Neg; bf:Flags = "read write"; bf2:Flags = 0; h:UBig = H; l:Big = L; nz:NoZero = Six;
+  hole:FlagsHole = c; hi:FlagsBig = hi;
+}
+table Optional {
+  b:bool = null; i8:byte = null; u8:ubyte = null; i16:short = null; u16:ushort = null; i32:int = null; u32:uint = null;
+  i64:long = null; u64:ulong = null; f:float = null; d:double = null; e:Signed = null; fl:Flags = null; ub:UBig = null;
+}
+table Vectors {
+  b:[bool]; i8:[byte]; u8:[ubyte]; i16:[short]; u16:[ushort]; i32:[int]; u32:[uint]; i64:[long]; u64:[ulong];
+  f:[float]; d:[double]; e:[Signed]; fl:[Flags]; bg:[UBig]; s:[string]; sc:[Scalars]; sm:[Small]; pt:[Shared.Types.Point];
+  t:[Defaults]; tc:[Shared.Types.Common]; ks:[KeyStruct]; kt:[KeyTable]; kn:[KeyNum]; un:[Any]; mix:[Mixed];
+  req:[int] (required); reqs:[string] (required); reqt:[Defaults] (required);
+}
+table KeyTable { name:string (key); v:int; }
+table KeyNum { v:int; id:ulong (key); }
+table KeyEnumT { id:Signed = Zero (key); }
+table KeyFloatT { id:double (key); }
+table KeyStructT { id:KeyStruct (key); n:int; }
+table KeyNestedT { id:KeyNested (key); }
+table KeyBoolT { id:bool = true (key); }
+table AlignVec { a:[ubyte] (force_align: 8); b:[float] (force_align: 16); c:[KeyStruct] (force_align: 32); d:[ubyte] (force_align: 1); }
+table Strings { a:string; req:string (required); sh:string (shared); rs:string (required, shared); def:string = "hello"; e:string = ""; dv:[int] = []; ds:[string] = []; }
+table Nesting { raw:[ubyte] (nested_flatbuffer: "Defaults"); other:[ubyte] (nested_flatbuffer: "Shared.Types.Common"); flex:[ubyte] (flexbuffer); self:Nesting; list:[Nesting]; }
+
+table Unions { u:Any; m:Mixed (required); s:OnlyStruct; dep:Any (deprecated); t:Typed; us:[Mixed]; ua:[Any]; ut:[Typed]; }
+table Order (original_order) { a:byte; b:long; c:short; d:int; }
+table Ids { z:Any (id: 4); a:int (id: 0); b:string (id: 2); c:double (id: 1); }
+table Hashes { a:uint (hash:"fnv1a_32"); b:ulong (hash:"fnv1_64"); c:[ulong] (hash:"fnv1a_64"); s:int (hash:"fnv1_32"); }
+table Structs { a:Small; b:Aligned (required); n:Nested; ar:Arrays; ka:KeyArr; kna:KeyNestedArr; f:KeyFloat; e:KeyEnum; kd:KeyDeep; kb:KeyBool; }
+table Forward { x:Later; }
+table Later { y:Forward; }
+root_type Unions;
+file_identifier "EVRY";
+file_extension "evr";

@@ -1,0 +1,1 @@
+{ "": 1, "b c": "x", c: null, floats: [ 1.5, 0.1, 8.0, inf, nan, -inf, 0.5, 5.0 ], nested: [ true, false, {  }, [  ], { floats: [ 1, 2, 3 ], text: "x" } ], numbers: [ 0, -5, 7, 10, 0, 127, 128, 255, 256, 65536, 4294967296, 0, 0 ], single: "x", text: "a\u20AC\u007F\u0001" }

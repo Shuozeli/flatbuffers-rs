@@ -1,0 +1,11 @@
+--go
+--gen-object-api
+--object-prefix
+Native
+--object-suffix
+Obj
+--filename-suffix
+_fbs
+--filename-ext
+gen.go
+generated/schemas/go_keys.fbs

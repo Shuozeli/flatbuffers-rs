@@ -1,0 +1,17 @@
+// Written for this project, not copied from upstream.
+namespace Structs;
+enum Kind : ushort { K0, K1 }
+struct Inner { a:byte; k:Kind; d:double; b:bool; }
+struct Aligned (force_align: 16) { a:byte; inner:Inner; last:short; }
+struct Deep { one:byte; al:Aligned; two:byte; }
+struct Keyed { id:uint (key); v:float; }
+struct Inner3 { z:[short:3]; }
+struct Inner2 { p:[Inner3:2]; q:ubyte; }
+struct Nested { x:[int:5]; inner:Inner; deep:[Inner2:2]; }
+struct Arrays { ks:[Kind:3]; is:[Inner:2]; bs:[bool:4]; tail:ubyte; n:[Nested:3]; one:Nested; dd:[double:1]; }
+struct Arrays2 { arrays2:int; x_y:[Kind:1]; }
+union U { Inner, T, OnlyStructs, s:string }
+table T { deep:Deep; aligned:[Aligned]; keyed:[Keyed]; required_s:Keyed (required); arr:Arrays; arrs:[Arrays]; a:Arrays2; }
+table OnlyStructs { a:Inner; b:Keyed; }
+table NoCreate { noCreate:int; a:Inner; dep:Inner (deprecated); u:U; us:[U]; b:bool; v:[ubyte]; sv:[Inner]; t:T; ts:[T]; s:string; ks:[Kind]; }
+root_type T;

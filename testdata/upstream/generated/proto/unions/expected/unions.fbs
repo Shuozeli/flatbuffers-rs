@@ -1,0 +1,43 @@
+// Generated from unions.proto
+
+namespace u.M_;
+
+union PickOneUnion {
+  /// about a
+  u.A,
+  u.B,
+  u.Later,
+}
+
+union _OtherUnion {
+  u.A,
+  u.M_.Nested,
+}
+
+namespace u;
+
+table A {
+}
+
+table B {
+  x:int (id: 0);
+}
+
+table M {
+  first:int (id: 4);
+  /// about pick
+  pick_one:u.M_.PickOneUnion (id: 1);
+  _other:u.M_._OtherUnion (id: 3);
+  last:string (id: 5);
+}
+
+namespace u.M_;
+
+table Nested {
+}
+
+namespace u;
+
+table Later {
+}
+

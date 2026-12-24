@@ -1,0 +1,11 @@
+// Written for this repository; not one of upstream's schemas.
+// A service without a namespace.
+table Ping { a:int; }
+table Pong { b:int; }
+rpc_service PingService {
+  Ping(Ping):Pong;
+  Stream(Ping):Pong (streaming: "bidi");
+  Up(Ping):Pong (streaming: "client");
+  Down(Ping):Pong (streaming: "server");
+}
+rpc_service SecondService { Again(Pong):Ping; }

@@ -1,0 +1,29 @@
+// Written for this repository; not one of upstream's schemas.
+// Several services in several namespaces, and types from other namespaces.
+namespace First;
+table Req { a:int; }
+table Res { b:int; }
+/// The first one.
+rpc_service Alpha {
+  Do(Req):Res;
+}
+
+namespace Second.Inner_Part;
+table Req { c:int; }
+table Only { d:int; }
+rpc_service beta {
+  Local(Req):Only (streaming: "client");
+  Other(First.Req):First.Res (streaming: "server");
+  Mixed(Req):First.Res;
+  Mixed2(First.Req):Only (streaming: "bidi");
+}
+rpc_service gamma_delta (private) {
+  Do(Only):Only (streaming: "bidi");
+}
+
+namespace Third;
+table Unused { e:int; }
+rpc_service Alpha {
+  Back(Second.Inner_Part.Only):Unused;
+}
+namespace Last;

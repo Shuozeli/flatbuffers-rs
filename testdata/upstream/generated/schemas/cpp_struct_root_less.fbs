@@ -1,0 +1,8 @@
+// Written for this project, not copied from upstream.
+// No root type, only structs and enums, with an extension and identifier.
+namespace a.b;
+enum E1 : byte { m = 0, n = 2 }
+struct One { e:E1; }
+struct Two { o:One; p:[One:2]; }
+file_identifier "1234";
+file_extension "x";

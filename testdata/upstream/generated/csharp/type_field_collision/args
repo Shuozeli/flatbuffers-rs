@@ -1,0 +1,3 @@
+--csharp
+--gen-object-api
+type_field_collsion.fbs

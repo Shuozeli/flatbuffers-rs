@@ -1,0 +1,2 @@
+// Not from upstream: a corner case for --proto, written by us.
+package deep; import "one.proto"; message Two { int32 x = 1; }

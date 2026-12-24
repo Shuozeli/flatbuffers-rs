@@ -1,0 +1,6 @@
+// Written for this repository: identifier and extension without a root type.
+namespace a.b;
+table lower_name { some_Field:int; } struct low_struct { X:int; }
+enum my_enum:uint { a_b, C_d }
+file_identifier "ABCD"; file_extension "e";
+table user { v:[low_struct]; e:my_enum = C_d; t:lower_name; }

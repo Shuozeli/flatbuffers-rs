@@ -1,0 +1,7 @@
+--json
+--natural-utf8
+--allow-non-utf8
+--raw-binary
+generated/schemas/json_text.fbs
+--
+generated/schemas/json_text.bin

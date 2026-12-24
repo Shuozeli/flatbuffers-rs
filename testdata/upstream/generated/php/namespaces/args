@@ -1,0 +1,3 @@
+--php
+--gen-all
+generated/schemas/go_namespaces.fbs

@@ -1,0 +1,10 @@
+// Written for this project: types that python_corner_cases.fbs includes.
+namespace lambda.Inner;
+
+enum Shade : ulong (bit_flags) { Dark, None, Light = 63 }
+
+struct Point { x:short; is:Shade; }
+
+table Shared { name:string; }
+
+union Things { Shared, Alias:Shared }

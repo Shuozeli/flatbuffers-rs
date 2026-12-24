@@ -1,0 +1,5 @@
+--go
+--gen-object-api
+-I
+include_test
+monster_test.fbs

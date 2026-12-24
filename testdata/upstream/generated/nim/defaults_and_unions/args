@@ -1,0 +1,3 @@
+--nim
+generated/schemas/go_defaults.fbs
+generated/schemas/go_union_vector.fbs

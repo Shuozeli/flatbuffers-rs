@@ -1,0 +1,61 @@
+// Written for this repository: corner cases of the Go, PHP, Lua and Nim
+// generators.
+namespace Corner.Common;
+
+/// An unsigned enum with a value above the signed range.
+/// Second line.
+enum Wide:ulong { Zero,
+  /// Too large.
+  Big = 9223372036854775808, Max = 18446744073709551615 }
+/// Bits.
+enum Flags:ubyte (bit_flags) { First, second_one, THIRD = 6 }
+enum Signed:short { Minus = -3, None = 0, Long_member_name = 7 }
+enum type:byte { select, end, func }
+
+struct Inner { a:byte; b_value:Signed; c:bool; }
+/// A struct.
+struct Outer (force_align: 16) {
+  /// The first.
+  first:Inner;
+  flags:Flags; wide_value:Wide; type_:type; range:double; second:Inner;
+}
+
+table KeyInt { id:uint (key); name:string; }
+table KeyString { name:string (key); value:float; }
+table KeyEnum { kind:Signed (key); }
+table range { var:int; end:string; type:Flags = second_one; }
+
+union Any { KeyInt, Alias:KeyString, range, Again:KeyInt }
+
+/// The main table.
+table Everything {
+  old_first:int (deprecated);
+  /// A flag.
+  on:bool = true;
+  off:bool;
+  i8:byte = -8; u8:ubyte = 8; i16:short = -16; u16:ushort = 16;
+  i32:int = -32; u32:uint = 32; i64:long = -64; u64:ulong = 64;
+  max64:ulong = 18446744073709551615;
+  f32:float = 3.5; f64:double = 1.0e-7; small:double = 1.0e-14; f_exp:float = 3e2;
+  f_nan:float = nan; f_inf:float = inf; f_ninf:double = -inf; f_infinity:double = +infinity;
+  wide:Wide = Max; wide_big:Wide = Big; wide_zero:Wide;
+  flags:Flags = THIRD; signed:Signed = Minus; kind:type = end;
+  text:string; must:string (required); shared_text:string (shared);
+  inner:Inner; outer:Outer; needed:Outer (required);
+  self:Everything; other:KeyInt; needed_table:KeyInt (required);
+  any:Any; needed_any:Any (required); old_any:Any (deprecated);
+  bools:[bool]; bytes:[ubyte]; sbytes:[byte]; shorts:[short]; longs:[ulong]; doubles:[double];
+  texts:[string]; needed_texts:[string] (required);
+  wides:[Wide]; flag_list:[Flags]; signeds:[Signed];
+  inners:[Inner]; outers:[Outer]; tables:[Everything]; ranges:[range];
+  by_int:[KeyInt]; by_string:[KeyString]; by_enum:[KeyEnum];
+  nested:[ubyte] (nested_flatbuffer: "KeyInt"); flex:[ubyte] (flexbuffer);
+  snake_case_name:int; camelCaseName:int; Upper:int; digits_1_and2:int; trailing_:int;
+  func:int; function:int; nil:string; proc:[int];
+}
+table Empty {}
+table OnlyOld { old:int (deprecated); next:short; }
+
+root_type Everything;
+file_identifier "CRNR";
+file_extension "crnr";

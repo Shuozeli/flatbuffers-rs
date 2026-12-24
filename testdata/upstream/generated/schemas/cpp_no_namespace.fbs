@@ -1,0 +1,9 @@
+// Written for this project, not copied from upstream.
+union U { T, S }
+struct S { a:int; }
+table T { s:S; u:U; v:[T]; }
+enum E : ubyte { X }
+namespace Later.On;
+table T2 { t:T; e:E; }
+namespace ;
+root_type T;

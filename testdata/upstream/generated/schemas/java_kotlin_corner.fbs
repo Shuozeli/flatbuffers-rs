@@ -1,0 +1,68 @@
+// Written by the flatc-rs authors: corner cases of the Java and Kotlin generators.
+// Where the code of upstream does not compile, ours differs; that is left out here.
+include "java_kotlin_inc.fbs";
+namespace my_app.data_model;
+
+/// Colours of things.
+/// Second line with {{braces}} and a back\slash.
+enum color_kind : byte {
+  /// The first one.
+  dark_red = -3,
+  light_green = 0,
+  Blue = 1,
+}
+enum Sparse : int { A = 1, B = 100, C = 100000 }
+enum Huge : ulong { none_at_all = 0, top = 9223372036854775807 }
+enum Flags : ushort (bit_flags) { one_flag, TwoFlag, three }
+enum Late : ubyte { X = 3, Y, Z = 7 }
+enum Signed : long { Low = -5, Mid = 0 }
+enum Uints : uint { U0, U9 = 9 }
+enum Empty : short { }
+
+struct inner_vec (force_align: 16) { a_b:float; kind:color_kind; on:bool; }
+struct Outer { small:ubyte; inner_part:inner_vec; big:ulong; f:Flags; sh:included.other_space.Shade; u:uint; us:ushort; i8:int8; l:long; d:double; }
+
+table leaf_item (original_order) { id_num:uint (key); Name_Text:string (required); extra:ubyte; }
+table by_string { title_key:string (key); n:int; }
+table by_long { k:ulong (key); }
+table by_byte { k:ubyte (key); }
+table by_enum { k:color_kind = Blue (key); }
+
+union any_thing { leaf_item, other:by_string, inner_vec, text:string, included.other_space.Note, second:leaf_item }
+
+/// The root.
+/** not special */
+table root_table {
+  bool_t:bool = true;
+  bool_f:bool;
+  i8:byte = -5; u8:ubyte = 200; i16:short = -300; u16:ushort = 60000;
+  i32:int = -70000; u32:uint = 2000000000; i64:long = -9223372036854775807; u64:ulong = 9223372036854775807;
+  f32:float = 3.5; f64:double = -1e300; fnan:float = nan; finf:float = inf; dninf:double = -inf; dnan:double = nan; f_int:float = 3;
+  opt_b:bool = null; opt_i8:byte = null; opt_u8:ubyte = null; opt_i16:short = null; opt_u16:ushort = null;
+  opt_i32:int = null; opt_u32:uint = null; opt_i64:long = null; opt_u64:ulong = null; opt_f:float = null; opt_d:double = null;
+  opt_kind:color_kind = null; opt_huge:Huge = null;
+  kind:color_kind = Blue; huge:Huge = top; flags:Flags = three; shade:included.other_space.Shade = Dark; late:Late = Y; un:Uints = U9;
+  sgn:Signed = Low; emp:Empty;
+  /// A string.
+  some_text:string (shared);
+  need_text:string (required);
+  gone:string (deprecated);
+  gone_num:int = 4 (deprecated);
+  one_struct:Outer; near:inner_vec; dot:included.other_space.Dot;
+  child_item:leaf_item; must_child:by_string (required); note:included.other_space.Note;
+  thing:any_thing; far:included.other_space.Pick;
+  v_bool:[bool]; v_i8:[byte]; v_u8:[ubyte]; v_i16:[short]; v_u16:[ushort]; v_i32:[int]; v_u32:[uint]; v_i64:[long]; v_u64:[ulong]; v_f:[float]; v_d:[double];
+  v_text:[string]; v_kind:[color_kind]; v_huge:[Huge]; v_flags:[Flags]; v_shade:[included.other_space.Shade]; v_req:[int] (required);
+  v_struct:[inner_vec]; v_dot:[included.other_space.Dot]; v_leaf:[leaf_item]; v_str:[by_string]; v_long:[by_long]; v_byte:[by_byte]; v_en:[by_enum]; v_note:[included.other_space.Note]; v_plain:[plain_table];
+  v_thing:[any_thing]; v_far:[included.other_space.Pick];
+  nested_leaf:[ubyte] (nested_flatbuffer: "leaf_item");
+  nested_note:[ubyte] (nested_flatbuffer: "included.other_space.Note");
+  flex_data:[ubyte] (flexbuffer);
+  aligned:[ubyte] (force_align: 32);
+  snake_case_name:int; camelCaseName:int; PascalName:int; trailing_:int; x2y_3z:int; _lead:int;
+}
+table plain_table { a:int; }
+table no_fields { }
+struct only_one { v:color_kind; }
+root_type root_table;
+file_identifier "JVMC";

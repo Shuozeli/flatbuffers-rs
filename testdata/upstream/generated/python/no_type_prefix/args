@@ -1,0 +1,5 @@
+--python
+--python-no-type-prefix-suffix
+--python-version
+2.7
+generated/schemas/python_optional.fbs

@@ -1,0 +1,15 @@
+// Written for this project, not copied from upstream.
+// Keys that are structs, compared member by member.
+namespace Cmp;
+enum K : byte { a, b }
+struct Small { a:ubyte; f:float; }
+struct Mid { s:Small; arr:[Small:3]; ks:[K:2]; k:K; b:bool; }
+struct Top { x:int; m:Mid; ms:[Mid:2]; }
+struct KeyTop { t:Top (key); y:int; }
+struct KeyTops { t:[Top:2] (key); y:int; }
+struct Mixed { inner:KeyTop; inners:[KeyTop:2]; tail:short; }
+struct KeyMixed { m:Mixed (key); }
+table T { k:KeyTop (key); all:[KeyTop]; mixed:[KeyMixed]; tops:[KeyTops]; }
+table U { k:Mixed (key); }
+table V { u:[U]; }
+table Union_like { t_type:int; far:string; }

@@ -1,0 +1,10 @@
+// Written for this repository: optional scalars of all types.
+namespace Corner.Optional;
+enum E:ushort { One = 1, Two }
+struct S { a:int; }
+table T {
+  a:bool = null; b:byte = null; c:ubyte = null; d:short = null; e:ushort = null;
+  f:int = null; g:uint = null; h:long = null; i:ulong = null; j:float = null;
+  /// Optional enum.
+  k:double = null; l:E = null; m:E = Two; s:S; t:T; n:string; old:int = null (deprecated);
+}

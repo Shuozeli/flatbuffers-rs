@@ -1,0 +1,22 @@
+// Written for this repository: references between namespaces, with and without
+// includes.
+include "go_included.fbs";
+
+namespace Corner;
+table Near { v:float = nan; }
+/// Uses types of parent, child, sibling and global namespaces.
+table User {
+  near:Near; color:Far.Away.Color = Green; point:Far.Away.Point; thing:Far.Away.Thing;
+  pick:Far.Away.Pick; things:[Far.Away.Thing]; points:[Far.Away.Point]; colors:[Far.Away.Color];
+  bare:Bare; bare_struct:BareStruct; bare_table:BareTable; bare_tables:[BareTable]; builder:Builder;
+  bares:[Bare]; bare_structs:[BareStruct];
+}
+struct Mixed { p:Far.Away.Point; b:BareStruct; c:Far.Away.Color; }
+union Global { BareTable, Near, Corner.Far.Away.Thing }
+
+namespace Corner.Sibling_ns;
+table Cousin { user:Corner.User; near:[Corner.Near]; g:Corner.Global; m:Corner.Mixed; }
+
+namespace;
+table Top { cousin:Corner.Sibling_ns.Cousin; b:BareTable; t:Top; g:Corner.Global; }
+root_type Top;

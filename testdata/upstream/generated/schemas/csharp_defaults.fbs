@@ -1,0 +1,53 @@
+// Written for this project, not copied from upstream.
+enum Big : ulong { Zero, Mid = 9223372036854775808, Max = 18446744073709551615 }
+enum BigFlags : ulong (bit_flags) { first, last = 63 }
+enum Neg : long { Min = -9223372036854775808, None = 0, Max = 9223372036854775807 }
+enum Flag8 : ubyte (bit_flags) { a = 1, b = 7 }
+enum Flag0 : uint (bit_flags) { z = 31 }
+enum NoZero : int { q = 4, r = 9 }
+table Defaults {
+  f_nan:float = nan;
+  f_nnan:float = -nan;
+  f_inf:float = inf;
+  f_pinf:float = +inf;
+  f_ninf:float = -inf;
+  f_infinity:float = infinity;
+  d_nan:double = nan;
+  d_inf:double = +infinity;
+  d_ninf:double = -infinity;
+  f:float = 3.14;
+  f_exp:float = 1.5e-7;
+  f_int:float = 3;
+  f_neg:float = -0.5;
+  d:double = 3.1415926535897932384626433;
+  d_big:double = 1e300;
+  d_max:double = 1.7976931348623157e308;
+  d_min:double = 5e-324;
+  f_big:float = 1e40;
+  b:bool = true;
+  b0:bool = 0;
+  b2:bool = false;
+  i8:byte = -128;
+  u8:ubyte = 255;
+  i16:short = -32768;
+  u16:ushort = 65535;
+  i32:int = -2147483648;
+  u32:uint = 4294967295;
+  i64:long = -9223372036854775808;
+  u64:ulong = 18446744073709551615;
+  hex:int = 0xff;
+  big:Big = Max;
+  big0:Big;
+  bf:BigFlags = last;
+  bf0:BigFlags;
+  neg:Neg = Min;
+  neg0:Neg = None;
+  f8:Flag8 = 130;
+  f80:Flag8;
+  fl0:Flag0;
+  nz:NoZero = r;
+}
+table EmptyVectors { e:[NoZero]; b8:[Flag8]; bigs:[Big]; }
+table Empty {}
+table AllDeprecated { a:int (deprecated); b:string (deprecated); }
+root_type Empty;

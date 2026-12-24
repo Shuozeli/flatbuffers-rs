@@ -1,0 +1,6 @@
+--swift
+--gen-all
+--gen-mutable
+--gen-object-api
+--gen-json-emit
+generated/schemas/swift_corner_cases.fbs

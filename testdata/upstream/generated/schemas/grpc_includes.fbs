@@ -1,0 +1,10 @@
+// Written for this repository; not one of upstream's schemas.
+// Message types from an included file, which has a service, too.
+include "grpc_sub/shared_types.fbs";
+namespace Outer;
+table Own { x:int; }
+rpc_service OuterService {
+  Call(Shared.Types.SharedRequest):Own;
+  Stream(Own):Shared.Types.SharedResponse (streaming: "server");
+  Plain(Own):Own (streaming: "client");
+}

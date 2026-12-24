@@ -1,0 +1,5 @@
+--cpp
+--gen-object-api
+--gen-mutable
+generated/schemas/cpp_offset64.fbs
+generated/schemas/cpp_union_types.fbs

@@ -1,0 +1,11 @@
+--java
+--gen-all
+--gen-object-api
+--gen-nullable
+--gen-generated
+--java-checkerframework
+--object-prefix
+My
+--object-suffix
+Object
+generated/schemas/java_kotlin_corner.fbs

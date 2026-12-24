@@ -1,0 +1,8 @@
+// Not from upstream: JSON corner cases, written by us.
+{
+  name: "h\xff\xE2\x82\xAC",
+  names: ["é", "\u0001\x7f\"\\/\n", "日本 😎", "\xe2\x82"],
+  flex: { a: [1, 2.5, "é\xff", nan, 0x10, 99999999999999999999, -inf, true, null], "b c": "x", flex: { flex: [] } },
+  nested: { x: 5 },
+  ts: [{ name: "\xff", flex: 5 }, { name: "\x80", flex: null }, { name: "z", flex: "text" }],
+}

@@ -1,0 +1,5 @@
+--python
+--grpc
+--gen-onefile
+--grpc-python-typed-handlers
+generated/schemas/grpc_includes.fbs

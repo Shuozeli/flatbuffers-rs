@@ -1,0 +1,4 @@
+--java
+--gen-mutable
+--gen-object-api
+arrays_test.fbs

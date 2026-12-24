@@ -1,0 +1,4 @@
+--java
+--java-primitive-has-method
+--gen-object-api
+optional_scalars.fbs

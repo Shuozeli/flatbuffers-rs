@@ -1,0 +1,4 @@
+// Written for this project, not copied from upstream.
+include "csharp_included.fbs";
+namespace Main.Inner;
+table Other { shared:Shared.Types2.V1Beta.Shared_Table; }

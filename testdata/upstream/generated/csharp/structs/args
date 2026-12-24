@@ -1,0 +1,5 @@
+--csharp
+--gen-object-api
+--gen-mutable
+--gen-onefile
+generated/schemas/csharp_structs.fbs

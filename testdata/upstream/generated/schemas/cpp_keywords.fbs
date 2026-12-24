@@ -1,0 +1,9 @@
+// Written for this project, not copied from upstream.
+namespace class.default.NULL;
+enum enum : ubyte { alignas, asm, int_, EOF, NONE, template, max }
+struct struct { typedef:int; this:float; nullptr:[int:2]; }
+union union { delete, table_, const: struct, while: string }
+table delete { new:int; operator:string; register:[string]; co_await:struct; union:union; unions:[union]; virtual:enum = asm; signed:delete; }
+table table_ { private:bool; public:[delete]; verifier:int; _fbb:int; o:int; type:int; builder_:int; Verify:int; }
+table Case { camelCase:int; PascalCase:string; snake_case_name:[int]; under_:int; _lead:int; a1b2:int; ABC:int; type_type:int; my_type:union; }
+root_type delete;

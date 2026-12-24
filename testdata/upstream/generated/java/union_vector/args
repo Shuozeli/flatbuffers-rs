@@ -1,0 +1,5 @@
+--java
+--reflect-names
+--gen-mutable
+--gen-object-api
+union_vector/union_vector.fbs

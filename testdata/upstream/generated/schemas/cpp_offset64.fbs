@@ -1,0 +1,14 @@
+// Written for this project, not copied from upstream.
+namespace Wide;
+struct Leaf { a:int; b:double; }
+struct KLeaf { a:int (key); }
+enum Kind : ushort { a, b }
+table Inner { v:[ubyte] (vector64); }
+table Root {
+  near:string; far:string (offset64); fs:string (offset64, shared); fr:string (offset64, required); a:[ubyte] (vector64); b:[int] (offset64); c:[Leaf] (vector64); d:[Leaf] (offset64);
+  n:int; n64:[ubyte] (vector64, nested_flatbuffer: "Root"); fa:[ubyte] (vector64, force_align: 32); k:[ushort] (vector64); kk:[KLeaf] (vector64); bo:[bool] (vector64); fl:[double] (vector64); last:[int]; self:[Root];
+  fd:string = "far default" (offset64); de:[int] = [] (offset64); od:[ubyte] (vector64, deprecated);
+  ko:[KLeaf] (offset64); b1:[byte] (offset64);
+}
+root_type Root;
+file_identifier "WIDE";

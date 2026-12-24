@@ -1,0 +1,7 @@
+// Written for this project, not copied from upstream.
+namespace Opt;
+enum E : byte { X, Y }
+table O { e:E = null; b:bool = null; f:float = null; d:double = null; u:ulong = null; s:ushort = null; i:int = null; plain:int; optional_:byte = null; }
+file_identifier "OPTI";
+file_extension "opt";
+root_type O;

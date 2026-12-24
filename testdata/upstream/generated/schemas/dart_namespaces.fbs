@@ -1,0 +1,27 @@
+// Written for this project, not copied from upstream.
+namespace structs.dart_ns;
+enum Kind : ushort { K0, K1 }
+union U { T, other.Third }
+/// A struct.
+struct Inner { a:byte; k:Kind; d:double; b:bool; }
+struct Aligned (force_align: 16) { a:byte; inner:Inner; last:short; }
+struct Deep { one:byte; al:Aligned; two:byte; }
+struct Keyed { id:uint (key); v:float; }
+/// A table.
+///
+///   With more lines.
+table T {
+  /// field
+ deep:Deep; aligned:[Aligned]; keyed:[Keyed]; required_s:Keyed (required); u:U; k:Kind; ks:[Kind]; self:T; selfs:[T]; dep:int (deprecated); after:string; in:int; class:[string]; }
+namespace structs;
+union V { structs.dart_ns.T, Parent }
+table Parent { t:structs.dart_ns.T; k:structs.dart_ns.Kind; u:structs.dart_ns.U; v:V; }
+namespace other;
+table Third { x:int; }
+namespace structs.dart_ns.child1Ns;
+union W { Parent2, structs.dart_ns.child1Ns.Child }
+table Child { v:W; }
+table Parent2 { x:int; }
+namespace;
+union X { NoNs, structs.dart_ns.child1Ns.Child, structs.dart_ns.T }
+table NoNs { c:structs.dart_ns.child1Ns.Child; v:structs.V; w:X; }

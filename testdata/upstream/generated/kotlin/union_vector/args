@@ -1,0 +1,4 @@
+--kotlin
+--gen-jvmstatic
+--gen-onefile
+union_vector/union_vector.fbs

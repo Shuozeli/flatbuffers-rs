@@ -1,0 +1,3 @@
+--csharp
+--gen-object-api
+optional_scalars.fbs

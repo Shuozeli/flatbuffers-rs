@@ -1,0 +1,4 @@
+--cpp
+--grpc
+--keep-prefix
+generated/schemas/grpc_includes.fbs

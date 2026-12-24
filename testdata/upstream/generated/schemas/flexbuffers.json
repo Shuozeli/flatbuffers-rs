@@ -1,0 +1,7 @@
+// Not from upstream: a corner case for --flexbuffers, written by us.
+{
+  "text": "a€\x7f\u0001", 'single': 'x', "b c": "x", c: null, "": 1,
+  numbers: [0, -5, +7, 010, 0x10, 127, 128, 255, 256, 65536, 4294967296, 18446744073709551615, 99999999999999999999],
+  floats: [1.5, 0.1, 0x1p3, 1e400, nan, -inf, .5, 5.],
+  nested: [true, false, {}, [], { text: "x", floats: [1, 2, 3,] }],
+}

@@ -1,0 +1,17 @@
+--cpp
+--scoped-enums
+--reflect-types
+--cpp-field-case-style
+upper
+--cpp-include
+first.h
+--include-prefix
+a/b
+--filename-suffix
+_s
+--filename-ext
+hpp
+generated/schemas/cpp_keywords.fbs
+generated/schemas/cpp_deep.fbs
+generated/schemas/cpp_no_namespace.fbs
+generated/schemas/cpp_text.fbs

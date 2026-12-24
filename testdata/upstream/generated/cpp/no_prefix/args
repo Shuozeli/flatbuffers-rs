@@ -1,0 +1,7 @@
+--cpp
+--no-prefix
+--no-includes
+--keep-prefix
+--no-cpp-direct-copy
+--cpp-minify-enums
+evolution_test/evolution_v2.fbs

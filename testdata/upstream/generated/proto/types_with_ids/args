@@ -1,0 +1,5 @@
+--proto
+--keep-proto-id
+--proto-id-gap
+nop
+generated/schemas/proto/types.proto

@@ -1,0 +1,15 @@
+// Written for this repository; not one of upstream's schemas.
+// Names that are keywords in some language.
+namespace def.import.class;
+table lambda { a:int; }
+table None { b:int; }
+table exec { c:int; }
+table print { d:int; }
+rpc_service return {
+  for(lambda):None;
+  while(None):lambda (streaming: "bidi");
+  async(exec):print (streaming: "server");
+  switch(print):exec (streaming: "client");
+  _private_x(exec):exec;
+  Get__HTTPMax_x2Y(exec):exec;
+}

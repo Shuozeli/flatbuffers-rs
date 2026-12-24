@@ -1,0 +1,3 @@
+--dart
+--gen-object-api
+generated/schemas/dart_namespaces.fbs

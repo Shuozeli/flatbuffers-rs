@@ -1,0 +1,5 @@
+--proto
+--keep-proto-id
+--proto-namespace-suffix
+a.b
+generated/schemas/proto/groups.proto

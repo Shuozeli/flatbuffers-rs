@@ -1,0 +1,8 @@
+// Written for this project, not copied from upstream.
+namespace UT;
+table A { a:int; } table B { b:string; } struct P { x:int; }
+union Bytes : byte { A = -1, B = 100 }
+union Longs : ulong { A = 1, B = 5000000000, P }
+union Shorts : ushort { A, B, s: string, P }
+table T { b:Bytes; l:Longs; s:Shorts (required); bv:[Bytes]; lv:[Longs]; sv:[Shorts]; }
+root_type T;

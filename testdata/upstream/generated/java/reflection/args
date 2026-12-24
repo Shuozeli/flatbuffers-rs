@@ -1,0 +1,4 @@
+-j
+--java-package-prefix
+com.google.flatbuffers
+reflection/reflection.fbs

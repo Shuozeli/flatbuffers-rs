@@ -1,0 +1,8 @@
+// Written by the flatc-rs authors: names that are Kotlin keywords.
+namespace pkg.data;
+enum Kind : int { value, Any, object, Default, final_ }
+enum Many : ubyte { fun, val, when, None }
+table Words { int:int; package_:int; in:int; is:int; val:int; fun:string; type:int; value:int; as:[int]; when:float; Any:int; }
+struct Fun { in:int; val:float; }
+table Other { val_type:byte; w:Words; ws:[Words]; f:Fun; fs:[Fun]; k:Kind; ks:[Kind]; when:[Many]; }
+root_type Other;

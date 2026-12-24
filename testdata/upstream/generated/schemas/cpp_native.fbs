@@ -1,0 +1,26 @@
+// Written for this project, not copied from upstream.
+native_include "native.h";
+namespace Nat;
+enum Kind : int { a, b }
+struct Vec3 (native_type: "math::Vec3") { x:float; y:float; z:float; }
+struct Vec3b (native_type: "math::Vec3", native_type_pack_name: "Special") { x:float; y:float; z:float; }
+struct Plain { a:int; k:Kind; }
+union NU { Native, Alloc, Vec3, s: string, Plain }
+table Native (native_type: "nat::Native") { a:int; s:string; v:[Vec3]; }
+table Alloc (native_custom_alloc: "my_alloc") { a:int; v:Plain; }
+table User {
+  v:Vec3; vi:Vec3 (native_inline); vb:Vec3b; vbi:Vec3b (native_inline); p:Plain; pi:Plain (native_inline);
+  vs:[Vec3]; vbs:[Vec3b]; ps:[Plain]; n:Native; ns:[Native]; nis:[Native] (native_inline); a:Alloc; as:[Alloc]; asi:[Alloc] (native_inline);
+  nd:Vec3 (native_inline, native_default: "math::Vec3(1,2,3)"); ndi:int = 3 (native_default: "kSome"); ndp:Plain (native_default: "nullptr");
+  sp:Plain (cpp_ptr_type: "std::shared_ptr"); dp:Alloc (cpp_ptr_type: "default_ptr_type"); np:Alloc (cpp_ptr_type: "naked"); vsp:[Alloc] (cpp_ptr_type: "std::shared_ptr");
+  vnp:[Alloc] (cpp_ptr_type: "naked");
+  str:string (cpp_str_type: "my::String"); strf:string (cpp_str_type: "my::View", cpp_str_flex_ctor); strs:[string] (cpp_str_type: "my::String");
+  strq:string (cpp_str_type: "my::String", required);
+  h:ulong (hash: "fnv1a_64", cpp_type: "Alloc"); hu:ulong (hash: "fnv1a_64", cpp_type: "Alloc", cpp_ptr_type: "std::unique_ptr", cpp_ptr_type_get: ".get()");
+  hn:uint (hash: "fnv1_32", cpp_type: "Alloc", cpp_ptr_type: "naked"); hs:[ulong] (hash: "fnv1_64", cpp_type: "Alloc", cpp_ptr_type: "naked");
+  hus:[ulong] (hash: "fnv1_64", cpp_type: "Alloc", cpp_ptr_type: "std::shared_ptr"); hd:[ulong] (hash: "fnv1_64", cpp_type: "Alloc", cpp_ptr_type: "default_ptr_type");
+  hg:uint (hash: "fnv1_32", cpp_type: "Alloc", cpp_ptr_type: "my::weak", cpp_ptr_type_get: ".lock().get()");
+  hdef:uint (hash: "fnv1_32", cpp_type: "Alloc", native_default: "nullptr");
+  un:NU; uns:[NU];
+}
+root_type User;

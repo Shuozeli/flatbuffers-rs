@@ -1,0 +1,5 @@
+--swift
+--gen-mutable
+--gen-object-api
+--gen-json-emit
+arrays_test.fbs

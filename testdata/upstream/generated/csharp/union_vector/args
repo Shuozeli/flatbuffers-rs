@@ -1,0 +1,11 @@
+--csharp
+--gen-object-api
+--gen-onefile
+--cs-gen-json-serializer
+--filename-suffix
+_all
+--object-prefix
+Api
+--object-suffix
+Obj
+union_vector/union_vector.fbs

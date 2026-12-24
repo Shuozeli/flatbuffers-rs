@@ -1,0 +1,5 @@
+--kotlin
+--gen-all
+--gen-mutable
+--reflect-names
+generated/schemas/java_kotlin_corner.fbs
