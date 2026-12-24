@@ -1,7 +1,9 @@
 pub mod buf_reader;
 pub mod resolved;
 
-use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 // ---------------------------------------------------------------------------
 // BaseType enum
@@ -147,16 +149,40 @@ impl BaseType {
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Span {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub file: Option<String>,
+    /// Shared, since every declaration in a file has it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_file",
+        deserialize_with = "deserialize_file"
+    )]
+    pub file: Option<Arc<str>>,
     pub line: u32,
     pub col: u32,
 }
 
 impl Span {
-    pub fn new(file: Option<String>, line: u32, col: u32) -> Self {
-        Self { file, line, col }
+    pub fn new(file: Option<impl Into<Arc<str>>>, line: u32, col: u32) -> Self {
+        Self {
+            file: file.map(Into::into),
+            line,
+            col,
+        }
     }
+}
+
+fn serialize_file<S: Serializer>(
+    file: &Option<Arc<str>>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    file.as_deref().serialize(serializer)
+}
+
+fn deserialize_file<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Arc<str>>, D::Error> {
+    let file = Option::<String>::deserialize(deserializer)?;
+    Ok(file.map(Into::into))
 }
 
 // ---------------------------------------------------------------------------
@@ -237,6 +263,12 @@ impl Attributes {
             .find(|e| e.key.as_deref() == Some(key))
             .and_then(|e| e.value.as_deref())
     }
+}
+
+/// The text of an attribute value, which has quotes if it is a string.
+pub fn unquoted(value: &str) -> &str {
+    let inner = value.strip_prefix('"').and_then(|v| v.strip_suffix('"'));
+    inner.unwrap_or(value)
 }
 
 // ---------------------------------------------------------------------------
@@ -586,4 +618,8 @@ pub struct Schema {
 
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fbs_files: Vec<SchemaFile>,
+
+    /// The names in `attribute` statements.
+    #[serde(skip)]
+    pub declared_attributes: Vec<String>,
 }

@@ -242,7 +242,7 @@ inline bool operator!=(const {{NAME}}Union &lhs, const {{NAME}}Union &rhs) {
             self.code
                 .add("inline const char *EnumName{{ENUM_NAME}}({{ENUM_NAME}} e) {");
             self.code.add("  switch (e) {");
-            for val in &def.vals {
+            for val in def.distinct_vals() {
                 let label = self.enum_val_use(def, val);
                 let name = escape(&val.name);
                 self.code
@@ -258,7 +258,7 @@ inline bool operator!=(const {{NAME}}Union &lhs, const {{NAME}}Union &rhs) {
             distance + 2
         ));
         let mut previous = min;
-        for val in &def.vals {
+        for val in def.distinct_vals() {
             for _ in 1..def.distance(previous, val) {
                 self.code.add("    \"\",");
             }

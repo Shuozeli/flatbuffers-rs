@@ -1,7 +1,9 @@
+use std::borrow::Cow;
+
 use crate::error::{ParseError, Result};
 
 /// Token kind produced by the FBS tokenizer.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TokenKind {
     /// Identifier (includes keywords like `table`, `enum`, `true`, `false`, `nan`, `inf`, etc.)
     Ident,
@@ -60,16 +62,16 @@ impl std::fmt::Display for TokenKind {
 
 /// A token with its text and source location.
 #[derive(Debug, Clone)]
-pub struct Token {
+pub struct Token<'src> {
     pub kind: TokenKind,
-    /// The raw text content of the token.
+    /// The raw text content of the token, a part of the source if possible.
     /// For StringLit: content between quotes (escape sequences preserved).
     /// For DocComment: text after `///` prefix.
     /// For Ident: the identifier text.
     /// For IntLit/FloatLit: the numeric text.
     /// For symbols: the symbol character.
     /// For Eof: empty string.
-    pub text: String,
+    pub text: Cow<'src, str>,
     /// 1-based line number.
     pub line: u32,
     /// 1-based column number.
@@ -77,9 +79,16 @@ pub struct Token {
 }
 
 /// Tokenize FBS source into a vector of tokens.
-pub fn tokenize(source: &str) -> Result<Vec<Token>> {
-    let mut tokenizer = Tokenizer::new(source);
-    tokenizer.tokenize()
+pub fn tokenize(source: &str) -> Result<Vec<Token<'_>>> {
+    tokenize_bytes(source.as_bytes())
+}
+
+/// Tokenize FBS source that is UTF-8 except perhaps in comments. Other bytes in
+/// a doc comment become U+FFFD.
+pub fn tokenize_bytes(source: &[u8]) -> Result<Vec<Token<'_>>> {
+    const BYTE_ORDER_MARK: &[u8] = b"\xef\xbb\xbf";
+    let source = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
+    Tokenizer::new(source).tokenize()
 }
 
 struct Tokenizer<'src> {
@@ -90,23 +99,24 @@ struct Tokenizer<'src> {
 }
 
 impl<'src> Tokenizer<'src> {
-    fn new(source: &'src str) -> Self {
+    fn new(source: &'src [u8]) -> Self {
         Self {
-            source: source.as_bytes(),
+            source,
             pos: 0,
             line: 1,
             col: 1,
         }
     }
 
-    fn tokenize(&mut self) -> Result<Vec<Token>> {
-        let mut tokens = Vec::new();
+    fn tokenize(&mut self) -> Result<Vec<Token<'src>>> {
+        // Few tokens are shorter, together with the space around them.
+        let mut tokens = Vec::with_capacity(self.source.len() / 4 + 1);
         loop {
             self.skip_whitespace_and_comments();
             if self.pos >= self.source.len() {
                 tokens.push(Token {
                     kind: TokenKind::Eof,
-                    text: String::new(),
+                    text: Cow::Borrowed(""),
                     line: self.line,
                     col: self.col,
                 });
@@ -184,7 +194,7 @@ impl<'src> Tokenizer<'src> {
         }
     }
 
-    fn next_token(&mut self) -> Result<Token> {
+    fn next_token(&mut self) -> Result<Token<'src>> {
         let line = self.line;
         let col = self.col;
         let ch = self.source[self.pos];
@@ -196,127 +206,37 @@ impl<'src> Tokenizer<'src> {
             self.advance(); // /
             let start = self.pos;
             self.skip_line();
-            let text = std::str::from_utf8(&self.source[start..self.pos])
-                .map_err(|_| ParseError::InvalidUtf8(start))?;
             return Ok(Token {
                 kind: TokenKind::DocComment,
-                text: text.to_string(),
+                text: String::from_utf8_lossy(&self.source[start..self.pos]),
                 line,
                 col,
             });
         }
 
-        // Symbols
-        match ch {
-            b'{' => {
-                self.advance();
-                return Ok(Token {
-                    kind: TokenKind::LBrace,
-                    text: "{".into(),
-                    line,
-                    col,
-                });
-            }
-            b'}' => {
-                self.advance();
-                return Ok(Token {
-                    kind: TokenKind::RBrace,
-                    text: "}".into(),
-                    line,
-                    col,
-                });
-            }
-            b'(' => {
-                self.advance();
-                return Ok(Token {
-                    kind: TokenKind::LParen,
-                    text: "(".into(),
-                    line,
-                    col,
-                });
-            }
-            b')' => {
-                self.advance();
-                return Ok(Token {
-                    kind: TokenKind::RParen,
-                    text: ")".into(),
-                    line,
-                    col,
-                });
-            }
-            b'[' => {
-                self.advance();
-                return Ok(Token {
-                    kind: TokenKind::LBracket,
-                    text: "[".into(),
-                    line,
-                    col,
-                });
-            }
-            b']' => {
-                self.advance();
-                return Ok(Token {
-                    kind: TokenKind::RBracket,
-                    text: "]".into(),
-                    line,
-                    col,
-                });
-            }
-            b':' => {
-                self.advance();
-                return Ok(Token {
-                    kind: TokenKind::Colon,
-                    text: ":".into(),
-                    line,
-                    col,
-                });
-            }
-            b';' => {
-                self.advance();
-                return Ok(Token {
-                    kind: TokenKind::Semicolon,
-                    text: ";".into(),
-                    line,
-                    col,
-                });
-            }
-            b',' => {
-                self.advance();
-                return Ok(Token {
-                    kind: TokenKind::Comma,
-                    text: ",".into(),
-                    line,
-                    col,
-                });
-            }
-            b'=' => {
-                self.advance();
-                return Ok(Token {
-                    kind: TokenKind::Eq,
-                    text: "=".into(),
-                    line,
-                    col,
-                });
-            }
-            b'+' => {
-                self.advance();
-                return Ok(Token {
-                    kind: TokenKind::Plus,
-                    text: "+".into(),
-                    line,
-                    col,
-                });
-            }
-            b'-' => {
-                self.advance();
-                return Ok(Token {
-                    kind: TokenKind::Minus,
-                    text: "-".into(),
-                    line,
-                    col,
-                });
-            }
-            _ => {}
+        let symbol = match ch {
+            b'{' => Some((TokenKind::LBrace, "{")),
+            b'}' => Some((TokenKind::RBrace, "}")),
+            b'(' => Some((TokenKind::LParen, "(")),
+            b')' => Some((TokenKind::RParen, ")")),
+            b'[' => Some((TokenKind::LBracket, "[")),
+            b']' => Some((TokenKind::RBracket, "]")),
+            b':' => Some((TokenKind::Colon, ":")),
+            b';' => Some((TokenKind::Semicolon, ";")),
+            b',' => Some((TokenKind::Comma, ",")),
+            b'=' => Some((TokenKind::Eq, "=")),
+            b'+' => Some((TokenKind::Plus, "+")),
+            b'-' => Some((TokenKind::Minus, "-")),
+            _ => None,
+        };
+        if let Some((kind, text)) = symbol {
+            self.advance();
+            return Ok(Token {
+                kind,
+                text: text.into(),
+                line,
+                col,
+            });
         }
 
         // String literal
@@ -354,7 +274,7 @@ impl<'src> Tokenizer<'src> {
         })
     }
 
-    fn read_ident(&mut self, line: u32, col: u32) -> Result<Token> {
+    fn read_ident(&mut self, line: u32, col: u32) -> Result<Token<'src>> {
         let start = self.pos;
         while self.pos < self.source.len()
             && (self.source[self.pos].is_ascii_alphanumeric() || self.source[self.pos] == b'_')
@@ -365,7 +285,7 @@ impl<'src> Tokenizer<'src> {
             .map_err(|_| ParseError::InvalidUtf8(start))?;
         Ok(Token {
             kind: TokenKind::Ident,
-            text: text.to_string(),
+            text: text.into(),
             line,
             col,
         })
@@ -373,7 +293,7 @@ impl<'src> Tokenizer<'src> {
 
     /// Read the rest of a number such as `0x1.8p3`, whose integer digits from
     /// `start` are read. The token has the value in decimal.
-    fn read_hex_float(&mut self, start: usize, line: u32, col: u32) -> Result<Token> {
+    fn read_hex_float(&mut self, start: usize, line: u32, col: u32) -> Result<Token<'src>> {
         let invalid = || ParseError::SyntaxError {
             line: line as usize,
             column: col as usize,
@@ -414,13 +334,13 @@ impl<'src> Tokenizer<'src> {
         let value = mantissa * 2f64.powi(half) * 2f64.powi(exponent - half);
         Ok(Token {
             kind: TokenKind::FloatLit,
-            text: format!("{value:?}"),
+            text: format!("{value:?}").into(),
             line,
             col,
         })
     }
 
-    fn read_number(&mut self, line: u32, col: u32) -> Result<Token> {
+    fn read_number(&mut self, line: u32, col: u32) -> Result<Token<'src>> {
         let start = self.pos;
         let mut is_float = false;
 
@@ -440,7 +360,7 @@ impl<'src> Tokenizer<'src> {
                 .map_err(|_| ParseError::InvalidUtf8(start))?;
             return Ok(Token {
                 kind: TokenKind::IntLit,
-                text: text.to_string(),
+                text: text.into(),
                 line,
                 col,
             });
@@ -511,13 +431,13 @@ impl<'src> Tokenizer<'src> {
             } else {
                 TokenKind::IntLit
             },
-            text: text.to_string(),
+            text: text.into(),
             line,
             col,
         })
     }
 
-    fn read_string(&mut self, line: u32, col: u32) -> Result<Token> {
+    fn read_string(&mut self, line: u32, col: u32) -> Result<Token<'src>> {
         let quote = self.advance(); // opening quote
         let mut content = String::new();
 
@@ -608,7 +528,7 @@ impl<'src> Tokenizer<'src> {
 
         Ok(Token {
             kind: TokenKind::StringLit,
-            text: content,
+            text: content.into(),
             line,
             col,
         })
@@ -733,7 +653,7 @@ mod tests {
         let tokens = tokenize(source).unwrap();
 
         // Assert
-        let texts: Vec<_> = tokens.iter().map(|token| token.text.as_str()).collect();
+        let texts: Vec<_> = tokens.iter().map(|token| token.text.as_ref()).collect();
         assert_eq!(texts, [" b", "table", ""]);
     }
 

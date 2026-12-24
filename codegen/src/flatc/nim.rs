@@ -119,6 +119,10 @@ pub(super) fn generate(idl: &Idl<'_>) -> Result<Vec<GeneratedFile>, CodeGenError
     };
     let mut files = Vec::new();
     for def in bfbs::sorted_enums(idl) {
+        if let Some(val) = def.repeated_val() {
+            let reason = format!("value '{}' has the number of another value", val.name);
+            return Err(unsupported(&def.def, &reason));
+        }
         generator.gen_enum(def);
         files.push(generator.save(&def.def));
     }

@@ -295,7 +295,7 @@ impl<'a> Generator<'a> {
             ")\n\nvar EnumNames{} = map[{name}]string{{\n",
             def.name()
         ));
-        for val in &def.vals {
+        for val in def.distinct_vals() {
             self.code.push_str(&format!(
                 "\t{}: {}\"{}\",\n",
                 self.namer.enum_variant(def, val),

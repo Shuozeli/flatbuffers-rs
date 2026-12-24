@@ -1,4 +1,6 @@
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -292,6 +294,7 @@ fn resolve_files_with<F: SchemaFileSystem>(
         parsed_files: Vec::new(),
         dependencies: HashMap::new(),
         seen: HashSet::new(),
+        contents: HashMap::new(),
     };
 
     // Parse each input file and its transitive includes.
@@ -376,7 +379,13 @@ pub fn compile_virtual(
 pub(crate) trait SchemaFileSystem {
     fn canonicalize(&self, path: &Path) -> io::Result<PathBuf>;
     fn exists(&self, path: &Path) -> bool;
-    fn read_to_string(&self, path: &Path) -> io::Result<String>;
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>>;
+
+    /// Whether an include can only find files below the directory of the
+    /// including file and the include paths.
+    fn confines_includes(&self) -> bool {
+        false
+    }
 
     /// The path of a file that is known under `name` wherever it is included
     /// from.
@@ -396,8 +405,8 @@ impl SchemaFileSystem for NativeFileSystem {
         path.exists()
     }
 
-    fn read_to_string(&self, path: &Path) -> io::Result<String> {
-        std::fs::read_to_string(path)
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+        std::fs::read(path)
     }
 }
 
@@ -436,6 +445,10 @@ impl VirtualFileSystem {
 }
 
 impl SchemaFileSystem for VirtualFileSystem {
+    fn confines_includes(&self) -> bool {
+        true
+    }
+
     fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
         let normalized = normalize_virtual_path(path)
             .map_err(|reason| io::Error::new(io::ErrorKind::InvalidInput, reason))?;
@@ -455,12 +468,12 @@ impl SchemaFileSystem for VirtualFileSystem {
             .is_some_and(|normalized| self.files.contains_key(&normalized))
     }
 
-    fn read_to_string(&self, path: &Path) -> io::Result<String> {
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
         let normalized = normalize_virtual_path(path)
             .map_err(|reason| io::Error::new(io::ErrorKind::InvalidInput, reason))?;
         self.files
             .get(&normalized)
-            .cloned()
+            .map(|source| source.clone().into_bytes())
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "virtual file not found"))
     }
 }
@@ -529,6 +542,8 @@ pub(crate) struct IncludeResolver<'a, F> {
     /// Canonical paths of files already parsed or being parsed. Files may
     /// include each other, so a file is entered here before its includes.
     pub seen: HashSet<PathBuf>,
+    /// The parsed files by name and contents.
+    pub contents: HashMap<(OsString, Vec<u8>), PathBuf>,
 }
 
 /// Maximum include depth to prevent stack overflow from deep include chains.
@@ -563,20 +578,28 @@ impl<F: SchemaFileSystem> IncludeResolver<'_, F> {
         }
 
         // Read and parse.
-        let source =
-            self.file_system
-                .read_to_string(&canonical)
-                .map_err(|e| CompilerError::IoError {
-                    path: canonical.clone(),
-                    source: e,
-                })?;
+        let source = self
+            .file_system
+            .read(&canonical)
+            .map_err(|e| CompilerError::IoError {
+                path: canonical.clone(),
+                source: e,
+            })?;
 
         let parser =
-            FbsParser::new(&source).with_file_name(canonical.to_string_lossy().to_string());
+            FbsParser::from_bytes(&source).with_file_name(canonical.to_string_lossy().to_string());
         let output = parser.parse().map_err(|e| CompilerError::ParseError {
             file: canonical.clone(),
             message: e.to_string(),
         })?;
+
+        // Like upstream, a file with the name and the contents of an earlier one
+        // is that file, wherever it is.
+        let name = canonical.file_name().unwrap_or_default().to_os_string();
+        match self.contents.entry((name, source)) {
+            Entry::Occupied(earlier) => return Ok(earlier.get().clone()),
+            Entry::Vacant(entry) => entry.insert(canonical.clone()),
+        };
 
         // Recursively resolve includes.
         let mut dependencies = Vec::new();
@@ -588,14 +611,18 @@ impl<F: SchemaFileSystem> IncludeResolver<'_, F> {
                 let dependency =
                     self.resolve_file(&include_path, &include_opened_path, depth + 1)?;
                 includes.push((
-                    dependency.to_string_lossy().to_string(),
+                    include_opened_path,
+                    include_path.to_string_lossy().to_string(),
                     include_name.clone(),
                 ));
                 dependencies.push(dependency);
             }
         }
+        // In the order of the paths that find them, as upstream has them.
         includes.sort_by(|a, b| a.0.cmp(&b.0));
         includes.dedup_by(|a, b| a.0 == b.0);
+        let includes = includes.into_iter().map(|(_, path, name)| (path, name));
+        let includes = includes.collect();
         self.dependencies
             .insert(canonical.clone(), dependencies.clone());
         self.parsed_files.push(ParsedFile {
@@ -638,7 +665,7 @@ impl<F: SchemaFileSystem> IncludeResolver<'_, F> {
             let relative = parent.join(name);
             if self.file_system.exists(&relative) {
                 let directory = from_opened_path.rsplit_once('/').map_or("", |(dir, _)| dir);
-                let resolved = self.validate_no_traversal(name, &relative, parent, from_file)?;
+                let resolved = self.canonical_include(name, &relative, parent, from_file)?;
                 return Ok((resolved, join_opened_path(directory, name)));
             }
         }
@@ -647,7 +674,7 @@ impl<F: SchemaFileSystem> IncludeResolver<'_, F> {
         for path in (0..).map_while(self.include_path) {
             let candidate = path.join(name);
             if self.file_system.exists(&candidate) {
-                let resolved = self.validate_no_traversal(name, &candidate, &path, from_file)?;
+                let resolved = self.canonical_include(name, &candidate, &path, from_file)?;
                 return Ok((resolved, join_opened_path(&posix_path(&path), name)));
             }
         }
@@ -664,12 +691,9 @@ impl<F: SchemaFileSystem> IncludeResolver<'_, F> {
         })
     }
 
-    /// Verify that a resolved include path stays within its search root.
-    ///
-    /// After joining the include name to a search root directory, the canonical
-    /// result must be a descendant of the canonical root. This prevents path
-    /// traversal attacks like `include "../../etc/passwd"`.
-    fn validate_no_traversal(
+    /// The canonical path of an include. If the file system confines includes,
+    /// it must be below a search root, unlike `include "../../secret.fbs"`.
+    fn canonical_include(
         &self,
         include_name: &str,
         resolved: &Path,
@@ -684,6 +708,9 @@ impl<F: SchemaFileSystem> IncludeResolver<'_, F> {
             .file_system
             .canonicalize(resolved)
             .map_err(|_| not_found())?;
+        if !self.file_system.confines_includes() {
+            return Ok(canonical_resolved);
+        }
         let canonical_root = self
             .file_system
             .canonicalize(search_root)
@@ -848,25 +875,21 @@ mod tests {
     }
 
     #[test]
-    fn test_path_traversal_rejected() {
+    fn an_include_can_leave_the_directory_of_its_file() {
+        // Arrange
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("root");
-        let sub = root.join("sub");
-        fs::create_dir_all(&sub).unwrap();
-        let escape_path = dir.path().join("escape.fbs");
-        fs::write(&escape_path, "table Escaped { x:int; }").unwrap();
+        let sub = dir.path().join("sub");
+        fs::create_dir(&sub).unwrap();
+        fs::write(dir.path().join("common.fbs"), "table Common { x:int; }").unwrap();
+        let main = sub.join("main.fbs");
+        fs::write(&main, "include \"../common.fbs\"; table T { c:Common; }").unwrap();
 
-        let fbs_path = sub.join("main.fbs");
-        fs::write(
-            &fbs_path,
-            "include \"../../escape.fbs\";\ntable T { x:int; }",
-        )
-        .unwrap();
+        // Act
+        let result = compile(&[main], &CompilerOptions::default()).unwrap();
 
-        let options = CompilerOptions::default();
-        let error = compile(&[fbs_path], &options).unwrap_err();
-
-        assert!(matches!(error, CompilerError::PathTraversal { .. }));
+        // Assert
+        let names = result.schema.objects.iter().map(|object| &object.name);
+        assert_eq!(names.collect::<Vec<_>>(), ["Common", "T"]);
     }
 
     #[test]
@@ -972,39 +995,26 @@ mod tests {
 
     #[cfg(any(unix, windows))]
     #[test]
-    fn test_symlink_include_outside_root_rejected() {
+    fn an_include_can_be_a_symlink_to_another_directory() {
+        // Arrange
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("root");
         let outside = dir.path().join("outside");
         fs::create_dir(&root).unwrap();
         fs::create_dir(&outside).unwrap();
-        let outside_schema = outside.join("outside.fbs");
-        fs::write(&outside_schema, "table Outside { secret:string; }").unwrap();
+        fs::write(outside.join("outside.fbs"), "table Outside { x:int; }").unwrap();
         if !create_file_symlink(Path::new("../outside/outside.fbs"), &root.join("link.fbs")) {
             return;
         }
-
         let main = root.join("main.fbs");
-        fs::write(
-            &main,
-            "include \"link.fbs\";\ntable Main { value:int; }\nroot_type Main;",
-        )
-        .unwrap();
+        fs::write(&main, "include \"link.fbs\"; table Main { o:Outside; }").unwrap();
 
-        let error = compile(&[main.clone()], &CompilerOptions::default()).unwrap_err();
+        // Act
+        let result = compile(&[main], &CompilerOptions::default()).unwrap();
 
-        match error {
-            CompilerError::PathTraversal {
-                include,
-                resolved,
-                from,
-            } => {
-                assert_eq!(include, "link.fbs");
-                assert_eq!(resolved, fs::canonicalize(outside_schema).unwrap());
-                assert_eq!(from, fs::canonicalize(main).unwrap());
-            }
-            other => panic!("expected path traversal error, got: {other}"),
-        }
+        // Assert
+        let names = result.schema.objects.iter().map(|object| &object.name);
+        assert_eq!(names.collect::<Vec<_>>(), ["Outside", "Main"]);
     }
 
     #[cfg(any(unix, windows))]

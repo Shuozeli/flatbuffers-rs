@@ -276,7 +276,7 @@ pub(crate) fn nested_table_index(
     else {
         return Ok(None);
     };
-    let name = name.trim_matches('"');
+    let name = flatc_rs_schema::unquoted(name);
     schema
         .find_table_in_scope(name, namespace)
         .map(Some)
@@ -301,7 +301,7 @@ pub(crate) struct EnumMember<'a> {
     pub def: &'a ResolvedEnumVal,
 }
 
-/// Enum members sorted by value, as upstream stores them.
+/// Enum members sorted by value, then by name, as upstream stores them.
 pub(crate) fn enum_members(enum_def: &ResolvedEnum) -> Vec<EnumMember<'_>> {
     let mut members: Vec<_> = enum_def
         .values
@@ -313,9 +313,9 @@ pub(crate) fn enum_members(enum_def: &ResolvedEnum) -> Vec<EnumMember<'_>> {
         })
         .collect();
     if enum_def.underlying_type.base_type == BaseType::BASE_TYPE_U_LONG {
-        members.sort_by_key(|m| m.value as u64);
+        members.sort_by(|a, b| (a.value as u64, &a.def.name).cmp(&(b.value as u64, &b.def.name)));
     } else {
-        members.sort_by_key(|m| m.value);
+        members.sort_by(|a, b| (a.value, &a.def.name).cmp(&(b.value, &b.def.name)));
     }
     members
 }

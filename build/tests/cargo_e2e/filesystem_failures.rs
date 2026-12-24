@@ -1,33 +1,22 @@
 use crate::harness::{CargoProject, Fixture};
 
 #[test]
-fn rejects_include_path_traversal_preserves_output_and_recovers() {
+fn tracks_an_include_outside_the_schema_directory() {
     // Arrange
-    let project = CargoProject::new("path-traversal", Fixture::Basic);
-    project.write_file("outside.fbs", "table Outside { secret:string; }\n");
-    project.check().assert_success().assert_build_runs(1);
-    let initial = project.generated("game_generated.rs").checkpoint();
-
-    // Act
+    let project = CargoProject::new("outside-include", Fixture::Basic);
+    project.write_file("outside.fbs", "table Outside { value:int; }\n");
     project.write_schema(
         "shared.fbs",
         "include \"../outside.fbs\";\ntable Shared { value:int; }\n",
     );
-    let escaping = project.check();
-
-    // Assert
-    escaping
-        .assert_error("PathTraversal", &["../outside.fbs", "shared.fbs"])
-        .assert_build_runs(2);
-    initial.assert_unchanged();
+    project.check().assert_success().assert_build_runs(1);
 
     // Act
-    project.restore_schema("shared.fbs");
-    let repaired = project.check();
+    project.write_file("outside.fbs", "table Outside { value:int; other:int; }\n");
+    let changed = project.check();
 
     // Assert
-    repaired.assert_success().assert_build_runs(3);
-    initial.assert_unchanged();
+    changed.assert_success().assert_build_runs(2);
 }
 
 #[test]

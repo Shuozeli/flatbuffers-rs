@@ -378,7 +378,7 @@ impl<'a> JavaGenerator<'a> {
         if def.full_distance() / count < MAX_SPARSENESS && ty != "long" {
             out += "\n  public static final String[] names = { ";
             let mut previous = def.vals.first();
-            for val in &def.vals {
+            for val in def.distinct_vals() {
                 let distance = previous.map_or(0, |previous| def.distance(previous, val));
                 for _ in 1..distance {
                     out += "\"\", ";

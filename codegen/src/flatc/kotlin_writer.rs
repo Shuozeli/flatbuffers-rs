@@ -71,7 +71,7 @@ pub(super) fn has_name_table(def: &EnumDef) -> bool {
 pub(super) fn name_table(def: &EnumDef) -> String {
     let mut names = Vec::new();
     let mut previous = def.vals.first();
-    for val in &def.vals {
+    for val in def.distinct_vals() {
         let distance = previous.map_or(0, |previous| def.distance(previous, val));
         names.extend((1..distance).map(|_| "\"\"".to_string()));
         names.push(format!("\"{}\"", val.name));

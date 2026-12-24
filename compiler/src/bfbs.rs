@@ -77,7 +77,6 @@ pub fn set_project_root(
     }
     schema.fbs_files.sort_by(|a, b| a.filename.cmp(&b.filename));
     for file in &mut schema.fbs_files {
-        file.included_filenames.sort();
         file.filename = file.filename.as_deref().and_then(rename);
         file.included_filenames = file
             .included_filenames
@@ -128,13 +127,31 @@ pub fn serialize_schema_with_options(
 // Legacy helpers (used by deserialization which builds parsed Schema types)
 // ---------------------------------------------------------------------------
 
+fn namespace_and_name(obj: &schema::Object) -> (&str, &str) {
+    let namespace = obj
+        .namespace
+        .as_ref()
+        .and_then(|ns| ns.namespace.as_deref());
+    (namespace.unwrap_or(""), obj.name.as_deref().unwrap_or(""))
+}
+
 fn fully_qualified_obj_name(obj: &schema::Object) -> String {
-    let name = obj.name.as_deref().unwrap_or("");
-    match &obj.namespace {
-        Some(ns) if !ns.namespace.as_deref().unwrap_or("").is_empty() => {
-            format!("{}.{}", ns.namespace.as_deref().unwrap_or(""), name)
+    match namespace_and_name(obj) {
+        ("", name) => name.to_string(),
+        (namespace, name) => [namespace, ".", name].concat(),
+    }
+}
+
+/// Whether `full_name` is the [`fully_qualified_obj_name`] of `obj`.
+fn has_full_name(obj: &schema::Object, full_name: &str) -> bool {
+    match namespace_and_name(obj) {
+        ("", name) => full_name == name,
+        (namespace, name) => {
+            full_name
+                .strip_suffix(name)
+                .and_then(|rest| rest.strip_suffix('.'))
+                == Some(namespace)
         }
-        _ => name.to_string(),
     }
 }
 
@@ -206,10 +223,8 @@ pub fn deserialize_resolved_schema(buf: &[u8]) -> Result<ResolvedSchema, BfbsErr
     let (root_table, root_table_index) = match root.root_table() {
         Some(rt) => {
             let rt_name = rt.name();
-            let found = out_objects.iter().enumerate().find(|(_, obj)| {
-                let fq = fully_qualified_obj_name(obj);
-                fq == rt_name
-            });
+            let mut objects = out_objects.iter().enumerate();
+            let found = objects.find(|(_, obj)| has_full_name(obj, rt_name));
             match found {
                 Some((idx, obj)) => (Some(obj.clone()), Some(idx)),
                 None => {
@@ -235,8 +250,9 @@ pub fn deserialize_resolved_schema(buf: &[u8]) -> Result<ResolvedSchema, BfbsErr
         services: out_services,
         advanced_features,
         fbs_files: out_fbs_files,
+        declared_attributes: Vec::new(),
     };
-    ResolvedSchema::try_from_parsed(&parsed).map_err(BfbsError::Schema)
+    ResolvedSchema::try_from(parsed).map_err(BfbsError::Schema)
 }
 
 /// Deserialize a .bfbs buffer into the legacy parsed schema representation.
@@ -271,7 +287,7 @@ fn resolve_rpc_indices(
                 let fq = fully_qualified_obj_name(req);
                 let idx = objects
                     .iter()
-                    .position(|o| fully_qualified_obj_name(o) == fq)
+                    .position(|o| has_full_name(o, &fq))
                     .ok_or_else(|| BfbsError::UnresolvedReference {
                         context: format!("service '{service_name}' call '{call_name}' request"),
                         target: fq,
@@ -286,7 +302,7 @@ fn resolve_rpc_indices(
                 let fq = fully_qualified_obj_name(resp);
                 let idx = objects
                     .iter()
-                    .position(|o| fully_qualified_obj_name(o) == fq)
+                    .position(|o| has_full_name(o, &fq))
                     .ok_or_else(|| BfbsError::UnresolvedReference {
                         context: format!("service '{service_name}' call '{call_name}' response"),
                         target: fq,
@@ -716,6 +732,7 @@ mod tests {
             services: vec![],
             advanced_features: schema::AdvancedFeatures(0),
             fbs_files: vec![],
+            declared_attributes: Vec::new(),
         };
         let buf = serialize_schema(&schema).expect("serialize schema");
         assert!(buf.len() >= 8, "buffer too small: {} bytes", buf.len());
@@ -771,6 +788,7 @@ mod tests {
             services: vec![],
             advanced_features: schema::AdvancedFeatures(0),
             fbs_files: vec![],
+            declared_attributes: Vec::new(),
         };
 
         let buf = serialize_schema(&schema).expect("serialize schema");

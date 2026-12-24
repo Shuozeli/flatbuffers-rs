@@ -1,0 +1,7 @@
+include "copied.fbs";
+
+namespace shared;
+
+table UsesCopy {
+  item:Shared;
+}

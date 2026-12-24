@@ -417,14 +417,25 @@ const SWEEP: &[&[&str]] = &[
 /// compiler does not compile, and ours does or is an error. The reasons are in
 /// `docs/languages.md` and `docs/swift-java-kotlin.md`.
 const DIFFERENT: &[(&str, &[&str])] = &[
-    // A file identifier with a quote.
-    ("--cpp", &["generated/schemas/python_corner_cases.fbs"]),
+    (
+        "--cpp",
+        &[
+            // A file identifier with a quote.
+            "generated/schemas/python_corner_cases.fbs",
+            // Two names for one number, here and below.
+            "generated/schemas/repeated_values.fbs",
+        ],
+    ),
+    ("--go", &["generated/schemas/repeated_values.fbs"]),
+    ("--kotlin-kmp", &["generated/schemas/repeated_values.fbs"]),
+    ("--nim", &["generated/schemas/repeated_values.fbs"]),
     (
         "--swift",
         &[
             // `{{` in comments.
             "generated/schemas/cpp_text.fbs",
             "generated/schemas/java_kotlin_corner.fbs",
+            "generated/schemas/repeated_values.fbs",
         ],
     ),
     (
@@ -434,6 +445,7 @@ const DIFFERENT: &[(&str, &[&str])] = &[
             "generated/schemas/csharp_defaults.fbs",
             "generated/schemas/go_common.fbs",
             "generated/schemas/python_sub/python_included.fbs",
+            "generated/schemas/repeated_values.fbs",
             // Types with the name of a class of the runtime.
             "evolution_test/evolution_v1.fbs",
             "evolution_test/evolution_v2.fbs",
@@ -461,6 +473,7 @@ const DIFFERENT: &[(&str, &[&str])] = &[
         &[
             // The smallest `long`.
             "generated/schemas/csharp_defaults.fbs",
+            "generated/schemas/repeated_values.fbs",
             // Required unions.
             "generated/schemas/csharp_nested.fbs",
             "generated/schemas/dart_nested.fbs",

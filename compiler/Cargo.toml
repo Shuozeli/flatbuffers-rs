@@ -80,6 +80,11 @@ path = "tests/runtime_language_codegen_test.rs"
 required-features = ["cli"]
 
 [[test]]
+name = "lenient_schema_test"
+path = "tests/lenient_schema_test.rs"
+required-features = ["cli"]
+
+[[test]]
 name = "conversion_cli_test"
 path = "tests/conversion_cli_test.rs"
 required-features = ["cli"]

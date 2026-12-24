@@ -1,0 +1,5 @@
+namespace shared;
+
+table After {
+  a:int;
+}

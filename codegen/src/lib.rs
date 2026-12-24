@@ -340,7 +340,7 @@ pub fn generate_rust(
     opts: &CodeGenOptions,
 ) -> Result<String, CodeGenError> {
     require_common_features(schema)?;
-    require_comparable_keys(schema)?;
+    require_rust_features(schema)?;
     let gen = RustGenerator::new(schema, opts);
     gen.generate()
 }
@@ -353,9 +353,26 @@ pub fn generate_rust_modules(
 ) -> Result<Vec<GeneratedFile>, CodeGenError> {
     for (schema, _) in schemas {
         require_common_features(schema)?;
-        require_comparable_keys(schema)?;
+        require_rust_features(schema)?;
     }
     rust_gen::generate_modules(schemas)
+}
+
+/// Reject what the Rust generator cannot write.
+fn require_rust_features(schema: &ResolvedSchema) -> Result<(), CodeGenError> {
+    require_comparable_keys(schema)?;
+    for object in &schema.objects {
+        let mut fields = object.fields.iter();
+        let is_union = Some(flatc_rs_schema::BaseType::BASE_TYPE_UNION);
+        if let Some(field) = fields.find(|field| field.type_.element_type == is_union) {
+            return Err(CodeGenError::Unsupported(format!(
+                "field '{}.{}': vectors of unions are not supported for Rust",
+                object.fully_qualified_name(),
+                field.name
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Reject keys for which Rust has no order; the code that the official `flatc`

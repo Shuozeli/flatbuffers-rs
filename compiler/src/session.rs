@@ -38,7 +38,7 @@ impl SchemaSession {
     /// with an index, and is not asked for more of them than needed.
     pub fn add(
         &mut self,
-        source: &str,
+        source: &[u8],
         path: Option<&Path>,
         include_path: &dyn Fn(usize) -> Option<PathBuf>,
     ) -> Result<ResolvedSchema, CompilerError> {
@@ -61,6 +61,7 @@ impl SchemaSession {
             parsed_files: Vec::new(),
             dependencies: HashMap::new(),
             seen: self.files.iter().map(|file| file.path.clone()).collect(),
+            contents: HashMap::new(),
         };
         resolver.resolve_file(&entry, &posix_path(&entry), 0)?;
         let added = resolver.parsed_files;
@@ -95,7 +96,7 @@ impl SchemaSession {
 /// The files on disk, and a source that is not or need not be one.
 struct SessionFileSystem<'a> {
     entry: &'a Path,
-    source: &'a str,
+    source: &'a [u8],
     earlier: &'a [PathBuf],
 }
 
@@ -113,11 +114,11 @@ impl SchemaFileSystem for SessionFileSystem<'_> {
         NativeFileSystem.exists(path)
     }
 
-    fn read_to_string(&self, path: &Path) -> io::Result<String> {
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
         if path == self.entry {
-            return Ok(self.source.to_string());
+            return Ok(self.source.to_vec());
         }
-        NativeFileSystem.read_to_string(path)
+        NativeFileSystem.read(path)
     }
 
     fn find_in_memory(&self, name: &str) -> Option<PathBuf> {
@@ -159,11 +160,11 @@ mod tests {
         // Arrange
         let mut session = SchemaSession::new();
         session
-            .add("table A { x:int; } root_type A;", None, &NO_PATHS)
+            .add(b"table A { x:int; } root_type A;", None, &NO_PATHS)
             .unwrap();
 
         // Act
-        let schema = session.add("table B { a:A; }", None, &NO_PATHS).unwrap();
+        let schema = session.add(b"table B { a:A; }", None, &NO_PATHS).unwrap();
 
         // Assert
         let names: Vec<_> = schema.objects.iter().map(|o| o.name.as_str()).collect();
@@ -175,10 +176,10 @@ mod tests {
     fn a_source_that_fails_leaves_nothing_behind() {
         // Arrange
         let mut session = SchemaSession::new();
-        let failed = session.add("table A { x:Missing; }", None, &NO_PATHS);
+        let failed = session.add(b"table A { x:Missing; }", None, &NO_PATHS);
 
         // Act
-        let schema = session.add("table A { x:int; }", None, &NO_PATHS).unwrap();
+        let schema = session.add(b"table A { x:int; }", None, &NO_PATHS).unwrap();
 
         // Assert
         assert!(failed.is_err());
@@ -190,11 +191,11 @@ mod tests {
         // Arrange
         let mut session = SchemaSession::new();
         let path = Path::new("not/on/disk/imported.fbs");
-        session.add("table A {}", Some(path), &NO_PATHS).unwrap();
+        session.add(b"table A {}", Some(path), &NO_PATHS).unwrap();
 
         // Act
         let schema = session.add(
-            "include \"imported.fbs\"; table B { a:A; }",
+            b"include \"imported.fbs\"; table B { a:A; }",
             None,
             &NO_PATHS,
         );

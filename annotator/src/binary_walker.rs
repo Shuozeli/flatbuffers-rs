@@ -1097,6 +1097,7 @@ mod tests {
             services: Vec::new(),
             advanced_features: AdvancedFeatures::default(),
             fbs_files: Vec::new(),
+            declared_attributes: Vec::new(),
         };
         let walker = BinaryWalker::new(&[], &schema);
 

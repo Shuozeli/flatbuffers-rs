@@ -1,0 +1,9 @@
+include "copied.fbs";
+include "../b/after.fbs";
+
+namespace shared;
+
+table Order {
+  first:After;
+  second:Shared;
+}

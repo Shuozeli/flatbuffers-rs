@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use flatc_rs_schema::resolved::{ResolvedEnum, ResolvedSchema};
 use flatc_rs_schema::BaseType;
 
@@ -281,7 +283,8 @@ fn generate_regular(
         w.line("/// Returns the variant's name or \"\" if unknown.");
         w.block("pub fn variant_name(self) -> Option<&'static str>", |w| {
             w.block("match self", |w| {
-                for val in &enum_def.values {
+                let mut named = HashSet::new();
+                for val in enum_def.values.iter().filter(|val| named.insert(val.value)) {
                     let vname = &val.name;
                     let sanitized = type_map::sanitize_union_const_name(vname);
                     let escaped = type_map::escape_keyword(&sanitized);

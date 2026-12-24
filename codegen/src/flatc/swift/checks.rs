@@ -39,6 +39,14 @@ pub(super) fn check_model(idl: &Idl<'_>, namer: &IdlNamer) -> Result<(), CodeGen
                 def.name()
             )));
         }
+        if let Some(val) = def.repeated_val() {
+            return Err(CodeGenError::Unsupported(format!(
+                "enum value '{}.{}' has the number of another value, which a Swift enum cannot \
+                 represent",
+                def.name(),
+                val.name
+            )));
+        }
         let mut cases: HashMap<String, &str> = HashMap::new();
         for val in &def.vals {
             let case = variant_name(namer, val);

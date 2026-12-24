@@ -58,6 +58,9 @@ use flatc_rs_schema::{self as schema, resolved::ResolvedSchema, Attributes, Base
 /// information (file, line, column) whenever available.
 pub fn analyze(output: ParseOutput) -> Result<ResolvedSchema> {
     let ParseOutput { mut schema, state } = output;
+    schema
+        .declared_attributes
+        .clone_from(&state.declared_attributes);
 
     // G3.20: Validate schema size limits to prevent OOM on malicious input
     validate_schema_size_limits(&schema)?;
@@ -83,6 +86,8 @@ pub fn analyze(output: ParseOutput) -> Result<ResolvedSchema> {
     // 3b. Resolve defaults written as enum value names to integers. Enum values
     //     are only known after step 3.
     resolve_enum_defaults(&mut schema)?;
+    check_field_values(&schema)?;
+    remove_struct_defaults(&mut schema)?;
 
     // 4. Resolve union variant types
     resolve_union_types(&mut schema, &index)?;
@@ -102,15 +107,9 @@ pub fn analyze(output: ParseOutput) -> Result<ResolvedSchema> {
 
     schema.advanced_features = advanced_features(&schema);
 
-    // 9. Refresh root_table from the indexed object so it reflects post-layout
-    //    offsets (the earlier clone was taken before layout computation).
-    if let Some(idx) = schema.root_table_index {
-        schema.root_table = Some(schema.objects[idx].clone());
-    }
-
     // Convert to resolved schema with non-optional guarantees.
-    let resolved = ResolvedSchema::try_from_parsed(&schema)
-        .map_err(|e| AnalyzeError::InternalError(e.to_string()))?;
+    let resolved =
+        ResolvedSchema::try_from(schema).map_err(|e| AnalyzeError::InternalError(e.to_string()))?;
     Ok(resolved)
 }
 
@@ -262,13 +261,6 @@ fn insert_union_type_fields(schema: &mut schema::Schema) -> Result<()> {
             continue; // structs can't have union fields
         }
 
-        // Collect existing field names to avoid collisions.
-        let existing_names: std::collections::HashSet<String> = schema.objects[obj_idx]
-            .fields
-            .iter()
-            .filter_map(|f| f.name.clone())
-            .collect();
-
         // Collect positions where we need to insert companion fields.
         // We process from back to front to avoid invalidating indices.
         let mut insertions: Vec<(usize, schema::Field)> = Vec::new();
@@ -327,7 +319,8 @@ fn insert_union_type_fields(schema: &mut schema::Schema) -> Result<()> {
 
                 let companion_name = format!("{union_name}_type");
                 // Skip if a field with this name already exists
-                if existing_names.contains(&companion_name) {
+                let mut fields = schema.objects[obj_idx].fields.iter();
+                if fields.any(|field| field.name.as_ref() == Some(&companion_name)) {
                     continue;
                 }
 
@@ -557,6 +550,67 @@ fn resolve_enum_defaults(schema: &mut schema::Schema) -> Result<()> {
     Ok(())
 }
 
+/// Reject defaults and `required` where they have no meaning.
+fn check_field_values(schema: &schema::Schema) -> Result<()> {
+    for obj in &schema.objects {
+        for field in &obj.fields {
+            let base_type = field_base_type(field);
+            let has_number = field.default_integer.is_some() || field.default_real.is_some();
+            let is_aggregate = matches!(
+                base_type,
+                BaseType::BASE_TYPE_TABLE | BaseType::BASE_TYPE_STRUCT | BaseType::BASE_TYPE_UNION
+            );
+            let reason = match field.default_string.as_deref() {
+                Some(name) if base_type.is_scalar() && !has_number => {
+                    format!("cannot have the default '{name}', which is not a number")
+                }
+                default if is_aggregate && (has_number || default.is_some()) => {
+                    "cannot have a default value".to_string()
+                }
+                _ if field.is_required && base_type.is_scalar() => {
+                    "cannot be 'required', since it is a scalar".to_string()
+                }
+                _ if field.is_required && field.is_optional => {
+                    "cannot be both optional and required".to_string()
+                }
+                _ => continue,
+            };
+            let table = obj.name.as_deref().unwrap_or_default();
+            return Err(AnalyzeError::InvalidField {
+                field: format!("{table}.{}", field.name.as_deref().unwrap_or_default()),
+                reason,
+                span: field.span.clone(),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// The fields of a struct always have a value. Upstream allows the default 0,
+/// which changes nothing.
+fn remove_struct_defaults(schema: &mut schema::Schema) -> Result<()> {
+    for obj in schema.objects.iter_mut().filter(|obj| obj.is_struct) {
+        for field in &mut obj.fields {
+            let is_zero = field.default_integer.unwrap_or(0) == 0
+                && field.default_real.is_none_or(|real| real.to_bits() == 0);
+            if !is_zero {
+                return Err(AnalyzeError::StructDefaultValue {
+                    struct_name: obj.name.clone().unwrap_or_default(),
+                    field_name: field.name.clone().unwrap_or_default(),
+                    span: field.span.clone(),
+                });
+            }
+            if field_base_type(field).is_scalar() {
+                field.default_integer = None;
+                field.default_real = None;
+                field.default_float_text = None;
+                field.default_string = None;
+            }
+        }
+    }
+    Ok(())
+}
+
 fn is_bit_flags(enum_def: &schema::Enum) -> bool {
     enum_def.attributes.as_ref().is_some_and(|attributes| {
         attributes
@@ -601,7 +655,6 @@ fn assign_enum_values(schema: &mut schema::Schema) -> Result<()> {
             }
         };
         let mut last_value: Option<i64> = None;
-        let mut seen_values = std::collections::HashSet::new();
 
         for eval in &mut enum_decl.values {
             let value = match (eval.value, last_value) {
@@ -616,13 +669,22 @@ fn assign_enum_values(schema: &mut schema::Schema) -> Result<()> {
             };
             eval.value = Some(value);
             last_value = Some(value);
-            if !seen_values.insert(value) {
-                return Err(AnalyzeError::DuplicateEnumValue {
-                    enum_name,
-                    value,
-                    span: eval.span.clone(),
-                });
-            }
+        }
+
+        // Like upstream, only the lowest number must be unique.
+        let numbers = enum_decl.values.iter().filter_map(|eval| eval.value);
+        let lowest = if is_ulong {
+            numbers.min_by_key(|value| *value as u64)
+        } else {
+            numbers.min()
+        };
+        let mut lowest_values = enum_decl.values.iter().filter(|eval| eval.value == lowest);
+        if let (Some(value), Some(repeated)) = (lowest, lowest_values.nth(1)) {
+            return Err(AnalyzeError::DuplicateEnumValue {
+                enum_name,
+                value,
+                span: repeated.span.clone(),
+            });
         }
     }
     Ok(())
@@ -1038,15 +1100,6 @@ fn validate_schema(schema: &schema::Schema, state: &ParserState) -> Result<()> {
 
             for field in &obj.fields {
                 let fname = field.name.as_deref().unwrap_or("");
-                // Struct fields cannot have default values
-                if field.default_integer.is_some() || field.default_real.is_some() {
-                    return Err(AnalyzeError::StructDefaultValue {
-                        struct_name: obj_name.to_string(),
-                        field_name: fname.to_string(),
-                        span: field.span.clone(),
-                    });
-                }
-
                 // Struct fields cannot be deprecated
                 if field.is_deprecated {
                     return Err(AnalyzeError::StructDeprecatedField {
@@ -1062,20 +1115,7 @@ fn validate_schema(schema: &schema::Schema, state: &ParserState) -> Result<()> {
                 }
             }
         } else {
-            // Tables: force_align is not valid
-            if let Some(attrs) = obj.attributes.as_ref() {
-                if attrs
-                    .entries
-                    .iter()
-                    .any(|e| e.key.as_deref() == Some("force_align"))
-                {
-                    return Err(AnalyzeError::ForceAlignOnNonStruct {
-                        name: obj_name.to_string(),
-                        span: obj.span.clone(),
-                    });
-                }
-            }
-
+            // Like upstream, `force_align` on a table is ignored.
             // Validate default values fit in their type
             validate_default_value_ranges(obj)?;
         }

@@ -9,7 +9,7 @@ use flatc_rs_schema::resolved::{
     ResolvedEnum, ResolvedEnumVal, ResolvedField, ResolvedObject, ResolvedRpcCall, ResolvedSchema,
     ResolvedService, ResolvedType,
 };
-use flatc_rs_schema::{Attributes, BaseType, Documentation, Namespace};
+use flatc_rs_schema::{unquoted, Attributes, BaseType, Documentation, Namespace};
 
 use crate::flat_builder::{BuilderError, FlatBuilder, Position, Table};
 
@@ -275,6 +275,17 @@ impl Writer<'_> {
         self.attributes_and(attributes, Vec::new())
     }
 
+    /// An attribute that `flatc` knows is a normal one if a schema declares it.
+    fn is_written(&self, attribute: &str) -> bool {
+        self.options.builtins
+            || !BUILTIN_ATTRIBUTES.contains(&attribute)
+            || self
+                .schema
+                .declared_attributes
+                .iter()
+                .any(|a| a == attribute)
+    }
+
     /// The attributes, and those that upstream's parser adds.
     fn attributes_and(
         &mut self,
@@ -285,18 +296,19 @@ impl Writer<'_> {
         let entries = attributes.into_iter().flat_map(|a| &a.entries);
         let mut entries: Vec<(&str, &str)> = entries
             .filter_map(|entry| {
-                // The parser keeps the quotes of a string value, and `flatc`
-                // writes 0 for an attribute without a value.
-                let value = entry.value.as_deref().unwrap_or("0").trim_matches('"');
+                // `flatc` writes 0 for an attribute without a value.
+                let value = entry.value.as_deref().map_or("0", unquoted);
                 Some((entry.key.as_deref()?, value))
             })
             .chain(implied)
-            .filter(|(key, _)| self.options.builtins || !BUILTIN_ATTRIBUTES.contains(key))
+            .filter(|(key, _)| self.is_written(key))
             .collect();
         if entries.is_empty() {
             return Ok(None);
         }
+        // Of an attribute that is there twice, `flatc` keeps the first.
         entries.sort_by_key(|(key, _)| *key);
+        entries.dedup_by_key(|(key, _)| *key);
         let mut positions = Vec::with_capacity(entries.len());
         for (key, value) in entries {
             let key = self.builder.create_string(key)?;
@@ -559,9 +571,9 @@ impl Writer<'_> {
     fn enum_def(&mut self, enum_def: &ResolvedEnum, index: usize) -> Result<Position> {
         let mut values: Vec<_> = enum_def.values.iter().collect();
         if enum_def.underlying_type.base_type == BaseType::BASE_TYPE_U_LONG {
-            values.sort_by_key(|value| value.value as u64);
+            values.sort_by_key(|value| (value.value as u64, &value.name));
         } else {
-            values.sort_by_key(|value| value.value);
+            values.sort_by_key(|value| (value.value, &value.name));
         }
         let mut positions = Vec::with_capacity(values.len());
         for value in values {
@@ -690,7 +702,7 @@ fn is_optional(field: &ResolvedField, in_struct: bool) -> bool {
 
 fn qualified_name(namespace: Option<&Namespace>, name: &str) -> String {
     match namespace.and_then(|namespace| namespace.namespace.as_deref()) {
-        Some(namespace) if !namespace.is_empty() => format!("{namespace}.{name}"),
+        Some(namespace) if !namespace.is_empty() => [namespace, ".", name].concat(),
         _ => name.to_string(),
     }
 }

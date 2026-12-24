@@ -1,1 +1,0 @@
-table Foo (force_align: 4) { x:int; }

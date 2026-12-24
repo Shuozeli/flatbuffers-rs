@@ -1003,7 +1003,9 @@ mod tests {
     /// Whether a buffer with `count` tables is valid, after `damage` to it.
     fn is_valid(count: u32, damage: fn(&mut Vec<u8>)) -> bool {
         let source = "table Item { text:string; } table List { items:[Item]; } root_type List;";
-        let schema = SchemaSession::new().add(source, None, &|_| None).unwrap();
+        let schema = SchemaSession::new()
+            .add(source.as_bytes(), None, &|_| None)
+            .unwrap();
         let items: Vec<_> = (0..count)
             .map(|_| serde_json::json!({ "text": "abc" }))
             .collect();

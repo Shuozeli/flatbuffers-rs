@@ -1,0 +1,19 @@
+// Two names for one number, which upstream sorts by name, and an attribute that
+// is there twice.
+namespace repeated;
+
+attribute "unit";
+attribute "order";
+
+enum Grade:int {
+  Bad = 0,
+  Good = 1,
+  Great = 2,
+  Best = 2,
+  Top = 3,
+}
+
+table Result {
+  grade:Grade = Great (unit: "first", unit: "second", order: 007);
+  points:int (order: -0x1F);
+}

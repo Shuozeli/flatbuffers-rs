@@ -1,0 +1,5 @@
+-b
+--schema
+-I
+generated/schemas
+generated/schemas/copies/a/include_order.fbs

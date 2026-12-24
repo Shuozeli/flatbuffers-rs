@@ -348,7 +348,11 @@ impl AttributeTable {
                     .map(|entry| {
                         (
                             entry.key.clone().unwrap_or_default(),
-                            entry.value.as_deref().map_or("0".to_string(), unquote),
+                            entry
+                                .value
+                                .as_deref()
+                                .map_or("0", flatc_rs_schema::unquoted)
+                                .to_string(),
                         )
                     })
                     .collect()
@@ -356,31 +360,6 @@ impl AttributeTable {
             .unwrap_or_default();
         Self { entries }
     }
-}
-
-/// The contents of an attribute value written as a string literal.
-fn unquote(value: &str) -> String {
-    let Some(inner) = value
-        .strip_prefix('"')
-        .and_then(|value| value.strip_suffix('"'))
-    else {
-        return value.to_string();
-    };
-    let mut out = String::with_capacity(inner.len());
-    let mut chars = inner.chars();
-    while let Some(c) = chars.next() {
-        match c {
-            '\\' => match chars.next() {
-                Some('n') => out.push('\n'),
-                Some('t') => out.push('\t'),
-                Some('r') => out.push('\r'),
-                Some(other) => out.push(other),
-                None => out.push(c),
-            },
-            _ => out.push(c),
-        }
-    }
-    out
 }
 
 /// Upstream `Definition`: what all named declarations have in common.
@@ -547,6 +526,24 @@ pub(super) struct EnumDef {
 impl EnumDef {
     pub fn name(&self) -> &str {
         &self.def.name
+    }
+
+    /// The values without those that have the number of an earlier one, for
+    /// tables that have one name for each number.
+    pub fn distinct_vals(&self) -> impl Iterator<Item = &EnumVal> {
+        let previous = std::iter::once(None).chain(self.vals.iter().map(Some));
+        let pairs = previous.zip(&self.vals);
+        pairs
+            .filter(|(previous, val)| previous.is_none_or(|previous| previous.value != val.value))
+            .map(|(_, val)| val)
+    }
+
+    /// The first value that has the number of another one.
+    pub fn repeated_val(&self) -> Option<&EnumVal> {
+        let mut pairs = self.vals.windows(2);
+        pairs
+            .find(|pair| pair[0].value == pair[1].value)
+            .map(|pair| &pair[1])
     }
 
     fn is_u64(&self) -> bool {

@@ -133,8 +133,11 @@ impl TypeIndex {
             found.filter(|type_ref| is_visible(*type_ref))
         };
         let mut scope = current_namespace.filter(|ns| !ns.is_empty());
+        let mut qualified = String::with_capacity(scope.map_or(0, str::len) + 1 + name.len());
         while let Some(ns) = scope {
-            if let Some(type_ref) = lookup(&format!("{ns}.{name}")) {
+            qualified.clear();
+            qualified.extend([ns, ".", name]);
+            if let Some(type_ref) = lookup(&qualified) {
                 return Some(type_ref);
             }
             scope = ns.rfind('.').map(|dot| &ns[..dot]);

@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::sync::Arc;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::{Duration, Instant};
 #[cfg(target_arch = "wasm32")]
@@ -6,7 +7,7 @@ use web_time::{Duration, Instant};
 
 use crate::base_type::{base_type_size, lookup_base_type};
 use crate::error::{ParseError, Result};
-use crate::tokenizer::{tokenize, Token, TokenKind};
+use crate::tokenizer::{tokenize_bytes, Token, TokenKind};
 use flatc_rs_schema::{self as schema, BaseType};
 
 /// Maximum input size in bytes (10 MB).
@@ -44,7 +45,7 @@ pub struct ParseOutput {
 }
 
 /// An error at `token`.
-fn syntax_error(token: &Token, context: String) -> ParseError {
+fn syntax_error(token: &Token<'_>, context: String) -> ParseError {
     ParseError::SyntaxError {
         line: token.line as usize,
         column: token.col as usize,
@@ -53,9 +54,9 @@ fn syntax_error(token: &Token, context: String) -> ParseError {
 }
 
 /// What a syntax error says, in the words of upstream.
-fn expectation(expected: &str, found: &Token) -> String {
+fn expectation(expected: &str, found: &Token<'_>) -> String {
     let found = match found.kind {
-        TokenKind::Ident => found.text.clone(),
+        TokenKind::Ident => found.text.to_string(),
         _ => found.kind.to_string(),
     };
     format!("expecting: {expected} instead got: {found}")
@@ -66,9 +67,12 @@ fn expectation(expected: &str, found: &Token) -> String {
 // ---------------------------------------------------------------------------
 
 pub struct FbsParser<'src> {
-    source: &'src str,
-    file_name: Option<String>,
-    tokens: Vec<Token>,
+    source: &'src [u8],
+    file_name: Option<Arc<str>>,
+    /// Without the doc comments.
+    tokens: Vec<Token<'src>>,
+    /// The doc comments, each with the index of the token after it.
+    docs: Vec<(usize, Token<'src>)>,
     pos: usize,
     schema: schema::Schema,
     state: ParserState,
@@ -80,10 +84,16 @@ pub struct FbsParser<'src> {
 
 impl<'src> FbsParser<'src> {
     pub fn new(source: &'src str) -> Self {
+        Self::from_bytes(source.as_bytes())
+    }
+
+    /// Parse a source that is UTF-8 except perhaps in comments.
+    pub fn from_bytes(source: &'src [u8]) -> Self {
         Self {
             source,
             file_name: None,
             tokens: Vec::new(),
+            docs: Vec::new(),
             pos: 0,
             schema: schema::Schema::default(),
             state: ParserState::default(),
@@ -94,7 +104,7 @@ impl<'src> FbsParser<'src> {
     }
 
     pub fn with_file_name(mut self, file_name: String) -> Self {
-        self.file_name = Some(file_name);
+        self.file_name = Some(file_name.into());
         self
     }
 
@@ -127,16 +137,17 @@ impl<'src> FbsParser<'src> {
         }
 
         self.deadline = Some(Instant::now() + PARSE_TIMEOUT);
-        self.tokens = tokenize(self.source)?;
+        for token in tokenize_bytes(self.source)? {
+            if token.kind == TokenKind::DocComment {
+                self.docs.push((self.tokens.len(), token));
+            } else {
+                self.tokens.push(token);
+            }
+        }
 
         while !self.at_eof() {
             self.check_timeout()?;
-            // Collect doc comments before the next declaration
-            let doc_comments = self.collect_doc_comments();
-
-            if self.at_eof() {
-                break;
-            }
+            let doc_comments = self.doc_comments();
 
             let span_token = if !doc_comments.is_empty() {
                 // Span starts at first doc comment
@@ -186,7 +197,7 @@ impl<'src> FbsParser<'src> {
     // Token navigation
     // -----------------------------------------------------------------------
 
-    fn peek(&self) -> &Token {
+    fn peek(&self) -> &Token<'src> {
         &self.tokens[self.pos]
     }
 
@@ -194,15 +205,15 @@ impl<'src> FbsParser<'src> {
         &self.tokens[self.pos].text
     }
 
-    fn peek_kind(&self) -> &TokenKind {
-        &self.tokens[self.pos].kind
+    fn peek_kind(&self) -> TokenKind {
+        self.tokens[self.pos].kind
     }
 
     fn at_eof(&self) -> bool {
         self.tokens[self.pos].kind == TokenKind::Eof
     }
 
-    fn advance(&mut self) -> &Token {
+    fn advance(&mut self) -> &Token<'src> {
         let tok = &self.tokens[self.pos];
         if tok.kind != TokenKind::Eof {
             self.pos += 1;
@@ -210,7 +221,7 @@ impl<'src> FbsParser<'src> {
         tok
     }
 
-    fn expect_kind(&mut self, kind: TokenKind) -> Result<&Token> {
+    fn expect_kind(&mut self, kind: TokenKind) -> Result<&Token<'src>> {
         let tok = &self.tokens[self.pos];
         if tok.kind != kind {
             return Err(syntax_error(tok, expectation(&kind.to_string(), tok)));
@@ -219,7 +230,7 @@ impl<'src> FbsParser<'src> {
         Ok(&self.tokens[self.pos - 1])
     }
 
-    fn expect_ident(&mut self, keyword: &str) -> Result<&Token> {
+    fn expect_ident(&mut self, keyword: &str) -> Result<&Token<'src>> {
         let tok = &self.tokens[self.pos];
         if tok.kind != TokenKind::Ident || tok.text != keyword {
             return Err(syntax_error(tok, expectation(keyword, tok)));
@@ -229,7 +240,7 @@ impl<'src> FbsParser<'src> {
     }
 
     /// Read the next token as any identifier (including keywords used as names).
-    fn expect_ident_any(&mut self) -> Result<&Token> {
+    fn expect_ident_any(&mut self) -> Result<&Token<'src>> {
         let tok = &self.tokens[self.pos];
         if tok.kind != TokenKind::Ident {
             return Err(syntax_error(tok, expectation("identifier", tok)));
@@ -238,7 +249,7 @@ impl<'src> FbsParser<'src> {
         Ok(&self.tokens[self.pos - 1])
     }
 
-    fn get_span(&self, token: &Token) -> schema::Span {
+    fn get_span(&self, token: &Token<'src>) -> schema::Span {
         schema::Span::new(self.file_name.clone(), token.line, token.col)
     }
 
@@ -252,21 +263,22 @@ impl<'src> FbsParser<'src> {
     // Doc comment collection
     // -----------------------------------------------------------------------
 
-    fn collect_doc_comments(&mut self) -> Vec<Token> {
-        let mut docs = Vec::new();
-        while self.tokens[self.pos].kind == TokenKind::DocComment {
-            docs.push(self.tokens[self.pos].clone());
-            self.pos += 1;
-        }
-        docs
+    /// The doc comments in front of the next token. Those in front of a token
+    /// that starts no declaration, field or value are ignored, as upstream does.
+    fn doc_comments(&self) -> Vec<Token<'src>> {
+        let start = self.docs.partition_point(|(next, _)| *next < self.pos);
+        let docs = self.docs[start..].iter();
+        docs.take_while(|(next, _)| *next == self.pos)
+            .map(|(_, doc)| doc.clone())
+            .collect()
     }
 
-    fn make_documentation(doc_tokens: &[Token]) -> Option<schema::Documentation> {
+    fn make_documentation(doc_tokens: &[Token<'src>]) -> Option<schema::Documentation> {
         if doc_tokens.is_empty() {
             return None;
         }
         let doc = schema::Documentation {
-            lines: doc_tokens.iter().map(|t| t.text.clone()).collect(),
+            lines: doc_tokens.iter().map(|t| t.text.to_string()).collect(),
         };
         Some(doc)
     }
@@ -319,7 +331,7 @@ impl<'src> FbsParser<'src> {
 
     /// Enter the name of a type. Like upstream, only look for others of its kind
     /// here; the analyzer finds the rest, and those in other files.
-    fn declare_type(&mut self, name: &Token, is_enum: bool) -> Result<()> {
+    fn declare_type(&mut self, name: &Token<'src>, is_enum: bool) -> Result<()> {
         let full_name = self.full_name(&name.text);
         if self.declared.insert((full_name.clone(), is_enum)) {
             return Ok(());
@@ -333,7 +345,7 @@ impl<'src> FbsParser<'src> {
     fn full_name(&self, name: &str) -> String {
         let namespace = self.namespace.as_ref().and_then(|n| n.namespace.as_deref());
         match namespace {
-            Some(namespace) => format!("{namespace}.{name}"),
+            Some(namespace) => [namespace, ".", name].concat(),
             None => name.to_string(),
         }
     }
@@ -341,8 +353,8 @@ impl<'src> FbsParser<'src> {
     /// Parse a dotted identifier like `Foo.Bar.Baz`.
     fn parse_full_ident(&mut self) -> Result<String> {
         let first = self.expect_ident_any()?;
-        let mut result = first.text.clone();
-        while *self.peek_kind() == TokenKind::Dot {
+        let mut result = first.text.to_string();
+        while self.peek_kind() == TokenKind::Dot {
             self.advance(); // .
             let next = self.expect_ident_any()?;
             result.push('.');
@@ -356,7 +368,7 @@ impl<'src> FbsParser<'src> {
     // -----------------------------------------------------------------------
 
     #[allow(clippy::field_reassign_with_default)]
-    fn parse_type_decl(&mut self, doc: Vec<Token>, span_token: &Token) -> Result<()> {
+    fn parse_type_decl(&mut self, doc: Vec<Token<'src>>, span_token: &Token<'src>) -> Result<()> {
         let mut obj = schema::Object::default();
         obj.span = Some(self.get_span(span_token));
         obj.documentation = Self::make_documentation(&doc);
@@ -366,7 +378,7 @@ impl<'src> FbsParser<'src> {
 
         let name = self.expect_ident_any()?.clone();
         self.declare_type(&name, false)?;
-        obj.name = Some(name.text);
+        obj.name = Some(name.text.into_owned());
 
         self.set_namespace(&mut obj);
 
@@ -375,18 +387,15 @@ impl<'src> FbsParser<'src> {
 
         self.expect_kind(TokenKind::LBrace)?;
 
-        while *self.peek_kind() != TokenKind::RBrace && !self.at_eof() {
-            let field_docs = self.collect_doc_comments();
-            if *self.peek_kind() == TokenKind::RBrace {
-                break;
-            }
+        while self.peek_kind() != TokenKind::RBrace && !self.at_eof() {
+            let field_docs = self.doc_comments();
             let field_span_token = if !field_docs.is_empty() {
                 field_docs[0].clone()
             } else {
                 self.peek().clone()
             };
             obj.fields
-                .push(self.parse_field(field_docs, &field_span_token)?);
+                .push(self.parse_field(field_docs, &field_span_token, obj.is_struct)?);
         }
 
         self.expect_kind(TokenKind::RBrace)?;
@@ -400,13 +409,18 @@ impl<'src> FbsParser<'src> {
     // -----------------------------------------------------------------------
 
     #[allow(clippy::field_reassign_with_default)]
-    fn parse_field(&mut self, doc: Vec<Token>, span_token: &Token) -> Result<schema::Field> {
+    fn parse_field(
+        &mut self,
+        doc: Vec<Token<'src>>,
+        span_token: &Token<'src>,
+        in_struct: bool,
+    ) -> Result<schema::Field> {
         let mut field = schema::Field::default();
         field.span = Some(self.get_span(span_token));
         field.documentation = Self::make_documentation(&doc);
 
         let name_tok = self.expect_ident_any()?;
-        field.name = Some(name_tok.text.clone());
+        field.name = Some(name_tok.text.to_string());
 
         self.expect_kind(TokenKind::Colon)?;
 
@@ -414,7 +428,7 @@ impl<'src> FbsParser<'src> {
         field.type_ = Some(self.parse_type()?);
 
         // Optional default value
-        if *self.peek_kind() == TokenKind::Eq {
+        if self.peek_kind() == TokenKind::Eq {
             self.advance(); // =
             self.parse_default_value(&mut field)?;
         }
@@ -422,7 +436,7 @@ impl<'src> FbsParser<'src> {
         // Optional metadata
         let attrs = self.parse_optional_metadata()?;
         if let Some(ref attrs) = attrs {
-            self.apply_system_attributes(&mut field, attrs)?;
+            self.apply_system_attributes(&mut field, attrs, in_struct)?;
         }
         field.attributes = attrs;
 
@@ -435,6 +449,7 @@ impl<'src> FbsParser<'src> {
         &self,
         field: &mut schema::Field,
         attrs: &schema::Attributes,
+        in_struct: bool,
     ) -> Result<()> {
         for entry in &attrs.entries {
             let key = entry.key.as_deref().unwrap_or("");
@@ -458,6 +473,8 @@ impl<'src> FbsParser<'src> {
                         });
                     }
                 }
+                // The fields of a struct are always in the order of the schema.
+                "id" if in_struct => {}
                 "id" => {
                     let val_str =
                         entry
@@ -492,7 +509,7 @@ impl<'src> FbsParser<'src> {
         fb_type.span = Some(self.get_span(&type_start));
 
         // Check for vector/array: [type] or [type:length]
-        if *self.peek_kind() == TokenKind::LBracket {
+        if self.peek_kind() == TokenKind::LBracket {
             self.advance(); // [
             let element_type = self.parse_type()?;
             if matches!(
@@ -506,7 +523,7 @@ impl<'src> FbsParser<'src> {
                 ));
             }
 
-            if *self.peek_kind() == TokenKind::Colon {
+            if self.peek_kind() == TokenKind::Colon {
                 // Fixed-length array: [type:N]
                 self.advance(); // :
                 let len_tok = self.expect_kind(TokenKind::IntLit)?;
@@ -538,16 +555,16 @@ impl<'src> FbsParser<'src> {
         }
 
         // Scalar or user-defined type
-        if *self.peek_kind() != TokenKind::Ident {
+        if self.peek_kind() != TokenKind::Ident {
             return Err(syntax_error(self.peek(), "illegal type syntax".to_string()));
         }
         let tok = self.expect_ident_any()?;
-        let type_text = tok.text.clone();
+        let type_text = tok.text.to_string();
 
         // Check for dotted type name (e.g., Foo.Bar)
-        if *self.peek_kind() == TokenKind::Dot {
+        if self.peek_kind() == TokenKind::Dot {
             let mut full_name = type_text;
-            while *self.peek_kind() == TokenKind::Dot {
+            while self.peek_kind() == TokenKind::Dot {
                 self.advance(); // .
                 let next = self.expect_ident_any()?;
                 full_name.push('.');
@@ -606,9 +623,9 @@ impl<'src> FbsParser<'src> {
         }
 
         // Check for empty array default `[]`
-        if *self.peek_kind() == TokenKind::LBracket {
+        if self.peek_kind() == TokenKind::LBracket {
             self.advance(); // [
-            if *self.peek_kind() == TokenKind::RBracket {
+            if self.peek_kind() == TokenKind::RBracket {
                 self.advance(); // ]
                 field.default_string = Some(String::new());
                 return Ok(());
@@ -624,7 +641,7 @@ impl<'src> FbsParser<'src> {
         }
 
         // Check for object default `{}`
-        if *self.peek_kind() == TokenKind::LBrace {
+        if self.peek_kind() == TokenKind::LBrace {
             // Skip to matching `}`
             self.advance(); // {
             let mut depth = 1;
@@ -666,7 +683,7 @@ impl<'src> FbsParser<'src> {
         };
 
         // String default
-        if *self.peek_kind() == TokenKind::StringLit {
+        if self.peek_kind() == TokenKind::StringLit {
             let tok = self.advance();
             let text = unescape_string(&tok.text)?;
             // A builtin scalar may be written as a string, such as "5". The
@@ -681,14 +698,14 @@ impl<'src> FbsParser<'src> {
         }
 
         // Integer literal
-        if *self.peek_kind() == TokenKind::IntLit {
+        if self.peek_kind() == TokenKind::IntLit {
             let tok = self.advance();
             let text = format!("{}{}", sign, tok.text);
             return set_integer_default(field, &text);
         }
 
         // Float literal
-        if *self.peek_kind() == TokenKind::FloatLit {
+        if self.peek_kind() == TokenKind::FloatLit {
             let tok = self.advance();
             let text = format!("{}{}", sign, tok.text);
             if let Ok(f) = parse_float(&text) {
@@ -698,24 +715,20 @@ impl<'src> FbsParser<'src> {
         }
 
         // Identifier: true, false, nan, inf, infinity, enum value, null
-        if *self.peek_kind() == TokenKind::Ident {
+        if self.peek_kind() == TokenKind::Ident {
             let tok = self.advance();
             let text = format!("{}{}", sign, tok.text);
 
-            // Bool constants
-            if text == "true" {
-                field.default_integer = Some(1);
-                return Ok(());
-            }
-            if text == "false" {
-                field.default_integer = Some(0);
-                return Ok(());
-            }
-
-            // Float special values
-            if let Ok(f) = parse_float(&text) {
-                set_float_default(field, f, &text);
-                return Ok(());
+            // The value of an enum may be called `false` or `nan`.
+            if !names_user_type(field.type_.as_ref()) {
+                if let "true" | "false" = text.as_str() {
+                    field.default_integer = Some(i64::from(text == "true"));
+                    return Ok(());
+                }
+                if let Ok(f) = parse_float(&text) {
+                    set_float_default(field, f, &text);
+                    return Ok(());
+                }
             }
 
             // null
@@ -726,7 +739,7 @@ impl<'src> FbsParser<'src> {
 
             // Enum value reference (possibly dotted)
             let mut ident = text;
-            while *self.peek_kind() == TokenKind::Dot {
+            while self.peek_kind() == TokenKind::Dot {
                 self.advance(); // .
                 let next = self.expect_ident_any()?;
                 ident.push('.');
@@ -744,7 +757,7 @@ impl<'src> FbsParser<'src> {
     // -----------------------------------------------------------------------
 
     #[allow(clippy::field_reassign_with_default)]
-    fn parse_enum_decl(&mut self, doc: Vec<Token>, span_token: &Token) -> Result<()> {
+    fn parse_enum_decl(&mut self, doc: Vec<Token<'src>>, span_token: &Token<'src>) -> Result<()> {
         let mut enum_decl = schema::Enum::default();
         enum_decl.span = Some(self.get_span(span_token));
         enum_decl.documentation = Self::make_documentation(&doc);
@@ -753,7 +766,7 @@ impl<'src> FbsParser<'src> {
 
         let name = self.expect_ident_any()?.clone();
         self.declare_type(&name, true)?;
-        enum_decl.name = Some(name.text);
+        enum_decl.name = Some(name.text.into_owned());
 
         self.set_namespace(&mut enum_decl);
 
@@ -761,7 +774,7 @@ impl<'src> FbsParser<'src> {
         self.expect_kind(TokenKind::Colon)?;
         let type_tok = self.expect_ident_any()?.clone();
         let bt = lookup_base_type(&type_tok.text)
-            .ok_or_else(|| ParseError::UnknownBaseType(type_tok.text.clone()))?;
+            .ok_or_else(|| ParseError::UnknownBaseType(type_tok.text.to_string()))?;
         if !bt.is_scalar()
             || matches!(
                 bt,
@@ -782,21 +795,18 @@ impl<'src> FbsParser<'src> {
 
         // Enum values: comma-separated
         let mut first = true;
-        while *self.peek_kind() != TokenKind::RBrace && !self.at_eof() {
+        while self.peek_kind() != TokenKind::RBrace && !self.at_eof() {
             if !first {
                 self.expect_kind(TokenKind::Comma)?;
                 // Allow trailing comma
-                if *self.peek_kind() == TokenKind::RBrace {
+                if self.peek_kind() == TokenKind::RBrace {
                     break;
                 }
             }
             first = false;
 
             // Doc comments for value
-            let val_docs = self.collect_doc_comments();
-            if *self.peek_kind() == TokenKind::RBrace {
-                break;
-            }
+            let val_docs = self.doc_comments();
             let val_span_token = if !val_docs.is_empty() {
                 val_docs[0].clone()
             } else {
@@ -808,10 +818,10 @@ impl<'src> FbsParser<'src> {
             eval.documentation = Self::make_documentation(&val_docs);
 
             let key_tok = self.expect_ident_any()?;
-            eval.name = Some(key_tok.text.clone());
+            eval.name = Some(key_tok.text.to_string());
 
             // Optional value: `= N`
-            if *self.peek_kind() == TokenKind::Eq {
+            if self.peek_kind() == TokenKind::Eq {
                 self.advance(); // =
                                 // Handle sign
                 let sign = match self.peek_kind() {
@@ -866,7 +876,7 @@ impl<'src> FbsParser<'src> {
     // -----------------------------------------------------------------------
 
     #[allow(clippy::field_reassign_with_default)]
-    fn parse_union_decl(&mut self, doc: Vec<Token>, span_token: &Token) -> Result<()> {
+    fn parse_union_decl(&mut self, doc: Vec<Token<'src>>, span_token: &Token<'src>) -> Result<()> {
         let mut union_decl = schema::Enum::default();
         union_decl.span = Some(self.get_span(span_token));
         union_decl.is_union = true;
@@ -876,16 +886,16 @@ impl<'src> FbsParser<'src> {
 
         let name = self.expect_ident_any()?.clone();
         self.declare_type(&name, true)?;
-        union_decl.name = Some(name.text);
+        union_decl.name = Some(name.text.into_owned());
 
         self.set_namespace(&mut union_decl);
 
         // Optional explicit underlying type: `union Foo : uint { ... }`
-        if *self.peek_kind() == TokenKind::Colon {
+        if self.peek_kind() == TokenKind::Colon {
             self.advance(); // :
             let type_tok = self.expect_ident_any()?;
             let bt = lookup_base_type(&type_tok.text)
-                .ok_or_else(|| ParseError::UnknownBaseType(type_tok.text.clone()))?;
+                .ok_or_else(|| ParseError::UnknownBaseType(type_tok.text.to_string()))?;
             let mut underlying = schema::Type::default();
             // `ubyte` is what a union uses anyway.
             underlying.base_type = Some(match bt {
@@ -914,20 +924,17 @@ impl<'src> FbsParser<'src> {
         // Union fields
         let mut index = 1i64;
         let mut first = true;
-        while *self.peek_kind() != TokenKind::RBrace && !self.at_eof() {
+        while self.peek_kind() != TokenKind::RBrace && !self.at_eof() {
             if !first {
                 self.expect_kind(TokenKind::Comma)?;
-                if *self.peek_kind() == TokenKind::RBrace {
+                if self.peek_kind() == TokenKind::RBrace {
                     break;
                 }
             }
             first = false;
 
             // Doc comments for variant
-            let var_docs = self.collect_doc_comments();
-            if *self.peek_kind() == TokenKind::RBrace {
-                break;
-            }
+            let var_docs = self.doc_comments();
             let var_span_token = if !var_docs.is_empty() {
                 var_docs[0].clone()
             } else {
@@ -944,7 +951,7 @@ impl<'src> FbsParser<'src> {
             eval.name = Some(key_text.clone());
 
             // Optional explicit type: `: Type`
-            if *self.peek_kind() == TokenKind::Colon {
+            if self.peek_kind() == TokenKind::Colon {
                 self.advance(); // :
                 let variant_type = self.parse_type()?;
                 eval.union_type = Some(variant_type);
@@ -958,7 +965,7 @@ impl<'src> FbsParser<'src> {
             }
 
             // Optional explicit discriminant value: `= N`
-            if *self.peek_kind() == TokenKind::Eq {
+            if self.peek_kind() == TokenKind::Eq {
                 self.advance(); // =
                 let sign = match self.peek_kind() {
                     TokenKind::Minus => {
@@ -1029,16 +1036,18 @@ impl<'src> FbsParser<'src> {
 
     fn parse_attribute_decl(&mut self) -> Result<()> {
         self.expect_ident("attribute")?;
-        let attr_name = if *self.peek_kind() == TokenKind::StringLit {
-            let tok = self.advance();
-            tok.text.clone()
-        } else {
-            let tok = self.expect_ident_any()?;
-            tok.text.clone()
-        };
+        let attr_name = self.parse_attribute_name()?;
         self.expect_kind(TokenKind::Semicolon)?;
         self.state.declared_attributes.push(attr_name);
         Ok(())
+    }
+
+    /// The name of an attribute: an identifier or a string.
+    fn parse_attribute_name(&mut self) -> Result<String> {
+        if self.peek_kind() == TokenKind::StringLit {
+            return unescape_string(&self.advance().text);
+        }
+        Ok(self.expect_ident_any()?.text.to_string())
     }
 
     // -----------------------------------------------------------------------
@@ -1046,7 +1055,7 @@ impl<'src> FbsParser<'src> {
     // -----------------------------------------------------------------------
 
     #[allow(clippy::field_reassign_with_default)]
-    fn parse_rpc_decl(&mut self, doc: Vec<Token>, span_token: &Token) -> Result<()> {
+    fn parse_rpc_decl(&mut self, doc: Vec<Token<'src>>, span_token: &Token<'src>) -> Result<()> {
         let mut service = schema::Service::default();
         service.span = Some(self.get_span(span_token));
         service.documentation = Self::make_documentation(&doc);
@@ -1054,7 +1063,7 @@ impl<'src> FbsParser<'src> {
         self.expect_ident("rpc_service")?;
 
         let name_tok = self.expect_ident_any()?;
-        service.name = Some(name_tok.text.clone());
+        service.name = Some(name_tok.text.to_string());
 
         self.set_namespace(&mut service);
         service.attributes = self.parse_optional_metadata()?;
@@ -1062,9 +1071,9 @@ impl<'src> FbsParser<'src> {
         self.expect_kind(TokenKind::LBrace)?;
 
         loop {
-            let method_docs = self.collect_doc_comments();
+            let method_docs = self.doc_comments();
             // Upstream requires at least one method.
-            if *self.peek_kind() == TokenKind::RBrace && !service.calls.is_empty() {
+            if self.peek_kind() == TokenKind::RBrace && !service.calls.is_empty() {
                 break;
             }
             let method_span_token = if !method_docs.is_empty() {
@@ -1084,13 +1093,17 @@ impl<'src> FbsParser<'src> {
     }
 
     #[allow(clippy::field_reassign_with_default)]
-    fn parse_rpc_method(&mut self, doc: Vec<Token>, span_token: &Token) -> Result<schema::RpcCall> {
+    fn parse_rpc_method(
+        &mut self,
+        doc: Vec<Token<'src>>,
+        span_token: &Token<'src>,
+    ) -> Result<schema::RpcCall> {
         let mut call = schema::RpcCall::default();
         call.span = Some(self.get_span(span_token));
         call.documentation = Self::make_documentation(&doc);
 
         let name_tok = self.expect_ident_any()?;
-        call.name = Some(name_tok.text.clone());
+        call.name = Some(name_tok.text.to_string());
 
         self.expect_kind(TokenKind::LParen)?;
         let mut req = schema::Object::default();
@@ -1117,23 +1130,22 @@ impl<'src> FbsParser<'src> {
 
     #[allow(clippy::field_reassign_with_default)]
     fn parse_optional_metadata(&mut self) -> Result<Option<schema::Attributes>> {
-        if *self.peek_kind() != TokenKind::LParen {
+        if self.peek_kind() != TokenKind::LParen {
             return Ok(None);
         }
         self.advance(); // (
 
         let mut attrs = schema::Attributes::default();
         let mut first = true;
-        while *self.peek_kind() != TokenKind::RParen && !self.at_eof() {
+        while self.peek_kind() != TokenKind::RParen && !self.at_eof() {
             if !first {
                 self.expect_kind(TokenKind::Comma)?;
             }
             first = false;
 
-            let key_tok = self.expect_ident_any()?;
-            let key = key_tok.text.clone();
+            let key = self.parse_attribute_name()?;
 
-            let value = if *self.peek_kind() == TokenKind::Colon {
+            let value = if self.peek_kind() == TokenKind::Colon {
                 self.advance(); // :
                 Some(self.parse_single_value_text()?)
             } else {
@@ -1151,8 +1163,8 @@ impl<'src> FbsParser<'src> {
         Ok(Some(attrs))
     }
 
-    /// Parse a single value and return its raw text representation.
-    /// Used for metadata values where we keep the raw text (including quotes for strings).
+    /// Parse the value of an attribute. A string keeps its quotes, but not its
+    /// escapes; see [`schema::unquoted`].
     fn parse_single_value_text(&mut self) -> Result<String> {
         // Sign prefix
         let sign = match self.peek_kind() {
@@ -1168,20 +1180,22 @@ impl<'src> FbsParser<'src> {
         };
 
         match self.peek_kind() {
-            TokenKind::IntLit | TokenKind::FloatLit => {
-                let tok = self.advance();
-                Ok(format!("{}{}", sign, tok.text))
+            TokenKind::IntLit => {
+                // Like upstream, `0x10` is written as `16`, and `007` as `7`.
+                let value = parse_int_literal(&self.advance().text)?;
+                let value = if sign == "-" { -value } else { value };
+                Ok(value.to_string())
             }
+            TokenKind::FloatLit => Ok(format!("{sign}{}", self.advance().text)),
             TokenKind::StringLit => {
                 let tok = self.advance();
-                // Return with quotes for metadata values (matches tree-sitter behavior)
-                Ok(format!("\"{}\"", tok.text))
+                Ok(format!("\"{}\"", unescape_string(&tok.text)?))
             }
             TokenKind::Ident => {
                 let tok = self.advance();
                 let mut text = format!("{}{}", sign, tok.text);
                 // Handle dotted identifiers
-                while *self.peek_kind() == TokenKind::Dot {
+                while self.peek_kind() == TokenKind::Dot {
                     self.advance(); // .
                     let next = self.expect_ident_any()?;
                     text.push('.');

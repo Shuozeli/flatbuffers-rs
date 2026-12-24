@@ -1,0 +1,36 @@
+ï»¿// Things that schemas of other projects have. This one is Latin-1: café
+include "copies/b/copied.fbs";
+include "copies/a/uses_copy.fbs";
+
+namespace lenient;
+
+attribute "with.dots";
+attribute "csharp_partial";
+
+enum Answer:ubyte {
+  true,
+  false,
+  /// nothing after this
+}
+
+enum Limit:byte { nan = -1, none, inf }
+
+/// Upstream reads an id in a struct, but does not use it.
+struct Pair ("with.dots": "a \"quoted\" \\ text") {
+  second:int (id: 1);
+  first:Answer = true (id: 2);
+}
+
+table Holder (force_align: 8, csharp_partial) {
+  /// a comment
+  pair:Pair;
+  answer:Answer = false;
+  other:Answer = true;
+  limit:Limit = inf;
+  low:Limit = nan;
+  item:shared.Shared;
+  uses_copy:shared.UsesCopy;
+  /// nothing after this either
+}
+
+root_type Holder;

@@ -111,7 +111,7 @@ fn fully_qualified_name(name: &str, namespace: Option<&Namespace>) -> String {
     }
 
     match namespace.and_then(|namespace| namespace.namespace.as_deref()) {
-        Some(namespace) if !namespace.is_empty() => format!("{namespace}.{name}"),
+        Some(namespace) if !namespace.is_empty() => [namespace, ".", name].concat(),
         _ => name.to_string(),
     }
 }
@@ -307,6 +307,8 @@ pub struct ResolvedSchema {
     pub services: Vec<ResolvedService>,
     pub advanced_features: AdvancedFeatures,
     pub fbs_files: Vec<SchemaFile>,
+    /// The names in `attribute` statements.
+    pub declared_attributes: Vec<String>,
 }
 
 impl ResolvedSchema {
@@ -359,36 +361,36 @@ impl ResolvedSchema {
 
     fn validate_enums(&self) -> Result<(), ResolveError> {
         for (enum_index, enum_def) in self.enums.iter().enumerate() {
-            let path = format!("enums[{enum_index}] ({})", enum_def.name);
+            let path = format_args!("enums[{enum_index}] ({})", enum_def.name);
             if enum_def.is_union {
                 if !enum_def.underlying_type.base_type.is_scalar() {
                     return Err(invalid(
-                        format!("{path}.underlying_type"),
+                        format_args!("{path}.underlying_type"),
                         "a union must use an integer as its underlying type",
                     ));
                 }
                 for (value_index, value) in enum_def.values.iter().enumerate() {
-                    let value_path = format!("{path}.values[{value_index}] ({})", value.name);
+                    let value_path = format_args!("{path}.values[{value_index}] ({})", value.name);
                     if value_index == 0 && value.name == "NONE" && value.value == 0 {
                         if value.union_type.is_some() {
                             return Err(invalid(
-                                format!("{value_path}.union_type"),
+                                format_args!("{value_path}.union_type"),
                                 "the NONE union variant must not reference an object",
                             ));
                         }
                     } else {
                         let ty = value.union_type.as_ref().ok_or_else(|| {
                             invalid(
-                                format!("{value_path}.union_type"),
+                                format_args!("{value_path}.union_type"),
                                 "a non-NONE union variant must reference a table or struct",
                             )
                         })?;
-                        let type_path = format!("{value_path}.union_type");
+                        let type_path = format_args!("{value_path}.union_type");
                         match ty.base_type {
                             BaseType::BASE_TYPE_TABLE | BaseType::BASE_TYPE_STRUCT => {
-                                self.validate_object_type(ty, &type_path)?;
+                                self.validate_object_type(ty, type_path)?;
                             }
-                            BaseType::BASE_TYPE_STRING => require_no_index(ty, &type_path)?,
+                            BaseType::BASE_TYPE_STRING => require_no_index(ty, type_path)?,
                             other => {
                                 return Err(invalid(
                                     type_path,
@@ -403,7 +405,7 @@ impl ResolvedSchema {
             } else {
                 if !is_integer_type(enum_def.underlying_type.base_type) {
                     return Err(invalid(
-                        format!("{path}.underlying_type"),
+                        format_args!("{path}.underlying_type"),
                         "an enum must use an integer scalar underlying type",
                     ));
                 }
@@ -413,7 +415,7 @@ impl ResolvedSchema {
                     .any(|value| value.union_type.is_some())
                 {
                     return Err(invalid(
-                        format!("{path}.values"),
+                        format_args!("{path}.values"),
                         "a non-union enum value must not have a union type",
                     ));
                 }
@@ -424,52 +426,55 @@ impl ResolvedSchema {
 
     fn validate_objects(&self) -> Result<(), ResolveError> {
         for (object_index, object) in self.objects.iter().enumerate() {
-            let path = format!("objects[{object_index}] ({})", object.name);
+            let path = format_args!("objects[{object_index}] ({})", object.name);
             if object.is_struct {
-                self.validate_struct(object, &path)?;
+                self.validate_struct(object, path)?;
             } else {
-                self.validate_table(object, &path)?;
+                self.validate_table(object, path)?;
             }
         }
         Ok(())
     }
 
-    fn validate_table(&self, object: &ResolvedObject, path: &str) -> Result<(), ResolveError> {
+    fn validate_table(&self, object: &ResolvedObject, path: Path<'_>) -> Result<(), ResolveError> {
         let mut ids = vec![false; object.fields.len()];
         for (field_index, field) in object.fields.iter().enumerate() {
-            let field_path = format!("{path}.fields[{field_index}] ({})", field.name);
+            let field_path = format_args!("{path}.fields[{field_index}] ({})", field.name);
             let id = field.id.ok_or_else(|| {
-                invalid(format!("{field_path}.id"), "a table field must have an ID")
+                invalid(
+                    format_args!("{field_path}.id"),
+                    "a table field must have an ID",
+                )
             })? as usize;
             if id >= ids.len() {
                 return Err(invalid(
-                    format!("{field_path}.id"),
+                    format_args!("{field_path}.id"),
                     format!("ID {id} is outside the contiguous range 0..{}", ids.len()),
                 ));
             }
             if std::mem::replace(&mut ids[id], true) {
                 return Err(invalid(
-                    format!("{field_path}.id"),
+                    format_args!("{field_path}.id"),
                     format!("duplicate table field ID {id}"),
                 ));
             }
-            self.validate_field_type(&field.type_, false, &format!("{field_path}.type"))?;
+            self.validate_field_type(&field.type_, false, format_args!("{field_path}.type"))?;
         }
         Ok(())
     }
 
-    fn validate_struct(&self, object: &ResolvedObject, path: &str) -> Result<(), ResolveError> {
-        let min_align = positive_layout(object.min_align, &format!("{path}.min_align"))?;
-        let byte_size = positive_layout(object.byte_size, &format!("{path}.byte_size"))?;
+    fn validate_struct(&self, object: &ResolvedObject, path: Path<'_>) -> Result<(), ResolveError> {
+        let min_align = positive_layout(object.min_align, format_args!("{path}.min_align"))?;
+        let byte_size = positive_layout(object.byte_size, format_args!("{path}.byte_size"))?;
         if !min_align.is_power_of_two() {
             return Err(invalid(
-                format!("{path}.min_align"),
+                format_args!("{path}.min_align"),
                 format!("alignment {min_align} is not a power of two"),
             ));
         }
         if !byte_size.is_multiple_of(min_align) {
             return Err(invalid(
-                format!("{path}.byte_size"),
+                format_args!("{path}.byte_size"),
                 format!("size {byte_size} is not aligned to {min_align}"),
             ));
         }
@@ -479,41 +484,45 @@ impl ResolvedSchema {
 
         let mut ranges = Vec::with_capacity(object.fields.len());
         for (field_index, field) in object.fields.iter().enumerate() {
-            let field_path = format!("{path}.fields[{field_index}] ({})", field.name);
+            let field_path = format_args!("{path}.fields[{field_index}] ({})", field.name);
             let offset = field.offset.ok_or_else(|| {
                 invalid(
-                    format!("{field_path}.offset"),
+                    format_args!("{field_path}.offset"),
                     "a struct field must have a byte offset",
                 )
             })? as usize;
-            self.validate_field_type(&field.type_, true, &format!("{field_path}.type"))?;
-            let (size, align) = self.inline_layout(&field.type_, &format!("{field_path}.type"))?;
+            self.validate_field_type(&field.type_, true, format_args!("{field_path}.type"))?;
+            let (size, align) =
+                self.inline_layout(&field.type_, format_args!("{field_path}.type"))?;
             if !offset.is_multiple_of(align) {
                 return Err(invalid(
-                    format!("{field_path}.offset"),
+                    format_args!("{field_path}.offset"),
                     format!("offset {offset} is not aligned to {align}"),
                 ));
             }
             let end = offset.checked_add(size).ok_or_else(|| {
                 invalid(
-                    format!("{field_path}.offset"),
+                    format_args!("{field_path}.offset"),
                     "field extent overflows usize",
                 )
             })?;
             if end > byte_size {
                 return Err(invalid(
-                    format!("{field_path}.offset"),
+                    format_args!("{field_path}.offset"),
                     format!("field range {offset}..{end} exceeds struct size {byte_size}"),
                 ));
             }
-            ranges.push((offset, end, field_path));
+            ranges.push((offset, end, field_index));
         }
         ranges.sort_by_key(|range| range.0);
         for pair in ranges.windows(2) {
             if pair[0].1 > pair[1].0 {
+                let field_path = |index: usize| {
+                    format!("{path}.fields[{index}] ({})", object.fields[index].name)
+                };
                 return Err(invalid(
-                    format!("{}.offset", pair[1].2),
-                    format!("field overlaps {}", pair[0].2),
+                    format_args!("{}.offset", field_path(pair[1].2)),
+                    format!("field overlaps {}", field_path(pair[0].2)),
                 ));
             }
         }
@@ -524,7 +533,7 @@ impl ResolvedSchema {
         &self,
         ty: &ResolvedType,
         in_struct: bool,
-        path: &str,
+        path: Path<'_>,
     ) -> Result<(), ResolveError> {
         match ty.base_type {
             BaseType::BASE_TYPE_NONE => Err(invalid(path, "NONE is not a valid field type")),
@@ -578,11 +587,11 @@ impl ResolvedSchema {
         &self,
         ty: &ResolvedType,
         is_array: bool,
-        path: &str,
+        path: Path<'_>,
     ) -> Result<(), ResolveError> {
         let element = ty.element_type.ok_or_else(|| {
             invalid(
-                format!("{path}.element_type"),
+                format_args!("{path}.element_type"),
                 "a vector or array needs an element type",
             )
         })?;
@@ -591,7 +600,7 @@ impl ResolvedSchema {
             | BaseType::BASE_TYPE_VECTOR
             | BaseType::BASE_TYPE_VECTOR64
             | BaseType::BASE_TYPE_ARRAY => Err(invalid(
-                format!("{path}.element_type"),
+                format_args!("{path}.element_type"),
                 format!("{element:?} is not a valid sequence element"),
             )),
             BaseType::BASE_TYPE_STRING => {
@@ -626,13 +635,13 @@ impl ResolvedSchema {
                 }
             }
             other => Err(invalid(
-                format!("{path}.element_type"),
+                format_args!("{path}.element_type"),
                 format!("unsupported sequence element {other:?}"),
             )),
         }
     }
 
-    fn validate_object_type(&self, ty: &ResolvedType, path: &str) -> Result<(), ResolveError> {
+    fn validate_object_type(&self, ty: &ResolvedType, path: Path<'_>) -> Result<(), ResolveError> {
         self.validate_object_element(ty, ty.base_type == BaseType::BASE_TYPE_STRUCT, path)
     }
 
@@ -640,12 +649,12 @@ impl ResolvedSchema {
         &self,
         ty: &ResolvedType,
         expect_struct: bool,
-        path: &str,
+        path: Path<'_>,
     ) -> Result<(), ResolveError> {
         let index = required_index(ty, path)?;
         let object = self.objects.get(index).ok_or_else(|| {
             invalid(
-                format!("{path}.index"),
+                format_args!("{path}.index"),
                 format!(
                     "object index {index} is out of bounds for {} objects",
                     self.objects.len()
@@ -655,7 +664,7 @@ impl ResolvedSchema {
         if object.is_struct != expect_struct {
             let expected = if expect_struct { "struct" } else { "table" };
             return Err(invalid(
-                format!("{path}.index"),
+                format_args!("{path}.index"),
                 format!(
                     "object index {index} references '{}', which is not a {expected}",
                     object.name
@@ -680,7 +689,7 @@ impl ResolvedSchema {
             for field in &object.fields {
                 if field.is_offset_64 || field.type_.base_type == BaseType::BASE_TYPE_VECTOR64 {
                     return Err(invalid(
-                        format!("{}.{}", object.name, field.name),
+                        format_args!("{}.{}", object.name, field.name),
                         "64-bit offsets are not supported here",
                     ));
                 }
@@ -707,7 +716,7 @@ impl ResolvedSchema {
         &self,
         ty: &ResolvedType,
         expect_union: bool,
-        path: &str,
+        path: Path<'_>,
     ) -> Result<(), ResolveError> {
         self.validate_enum_reference_for_base(ty, ty.base_type, expect_union, path)
     }
@@ -717,12 +726,12 @@ impl ResolvedSchema {
         ty: &ResolvedType,
         referenced_base: BaseType,
         expect_union: bool,
-        path: &str,
+        path: Path<'_>,
     ) -> Result<(), ResolveError> {
         let index = required_index(ty, path)?;
         let enum_def = self.enums.get(index).ok_or_else(|| {
             invalid(
-                format!("{path}.index"),
+                format_args!("{path}.index"),
                 format!(
                     "enum index {index} is out of bounds for {} enums",
                     self.enums.len()
@@ -732,7 +741,7 @@ impl ResolvedSchema {
         if enum_def.is_union != expect_union {
             let expected = if expect_union { "union" } else { "enum" };
             return Err(invalid(
-                format!("{path}.index"),
+                format_args!("{path}.index"),
                 format!(
                     "enum index {index} references '{}', which is not a {expected}",
                     enum_def.name
@@ -742,7 +751,7 @@ impl ResolvedSchema {
         let is_union_value = expect_union && referenced_base == BaseType::BASE_TYPE_UNION;
         if !is_union_value && enum_def.underlying_type.base_type != referenced_base {
             return Err(invalid(
-                format!("{path}.index"),
+                format_args!("{path}.index"),
                 format!(
                     "enum '{}' uses {:?}, not {:?}",
                     enum_def.name, enum_def.underlying_type.base_type, referenced_base
@@ -752,19 +761,26 @@ impl ResolvedSchema {
         Ok(())
     }
 
-    fn inline_layout(&self, ty: &ResolvedType, path: &str) -> Result<(usize, usize), ResolveError> {
+    fn inline_layout(
+        &self,
+        ty: &ResolvedType,
+        path: Path<'_>,
+    ) -> Result<(usize, usize), ResolveError> {
         match ty.base_type {
             BaseType::BASE_TYPE_STRUCT => {
                 let index = required_index(ty, path)?;
                 let object = &self.objects[index];
                 Ok((
-                    positive_layout(object.byte_size, &format!("objects[{index}].byte_size"))?,
-                    positive_layout(object.min_align, &format!("objects[{index}].min_align"))?,
+                    positive_layout(object.byte_size, format_args!("objects[{index}].byte_size"))?,
+                    positive_layout(object.min_align, format_args!("objects[{index}].min_align"))?,
                 ))
             }
             BaseType::BASE_TYPE_ARRAY => {
                 let element = ty.element_type.ok_or_else(|| {
-                    invalid(format!("{path}.element_type"), "missing array element type")
+                    invalid(
+                        format_args!("{path}.element_type"),
+                        "missing array element type",
+                    )
                 })?;
                 let length = ty
                     .fixed_length
@@ -775,8 +791,14 @@ impl ResolvedSchema {
                     let index = required_index(ty, path)?;
                     let object = &self.objects[index];
                     (
-                        positive_layout(object.byte_size, &format!("objects[{index}].byte_size"))?,
-                        positive_layout(object.min_align, &format!("objects[{index}].min_align"))?,
+                        positive_layout(
+                            object.byte_size,
+                            format_args!("objects[{index}].byte_size"),
+                        )?,
+                        positive_layout(
+                            object.min_align,
+                            format_args!("objects[{index}].min_align"),
+                        )?,
                     )
                 } else {
                     let size = element.byte_size().ok_or_else(|| {
@@ -809,7 +831,7 @@ impl ResolvedSchema {
     fn validate_services(&self) -> Result<(), ResolveError> {
         for (service_index, service) in self.services.iter().enumerate() {
             for (call_index, call) in service.calls.iter().enumerate() {
-                let path = format!(
+                let path = format_args!(
                     "services[{service_index}] ({}).calls[{call_index}] ({})",
                     service.name, call.name
                 );
@@ -819,7 +841,7 @@ impl ResolvedSchema {
                 ] {
                     let object = self.objects.get(index).ok_or_else(|| {
                         invalid(
-                            format!("{path}.{label}"),
+                            format_args!("{path}.{label}"),
                             format!(
                                 "object index {index} is out of bounds for {} objects",
                                 self.objects.len()
@@ -828,7 +850,7 @@ impl ResolvedSchema {
                     })?;
                     if object.is_struct {
                         return Err(invalid(
-                            format!("{path}.{label}"),
+                            format_args!("{path}.{label}"),
                             format!("'{}' is a struct; RPC messages must be tables", object.name),
                         ));
                     }
@@ -887,33 +909,37 @@ impl super::Schema {
 // Conversion helpers
 // ---------------------------------------------------------------------------
 
-fn invalid(path: impl Into<String>, reason: impl Into<String>) -> ResolveError {
+/// Where something is in the schema, as an error names it. It is only made into
+/// text if there is an error.
+type Path<'a> = std::fmt::Arguments<'a>;
+
+fn invalid(path: impl std::fmt::Display, reason: impl Into<String>) -> ResolveError {
     ResolveError {
-        path: path.into(),
+        path: path.to_string(),
         reason: reason.into(),
     }
 }
 
-fn require<T>(value: Option<T>, field: &'static str, context: &str) -> Result<T, ResolveError> {
-    value.ok_or_else(|| invalid(format!("{context}.{field}"), "missing required field"))
+fn require<T>(value: Option<T>, field: &'static str, context: Path<'_>) -> Result<T, ResolveError> {
+    value.ok_or_else(|| invalid(format_args!("{context}.{field}"), "missing required field"))
 }
 
-fn required_index(ty: &ResolvedType, path: &str) -> Result<usize, ResolveError> {
+fn required_index(ty: &ResolvedType, path: Path<'_>) -> Result<usize, ResolveError> {
     let index = ty
         .index
-        .ok_or_else(|| invalid(format!("{path}.index"), "missing required type index"))?;
+        .ok_or_else(|| invalid(format_args!("{path}.index"), "missing required type index"))?;
     usize::try_from(index).map_err(|_| {
         invalid(
-            format!("{path}.index"),
+            format_args!("{path}.index"),
             format!("type index {index} must not be negative"),
         )
     })
 }
 
-fn require_no_index(ty: &ResolvedType, path: &str) -> Result<(), ResolveError> {
+fn require_no_index(ty: &ResolvedType, path: Path<'_>) -> Result<(), ResolveError> {
     if let Some(index) = ty.index {
         Err(invalid(
-            format!("{path}.index"),
+            format_args!("{path}.index"),
             format!("unexpected type index {index}"),
         ))
     } else {
@@ -921,7 +947,7 @@ fn require_no_index(ty: &ResolvedType, path: &str) -> Result<(), ResolveError> {
     }
 }
 
-fn positive_layout(value: Option<i32>, path: &str) -> Result<usize, ResolveError> {
+fn positive_layout(value: Option<i32>, path: Path<'_>) -> Result<usize, ResolveError> {
     let value = value.ok_or_else(|| invalid(path, "missing required layout value"))?;
     usize::try_from(value)
         .ok()
@@ -948,7 +974,7 @@ fn is_integer_type(base_type: BaseType) -> bool {
 // ---------------------------------------------------------------------------
 
 impl ResolvedType {
-    fn try_from_parsed(t: &super::Type, context: &str) -> Result<Self, ResolveError> {
+    fn from_parsed(t: super::Type, context: Path<'_>) -> Result<Self, ResolveError> {
         Ok(Self {
             base_type: require(t.base_type, "base_type", context)?,
             base_size: t.base_size,
@@ -965,12 +991,17 @@ impl ResolvedType {
 // ---------------------------------------------------------------------------
 
 impl ResolvedField {
-    fn try_from_parsed(f: &super::Field, parent: &str) -> Result<Self, ResolveError> {
-        let name = require(f.name.clone(), "name", &format!("Field in {parent}"))?;
-        let context = format!("Field '{name}' in {parent}");
-        let type_ = match &f.type_ {
-            Some(t) => ResolvedType::try_from_parsed(t, &context)?,
-            None => return Err(invalid(format!("{context}.type"), "missing required field")),
+    fn from_parsed(f: super::Field, parent: Path<'_>) -> Result<Self, ResolveError> {
+        let name = require(f.name, "name", format_args!("Field in {parent}"))?;
+        let context = format_args!("Field '{name}' in {parent}");
+        let type_ = match f.type_ {
+            Some(t) => ResolvedType::from_parsed(t, context)?,
+            None => {
+                return Err(invalid(
+                    format_args!("{context}.type"),
+                    "missing required field",
+                ))
+            }
         };
         Ok(Self {
             name,
@@ -979,17 +1010,17 @@ impl ResolvedField {
             offset: f.offset,
             default_integer: f.default_integer,
             default_real: f.default_real,
-            default_string: f.default_string.clone(),
-            default_float_text: f.default_float_text.clone(),
+            default_string: f.default_string,
+            default_float_text: f.default_float_text,
             is_deprecated: f.is_deprecated,
             is_required: f.is_required,
             is_key: f.is_key,
             is_optional: f.is_optional,
-            attributes: f.attributes.clone(),
-            documentation: f.documentation.clone(),
+            attributes: f.attributes,
+            documentation: f.documentation,
             padding: f.padding,
             is_offset_64: f.is_offset_64,
-            span: f.span.clone(),
+            span: f.span,
         })
     }
 }
@@ -999,23 +1030,22 @@ impl ResolvedField {
 // ---------------------------------------------------------------------------
 
 impl ResolvedEnumVal {
-    fn try_from_parsed(v: &super::EnumVal, parent: &str) -> Result<Self, ResolveError> {
-        let name = require(v.name.clone(), "name", &format!("EnumVal in {parent}"))?;
-        let context = format!("EnumVal '{name}' in {parent}");
-        let value = require(v.value, "value", &context)?;
+    fn from_parsed(v: super::EnumVal, parent: Path<'_>) -> Result<Self, ResolveError> {
+        let name = require(v.name, "name", format_args!("EnumVal in {parent}"))?;
+        let context = format_args!("EnumVal '{name}' in {parent}");
+        let value = require(v.value, "value", context)?;
         let union_type = v
             .union_type
-            .as_ref()
-            .map(|t| ResolvedType::try_from_parsed(t, &context))
+            .map(|t| ResolvedType::from_parsed(t, context))
             .transpose()?;
 
         Ok(Self {
             name,
             value,
             union_type,
-            documentation: v.documentation.clone(),
-            attributes: v.attributes.clone(),
-            span: v.span.clone(),
+            documentation: v.documentation,
+            attributes: v.attributes,
+            span: v.span,
         })
     }
 }
@@ -1025,22 +1055,22 @@ impl ResolvedEnumVal {
 // ---------------------------------------------------------------------------
 
 impl ResolvedEnum {
-    fn try_from_parsed(e: &super::Enum) -> Result<Self, ResolveError> {
-        let name = require(e.name.clone(), "name", "Enum")?;
-        let context = format!("Enum '{name}'");
-        let underlying_type = match &e.underlying_type {
-            Some(t) => ResolvedType::try_from_parsed(t, &context)?,
+    fn from_parsed(e: super::Enum) -> Result<Self, ResolveError> {
+        let name = require(e.name, "name", format_args!("Enum"))?;
+        let context = format_args!("Enum '{name}'");
+        let underlying_type = match e.underlying_type {
+            Some(t) => ResolvedType::from_parsed(t, context)?,
             None => {
                 return Err(invalid(
-                    format!("{context}.underlying_type"),
+                    format_args!("{context}.underlying_type"),
                     "missing required field",
                 ));
             }
         };
         let values = e
             .values
-            .iter()
-            .map(|v| ResolvedEnumVal::try_from_parsed(v, &context))
+            .into_iter()
+            .map(|v| ResolvedEnumVal::from_parsed(v, context))
             .collect::<Result<Vec<_>, _>>()?;
 
         Ok(Self {
@@ -1048,11 +1078,11 @@ impl ResolvedEnum {
             values,
             is_union: e.is_union,
             underlying_type,
-            attributes: e.attributes.clone(),
-            documentation: e.documentation.clone(),
-            declaration_file: e.declaration_file.clone(),
-            namespace: e.namespace.clone(),
-            span: e.span.clone(),
+            attributes: e.attributes,
+            documentation: e.documentation,
+            declaration_file: e.declaration_file,
+            namespace: e.namespace,
+            span: e.span,
         })
     }
 }
@@ -1062,13 +1092,13 @@ impl ResolvedEnum {
 // ---------------------------------------------------------------------------
 
 impl ResolvedObject {
-    fn try_from_parsed(o: &super::Object) -> Result<Self, ResolveError> {
-        let name = require(o.name.clone(), "name", "Object")?;
-        let context = format!("Object '{name}'");
+    fn from_parsed(o: super::Object) -> Result<Self, ResolveError> {
+        let name = require(o.name, "name", format_args!("Object"))?;
+        let context = format_args!("Object '{name}'");
         let fields = o
             .fields
-            .iter()
-            .map(|f| ResolvedField::try_from_parsed(f, &context))
+            .into_iter()
+            .map(|f| ResolvedField::from_parsed(f, context))
             .collect::<Result<Vec<_>, _>>()?;
 
         Ok(Self {
@@ -1077,11 +1107,11 @@ impl ResolvedObject {
             is_struct: o.is_struct,
             min_align: o.min_align,
             byte_size: o.byte_size,
-            attributes: o.attributes.clone(),
-            documentation: o.documentation.clone(),
-            declaration_file: o.declaration_file.clone(),
-            namespace: o.namespace.clone(),
-            span: o.span.clone(),
+            attributes: o.attributes,
+            documentation: o.documentation,
+            declaration_file: o.declaration_file,
+            namespace: o.namespace,
+            span: o.span,
         })
     }
 }
@@ -1091,22 +1121,22 @@ impl ResolvedObject {
 // ---------------------------------------------------------------------------
 
 impl ResolvedRpcCall {
-    fn try_from_parsed(c: &super::RpcCall, parent: &str) -> Result<Self, ResolveError> {
-        let name = require(c.name.clone(), "name", &format!("RpcCall in {parent}"))?;
-        let context = format!("RpcCall '{name}' in {parent}");
-        let request_index = require(c.request_index, "request_index", &context)?;
-        let response_index = require(c.response_index, "response_index", &context)?;
+    fn from_parsed(c: super::RpcCall, parent: Path<'_>) -> Result<Self, ResolveError> {
+        let name = require(c.name, "name", format_args!("RpcCall in {parent}"))?;
+        let context = format_args!("RpcCall '{name}' in {parent}");
+        let request_index = require(c.request_index, "request_index", context)?;
+        let response_index = require(c.response_index, "response_index", context)?;
 
         // Convert i32 indices to usize, failing on negative values.
         let request_index = usize::try_from(request_index).map_err(|_| {
             invalid(
-                format!("{context}.request_index"),
+                format_args!("{context}.request_index"),
                 format!("index {request_index} must not be negative"),
             )
         })?;
         let response_index = usize::try_from(response_index).map_err(|_| {
             invalid(
-                format!("{context}.response_index"),
+                format_args!("{context}.response_index"),
                 format!("index {response_index} must not be negative"),
             )
         })?;
@@ -1115,9 +1145,9 @@ impl ResolvedRpcCall {
             name,
             request_index,
             response_index,
-            attributes: c.attributes.clone(),
-            documentation: c.documentation.clone(),
-            span: c.span.clone(),
+            attributes: c.attributes,
+            documentation: c.documentation,
+            span: c.span,
         })
     }
 }
@@ -1127,23 +1157,23 @@ impl ResolvedRpcCall {
 // ---------------------------------------------------------------------------
 
 impl ResolvedService {
-    fn try_from_parsed(s: &super::Service) -> Result<Self, ResolveError> {
-        let name = require(s.name.clone(), "name", "Service")?;
-        let context = format!("Service '{name}'");
+    fn from_parsed(s: super::Service) -> Result<Self, ResolveError> {
+        let name = require(s.name, "name", format_args!("Service"))?;
+        let context = format_args!("Service '{name}'");
         let calls = s
             .calls
-            .iter()
-            .map(|c| ResolvedRpcCall::try_from_parsed(c, &context))
+            .into_iter()
+            .map(|c| ResolvedRpcCall::from_parsed(c, context))
             .collect::<Result<Vec<_>, _>>()?;
 
         Ok(Self {
             name,
             calls,
-            attributes: s.attributes.clone(),
-            documentation: s.documentation.clone(),
-            declaration_file: s.declaration_file.clone(),
-            namespace: s.namespace.clone(),
-            span: s.span.clone(),
+            attributes: s.attributes,
+            documentation: s.documentation,
+            declaration_file: s.declaration_file,
+            namespace: s.namespace,
+            span: s.span,
         })
     }
 }
@@ -1284,6 +1314,7 @@ impl ResolvedSchema {
             services,
             advanced_features: self.advanced_features,
             fbs_files: self.fbs_files.clone(),
+            declared_attributes: self.declared_attributes.clone(),
         })
     }
 
@@ -1291,33 +1322,34 @@ impl ResolvedSchema {
     /// if any required field is missing (i.e., the schema has not been fully
     /// analyzed).
     pub fn try_from_parsed(schema: &super::Schema) -> Result<Self, ResolveError> {
-        let objects = schema
-            .objects
-            .iter()
-            .map(ResolvedObject::try_from_parsed)
-            .collect::<Result<Vec<_>, _>>()?;
+        Self::try_from(schema.clone())
+    }
+}
 
-        let enums = schema
-            .enums
-            .iter()
-            .map(ResolvedEnum::try_from_parsed)
-            .collect::<Result<Vec<_>, _>>()?;
+impl TryFrom<super::Schema> for ResolvedSchema {
+    type Error = ResolveError;
 
-        let services = schema
-            .services
-            .iter()
-            .map(ResolvedService::try_from_parsed)
-            .collect::<Result<Vec<_>, _>>()?;
-
+    /// Like [`ResolvedSchema::try_from_parsed`], without copying the schema.
+    fn try_from(schema: super::Schema) -> Result<Self, ResolveError> {
+        let objects = schema.objects.into_iter();
+        let enums = schema.enums.into_iter();
+        let services = schema.services.into_iter();
         let resolved = Self {
-            objects,
-            enums,
-            file_ident: schema.file_ident.clone(),
-            file_ext: schema.file_ext.clone(),
+            objects: objects
+                .map(ResolvedObject::from_parsed)
+                .collect::<Result<_, _>>()?,
+            enums: enums
+                .map(ResolvedEnum::from_parsed)
+                .collect::<Result<_, _>>()?,
+            file_ident: schema.file_ident,
+            file_ext: schema.file_ext,
             root_table_index: schema.root_table_index,
-            services,
+            services: services
+                .map(ResolvedService::from_parsed)
+                .collect::<Result<_, _>>()?,
             advanced_features: schema.advanced_features,
-            fbs_files: schema.fbs_files.clone(),
+            fbs_files: schema.fbs_files,
+            declared_attributes: schema.declared_attributes,
         };
         resolved.validate()?;
         Ok(resolved)
@@ -1355,6 +1387,7 @@ mod object_index_tests {
             services: Vec::new(),
             advanced_features: AdvancedFeatures::default(),
             fbs_files: Vec::new(),
+            declared_attributes: Vec::new(),
         }
     }
 
@@ -1532,6 +1565,7 @@ mod validation_tests {
             }],
             advanced_features: AdvancedFeatures::default(),
             fbs_files: Vec::new(),
+            declared_attributes: Vec::new(),
         }
     }
 

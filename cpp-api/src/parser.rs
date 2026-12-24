@@ -114,13 +114,14 @@ impl Parser {
         if self.is_binary_schema {
             return Err("cannot add declarations to a schema from a binary file".to_string());
         }
-        let text = std::str::from_utf8(text).map_err(|_| "illegal UTF-8 sequence")?;
         let result = self.session.add(text, source.path, source.include_path);
         let warnings = match &result {
             Ok(schema) => schema_warnings(schema),
             // Upstream reads and checks at once, so it warns about what is in
             // front of the error.
-            Err(_) => declaration_warnings(&FbsParser::new(text).parse_until_error().0.schema),
+            Err(_) => {
+                declaration_warnings(&FbsParser::from_bytes(text).parse_until_error().0.schema)
+            }
         };
         let mut has_warnings = false;
         for warning in warnings {
