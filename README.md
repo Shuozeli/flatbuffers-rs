@@ -1,4 +1,4 @@
-<!-- agent-updated: 2026-12-23T07:30:42Z -->
+<!-- agent-updated: 2026-12-23T21:42:24Z -->
 # flatbuffers-rs
 
 A pure Rust implementation of the [FlatBuffers](https://flatbuffers.dev/) compiler (`flatc`).
@@ -13,14 +13,15 @@ Drop-in replacement: same `.fbs` input, same generated code output, same binary 
 - Rust code generation (readers, builders, Object API with pack/unpack)
 - Opt-in Rust pluggable buffer readers (`--rust-pluggable-buffer`)
 - TypeScript/Node.js code generation (readers, builders, Object API)
-- Swift, Java and Kotlin code generation (readers and builders for the official runtimes)
-- Python model code generation (dataclasses and IntEnum)
+- C++, C#, Dart, Go, Java, Kotlin (JVM and Multiplatform), Lobster, Lua, Nim, PHP, Python and Swift code generation for the official runtimes, and JSON Schema; see [docs/languages.md](docs/languages.md)
+- gRPC service code (`--grpc`) for C++, Go, Java, Python, Swift and TypeScript
+- `.proto` import (`--proto`) and FlexBuffers (`--flexbuffers`)
 - Serde Serialize/Deserialize support (`--rust-serialize`)
 - Binary schema (.bfbs) output and JSON/binary conversion
 - Schema backwards-compatibility checking (`--conform`)
 - Binary annotation (`--annotate`) for debugging FlatBuffer data
 - Binary-compatible output verified against C++ `flatc`
-- No git dependencies: the workspace builds from crates.io alone (gRPC stubs come from [pure-grpc-rs](https://github.com/Shuozeli/pure-grpc-rs)'s `grpc-build`)
+- No git dependencies: the workspace builds from crates.io alone (gRPC stubs for Rust come from [pure-grpc-rs](https://github.com/Shuozeli/pure-grpc-rs)'s `grpc-build`)
 - WASM compilation support for browser-based use
 - Default and all-feature release-mode test gates, including generated-code and C++ cross-compatibility coverage
 
@@ -55,8 +56,8 @@ cargo run --release -p flatc-rs-compiler --features cli -- --swift -o out/ schem
 cargo run --release -p flatc-rs-compiler --features cli -- --java -o out/ schema.fbs
 cargo run --release -p flatc-rs-compiler --features cli -- --kotlin -o out/ schema.fbs
 
-# Generate Python model code
-cargo run --release -p flatc-rs-compiler --features cli -- --python -o out/ schema.fbs
+# Any other language, for example C++ and Go with gRPC services
+cargo run --release -p flatc-rs-compiler --features cli -- --cpp --go --grpc -o out/ schema.fbs
 
 # Generate multiple language outputs in one invocation
 cargo run --release -p flatc-rs-compiler --features cli -- \
@@ -109,12 +110,14 @@ complete option and incremental-rebuild contract.
 | `--rust` / `-r` | `schema_generated.rs` | `flatbuffers` crate | Full FlatBuffers readers, builders, verification, optional Object API, and opt-in pluggable buffer readers with `--rust-pluggable-buffer` |
 | `--ts` / `-T` | `schema.ts` + one module per type (`ns/type-name.ts`, namespace barrels) | `flatbuffers` npm package | TypeScript readers, builders, Object API, namespaces, unions, vectors, and mutate methods with `--gen-mutable`; tree-shakeable upstream layout. `--ts-flat-files` writes the single `schema_generated.ts` of `export namespace` blocks instead |
 | `--nodejs` | same as `--ts` | `flatbuffers` npm package | Alias for `--ts`; useful when build scripts name the Node.js target explicitly |
-| `--swift` | `schema_generated.swift` | `FlatBuffers` Swift package | Readers, builders, verification, and mutators with `--gen-mutable` |
+| `--swift` | `schema_generated.swift` | `FlatBuffers` Swift package | Readers, builders, verification, mutators with `--gen-mutable`, object API with `--gen-object-api`, JSON encoding with `--gen-json-emit` |
 | `--java` / `-j` | one file per type, `My/Namespace/Type.java` | `flatbuffers-java` | Readers, builders, and mutators with `--gen-mutable` |
 | `--kotlin` | one file per type, `My/Namespace/Type.kt` | `flatbuffers-java` | Same as Java, for Kotlin on the JVM |
-| `--python` / `-p` | `schema_generated.py` | Python standard library | Python `dataclass(slots=True)` models and `IntEnum` enums |
+| `--cpp`, `--csharp`, `--dart`, `--go`, `--kotlin-kmp`, `--lobster`, `--lua`, `--nim`, `--php`, `--python` | the same files as the official `flatc` | the official runtime of the language | See [docs/languages.md](docs/languages.md) for support and what was tested |
+| `--jsonschema` | `schema.schema.json` | none | JSON Schema |
+| `--python-models` | `schema_generated.py` | Python standard library | Python `dataclass(slots=True)` models and `IntEnum` enums, without a reader or a builder |
 
-The Rust, TypeScript/Node.js, Swift, Java and Kotlin backends generate FlatBuffers reader/builder code. See [docs/swift-java-kotlin.md](docs/swift-java-kotlin.md) for what the Swift, Java and Kotlin backends do not support and how they differ from upstream. The Python backend currently generates typed model code for application and tooling use; it preserves table/struct fields, scalar defaults, optional fields, vectors, namespaces, unions, enum defaults, and keyword-safe names, but it does not include binary encode/decode helpers.
+See [docs/swift-java-kotlin.md](docs/swift-java-kotlin.md) for what the Swift, Java and Kotlin backends do not support and how they differ from upstream.
 
 Rust generated code is slice-backed by default for compatibility with upstream `flatbuffers` APIs. Add `--rust-pluggable-buffer` to generate readers over the `flatc-rs-runtime::FlatBufferRead` abstraction, including `root_as_<name>_in(&buffer)` helpers for custom byte providers such as mmap or arena-backed buffers that expose one stable immutable byte sequence through `all_bytes()` and `range()`. Builders still use the upstream `flatbuffers::Allocator` path.
 
@@ -133,8 +136,8 @@ public `Table::buf()`/`Table::loc()` API.
 
 The `flatc` binary is gated by the `cli` Cargo feature so compiler-library and
 WASM consumers do not compile command-line dependencies. Build or install the
-binary with `--features cli`. `rpc_service` declarations
-are parsed and validated but no service code is emitted here; gRPC codecs and
+binary with `--features cli`. With `--grpc` it also writes service code for
+C++, Go, Java, Python, Swift and TypeScript. For Rust, gRPC codecs and
 server/client stubs are generated by pure-grpc-rs's `grpc-build`, which calls
 this crate for the message types.
 
@@ -151,16 +154,21 @@ Output names follow C++ `flatc` conventions: `{input_stem}{suffix}.{ext}`. The d
 | `--swift` | Generate Swift code |
 | `--java` / `-j` | Generate Java code |
 | `--kotlin` | Generate Kotlin code |
-| `--python` / `-p` | Generate Python model code |
+| `--cpp`, `--csharp`, `--dart`, `--go`, `--jsonschema`, `--kotlin-kmp`, `--lobster`, `--lua`, `--nim`, `--php`, `--python` | Generate the other languages |
+| `--python-models` | Generate Python dataclasses without a runtime |
+| `--grpc` | Also generate gRPC service code |
+| `--proto` | Convert `.proto` to `.fbs` |
+| `--flexbuffers` | With `-b` or `-t`: convert JSON to a FlexBuffer and back |
+| `-M` | Print Makefile rules instead of writing files |
 | `-o <dir>` | Output directory (default: cwd) |
 | `-I <dir>` | Include search path |
 | `--gen-object-api` | Generate Object API (pack/unpack) |
 | `--gen-name-strings` | Generate type name constants |
 | `--gen-all` | Generate code for all included schemas |
-| `--gen-mutable` | Generate mutate methods for scalar fields (TS) |
+| `--gen-mutable` | Generate mutators (C++, C#, Java, Kotlin, Swift, TypeScript) |
 | `--rust-serialize` | Add serde Serialize/Deserialize derives |
 | `--rust-pluggable-buffer` | Generate Rust readers over a replaceable `FlatBufferRead` byte-buffer abstraction |
-| `--rust-module-root-file` | Generate `mod.rs` instead of per-file modules |
+| `--rust-module-root-file` | Generate one file per type and a `mod.rs` that contains them |
 | `--no-includes` | Don't generate include statements |
 | `--no-leak-private-annotation` | Enforce `pub(crate)` for private types |
 | `--filename-suffix <s>` | Output filename suffix (default: `_generated`) |
@@ -168,7 +176,8 @@ Output names follow C++ `flatc` conventions: `{input_stem}{suffix}.{ext}`. The d
 | `--file-names-only` | Print output filenames without writing |
 | `--root-type <name>` | Override root type |
 | `--require-explicit-ids` | Require `id:` on all table fields |
-| `-b` / `--schema` | Generate binary schema (.bfbs) output |
+| `-b` | Convert JSON files to binaries |
+| `-b --schema` | Generate binary schema (.bfbs) output |
 | `-t` / `--json` | Convert FlatBuffer binary to JSON |
 | `--conform <file>` | Check backwards compatibility against a base schema |
 | `--annotate` | Annotate a binary with schema field names |
@@ -176,22 +185,24 @@ Output names follow C++ `flatc` conventions: `{input_stem}{suffix}.{ext}`. The d
 | `--no-warnings` | Suppress warnings |
 | `--warnings-as-errors` | Treat warnings as errors |
 
-For the full list of flags (including JSON/BFBS options), see [docs/flag-parity.md](docs/flag-parity.md).
+All flags of the official `flatc` are accepted. For the full list and what is different, see [docs/flag-parity.md](docs/flag-parity.md).
 
 ## Architecture
 
 ```
 schema/        Schema type definitions (mirrors reflection.fbs)
 parser/        .fbs -> unresolved Schema (hand-written recursive descent)
-codegen/       Code generation logic (Rust, TypeScript/Node.js, Swift, Java, Kotlin, Python)
+codegen/       Code generation logic; `src/flatc/` has the ports of the official generators
 compiler/      Analyzer, include resolver, JSON/BFBS tools, CLI binary
 annotator/     Binary annotation engine (.afb output)
 fbs-gen/       Random schema generator for fuzz testing
 data-gen/      Random JSON data generator for testing
 test-utils/    Shared golden test framework
 wasm-api/      WASM bindings for browser-based compilation
+cpp-api/       The official C++ library API (Parser, GenText, reflection) in Rust (see docs/cpp-api.md)
 grammar/       Tree-sitter grammar for .fbs IDL (editor integration only)
 testdata/      Test schemas and expected outputs
+upstream-tests/  Tests of google/flatbuffers (see docs/upstream-tests.md)
 ```
 
 Dependency chain: `schema -> parser -> compiler`, `schema -> codegen -> compiler`, `schema -> annotator -> compiler`.
