@@ -42,10 +42,10 @@
 use std::collections::HashSet;
 
 use crate::error::{AnalyzeError, Result};
+use crate::parser::{ParseOutput, ParserState};
+use crate::schema::{self as schema, resolved::ResolvedSchema, Attributes, BaseType};
 use crate::struct_layout;
 use crate::type_index::{TypeIndex, TypeRef};
-use flatc_rs_parser::{ParseOutput, ParserState};
-use flatc_rs_schema::{self as schema, resolved::ResolvedSchema, Attributes, BaseType};
 
 /// Analyze a parsed schema, resolving type references, assigning enum values,
 /// computing struct layouts, and validating correctness.

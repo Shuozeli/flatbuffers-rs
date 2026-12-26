@@ -14,9 +14,9 @@ use flatc_rs_compiler::json::{
 use flatc_rs_compiler::lint::{declaration_warnings, field_without_explicit_id, schema_warnings};
 use flatc_rs_compiler::parser::FbsParser;
 use flatc_rs_compiler::proto::{ConvertedProto, IdGapAction, ParsedProto, ProtoOptions};
+use flatc_rs_compiler::schema::resolved::ResolvedSchema;
 use flatc_rs_compiler::session::{json_start, SchemaSession};
 use flatc_rs_compiler::{check_private_leak, CompilerError};
-use flatc_rs_schema::resolved::ResolvedSchema;
 
 use crate::ffi::Options;
 use crate::languages;

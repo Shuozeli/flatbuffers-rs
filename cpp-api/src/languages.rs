@@ -1,8 +1,8 @@
 //! Which languages support the features that not all of them have. Tables of
 //! upstream's `idl_parser.cpp` (Apache-2.0).
 
-use flatc_rs_schema::resolved::ResolvedSchema;
-use flatc_rs_schema::BaseType;
+use flatc_rs_compiler::schema::resolved::ResolvedSchema;
+use flatc_rs_compiler::schema::BaseType;
 
 /// The bits of `IDLOptions::Language`.
 const JAVA: u64 = 1 << 0;

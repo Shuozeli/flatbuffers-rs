@@ -1,8 +1,8 @@
 //! Error messages for `Parser::error_` in the words of upstream, for programs
 //! that look for them.
 
+use flatc_rs_compiler::schema::Span;
 use flatc_rs_compiler::{AnalyzeError, CompilerError};
-use flatc_rs_schema::Span;
 
 pub fn compiler_message(error: &CompilerError) -> String {
     match error {

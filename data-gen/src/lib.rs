@@ -6,7 +6,7 @@
 
 mod builder;
 
-use flatc_rs_schema::Schema;
+use flatc_rs_compiler::schema::Schema;
 use rand::rngs::StdRng;
 use rand::SeedableRng;
 

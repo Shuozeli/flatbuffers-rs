@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use flatc_rs_schema::resolved::ResolvedSchema;
+use crate::schema::resolved::ResolvedSchema;
 
 use crate::analyzer;
 use crate::compiler::{

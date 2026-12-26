@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use flatc_rs_build::{Builder, Error};
+use flatc_rs_compiler::build::{Builder, Error};
 
 fn main() -> Result<(), Error> {
     let manifest_dir = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap());

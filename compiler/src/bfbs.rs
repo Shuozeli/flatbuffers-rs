@@ -15,8 +15,8 @@
 
 use std::path::Path;
 
-use flatc_rs_schema as schema;
-use flatc_rs_schema::resolved::ResolvedSchema;
+use crate::schema;
+use crate::schema::resolved::ResolvedSchema;
 
 use crate::bfbs_writer;
 pub use crate::bfbs_writer::BfbsOptions;
@@ -651,7 +651,7 @@ fn read_schema_file(sf: &refl::SchemaFile<'_>) -> schema::SchemaFile {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flatc_rs_schema::resolved::{ResolvedField, ResolvedObject, ResolvedType};
+    use crate::schema::resolved::{ResolvedField, ResolvedObject, ResolvedType};
 
     fn compile_to_bfbs(source: &str) -> Vec<u8> {
         let schema = crate::compile_single(source)
@@ -939,7 +939,7 @@ mod tests {
         // Act
         let schema = deserialize_resolved_schema(&buf).expect("strict BFBS schema");
         let generated =
-            flatc_rs_codegen::generate_rust(&schema, &flatc_rs_codegen::CodeGenOptions::default())
+            crate::codegen::generate_rust(&schema, &crate::codegen::CodeGenOptions::default())
                 .expect("codegen from BFBS");
         let round_trip = serialize_schema(&schema).expect("round-trip BFBS");
 
@@ -955,9 +955,9 @@ mod tests {
 
         // Act
         let schema = deserialize_resolved_schema(buf).expect("official C++ BFBS fixture");
-        let generated = flatc_rs_codegen::generate_rust(
+        let generated = crate::codegen::generate_rust(
             &schema,
-            &flatc_rs_codegen::CodeGenOptions {
+            &crate::codegen::CodeGenOptions {
                 gen_object_api: true,
                 ..Default::default()
             },

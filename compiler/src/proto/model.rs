@@ -86,7 +86,7 @@ impl BaseType {
     }
 }
 
-impl From<BaseType> for flatc_rs_schema::BaseType {
+impl From<BaseType> for crate::schema::BaseType {
     fn from(base_type: BaseType) -> Self {
         match base_type {
             BaseType::Bool => Self::BASE_TYPE_BOOL,

@@ -3,10 +3,10 @@
 //! Validates that a "current" schema is a backwards-compatible evolution of a
 //! "base" schema. Used in CI/CD to prevent breaking changes.
 
-use flatc_rs_schema::resolved::{
+use crate::schema::resolved::{
     ResolvedEnum, ResolvedField, ResolvedObject, ResolvedSchema, ResolvedType,
 };
-use flatc_rs_schema::BaseType;
+use crate::schema::BaseType;
 
 /// A single conformance violation.
 #[derive(Debug, Clone)]

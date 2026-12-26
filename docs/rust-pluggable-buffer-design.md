@@ -1,4 +1,4 @@
-<!-- agent-updated: 2026-07-21T21:04:00Z -->
+<!-- agent-updated: 2026-12-26T00:39:34Z -->
 # Rust Pluggable Buffer Design
 
 Last updated: 2026-07-21
@@ -99,7 +99,7 @@ and `Follow` for all traversal.
 
 ## Proposed API
 
-Add a small `flatc-rs-runtime` crate used by generated Rust code. The shared
+Add a small `runtime` module, with its own feature of `flatc-rs-compiler`, used by generated Rust code. The shared
 byte-access traits live there, while schema-coupled glue such as `FollowIn` and
 generic vector/table wrappers remains in generated output so generated table
 types stay local to the crate that implements those glue traits.
@@ -213,7 +213,7 @@ Examples:
 Add an opt-in codegen mode that emits generic readers:
 
 ```rust
-pub struct Monster<'buf, B: ?Sized + ::flatc_rs_runtime::FlatBufferRead> {
+pub struct Monster<'buf, B: ?Sized + ::flatc_rs_compiler::runtime::FlatBufferRead> {
     _buf: &'buf B,
     _loc: usize,
 }
@@ -228,7 +228,7 @@ Accessors read through local helper functions instead of upstream `Table::get`:
 ```rust
 pub fn hp(&self) -> i16 {
     unsafe {
-        ::flatc_rs_runtime::table_get_scalar::<i16, _>(
+        ::flatc_rs_compiler::runtime::table_get_scalar::<i16, _>(
             self._buf,
             self._loc,
             Self::VT_HP,
@@ -244,7 +244,7 @@ Tables and unions return the same buffer type:
 ```rust
 pub fn pos(&self) -> Option<&'buf Vec3> {
     unsafe {
-        ::flatc_rs_runtime::table_get_struct::<Vec3, _>(
+        ::flatc_rs_compiler::runtime::table_get_struct::<Vec3, _>(
             self._buf,
             self._loc,
             Self::VT_POS,
@@ -254,7 +254,7 @@ pub fn pos(&self) -> Option<&'buf Vec3> {
 
 pub fn weapon(&self) -> Option<Weapon<'buf, B>> {
     unsafe {
-        ::flatc_rs_runtime::table_get_table::<Weapon<'buf, B>, B>(
+        ::flatc_rs_compiler::runtime::table_get_table::<Weapon<'buf, B>, B>(
             self._buf,
             self._loc,
             Self::VT_WEAPON,
@@ -308,9 +308,9 @@ pub fn root_as_monster_in<'buf, B>(
     buf: &'buf B,
 ) -> Result<Monster<'buf, B>, ::flatbuffers::InvalidFlatbuffer>
 where
-    B: ?Sized + ::flatc_rs_runtime::FlatBufferRead,
+    B: ?Sized + ::flatc_rs_compiler::runtime::FlatBufferRead,
 {
-    ::flatc_rs_runtime::root::<Monster<'buf, B>, B>(buf)
+    ::flatc_rs_compiler::runtime::root::<Monster<'buf, B>, B>(buf)
 }
 ```
 

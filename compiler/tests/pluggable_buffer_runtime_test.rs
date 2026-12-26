@@ -42,10 +42,6 @@ fn write_generated_crate_for(crate_dir: &Path, schema_source: &str, main_rs: &st
     // Arrange
     let src_dir = crate_dir.join("src");
     std::fs::create_dir_all(&src_dir).expect("create src dir");
-    let runtime_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("workspace root")
-        .join("runtime");
 
     // Act
     std::fs::write(
@@ -59,9 +55,9 @@ edition = "2021"
 
 [dependencies]
 flatbuffers = "26.12.11"
-flatc-rs-runtime = {{ path = "{}" }}
+flatc-rs-compiler = {{ path = "{}", default-features = false, features = ["runtime"] }}
 "#,
-            runtime_dir.display()
+            env!("CARGO_MANIFEST_DIR")
         ),
     )
     .expect("write Cargo.toml");

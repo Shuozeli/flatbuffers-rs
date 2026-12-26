@@ -1,39 +1,34 @@
-# Distribution and releases
+<!-- agent-updated: 2026-12-26T00:39:34Z -->
+# Releasing
 
-The workspace has two crates.io packages:
+Two crates are published on crates.io, with the same version:
 
-| Crate | Purpose |
-|---|---|
-| `flatc-rs-schema` | Shared FlatBuffers schema model |
-| `flatc-rs-runtime` | Runtime traits and adapters used by generated Rust readers |
+| Crate | Folder | Content |
+|---|---|---|
+| `flatc-rs-compiler` | `compiler/` | The library |
+| `flatc-rs` | `cli/` | The program `flatc` |
 
-Both crates have no first-party path dependencies, so their package archives
-can be built and verified before a release:
+All other crates have `publish = false`.
 
-```sh
-cargo package --locked -p flatc-rs-runtime
-cargo package --locked -p flatc-rs-schema
-```
+1. Set the new version in `Cargo.toml`, twice: in `[workspace.package]` and for
+   `flatc-rs-compiler` in `[workspace.dependencies]`.
+2. Check both packages. CI does this for every change too:
 
-All other workspace crates are explicitly source-only with `publish = false`.
-The workspace has no git dependencies; every crate resolves from crates.io or
-a path inside this repository. `Cargo.lock` is committed because the
-repository ships the `flatc` binary.
+   ```bash
+   cargo publish --locked -p flatc-rs-compiler -p flatc-rs --dry-run
+   ```
 
-Install the CLI directly from a reviewed repository revision:
+3. Log in with `cargo login`, then publish. Cargo publishes the library first:
 
-```sh
-cargo install \
-  --git https://github.com/Shuozeli/flatbuffers-rs.git \
-  --rev <flatbuffers-rs-commit> \
-  --locked \
-  flatc-rs-compiler
-```
+   ```bash
+   cargo publish --locked -p flatc-rs-compiler -p flatc-rs
+   ```
 
-The WASM crate is delivered as a generated JavaScript/WASM package rather than
-a crates.io library. See [`wasm-api/README.md`](../wasm-api/README.md) for its
-locked release build and Node verification commands.
+A published version cannot be replaced, only yanked.
 
-Before publishing either public crate, run the full workspace CI suite and
-confirm the package job passes from a clean checkout. Publish using the same
-workspace version, then tag the exact tested commit.
+`compiler/LICENSE` and `cli/LICENSE` are copies of `LICENSE`, because a package
+can only contain files of its own folder and symbolic links do not work
+everywhere. CI checks that they are the same.
+
+The WASM crate is delivered as a generated JavaScript/WASM package. See
+[`wasm-api/README.md`](../wasm-api/README.md).

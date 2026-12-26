@@ -1,8 +1,8 @@
-<!-- agent-updated: 2026-12-23T14:00:28Z -->
+<!-- agent-updated: 2026-12-26T00:39:34Z -->
 # Cargo Build Integration
 
-`flatc-rs-build` generates Rust code from FlatBuffers schemas inside Cargo
-build scripts. It uses Cargo's native freshness model rather than maintaining a
+The module `build` of the crate `flatc-rs-compiler` generates Rust code from
+FlatBuffers schemas inside Cargo build scripts. It uses Cargo's native freshness model rather than maintaining a
 second hidden schema cache.
 
 ## Minimal Integration
@@ -14,14 +14,14 @@ Add the generated-code runtime and build helper:
 flatbuffers = "26.12.11"
 
 [build-dependencies]
-flatc-rs-build = { git = "https://github.com/Shuozeli/flatbuffers-rs.git", rev = "<reviewed-revision>" }
+flatc-rs-compiler = "0.1"
 ```
 
 Generate code in `build.rs`:
 
 ```rust
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    flatc_rs_build::Builder::new()
+    flatc_rs_compiler::build::Builder::new()
         .schema("schemas/game.fbs")
         .include_dir("schemas")
         .gen_all()
@@ -51,7 +51,7 @@ This matches the CLI default and is appropriate when included schemas are also
 direct inputs with their own generated modules:
 
 ```rust
-flatc_rs_build::Builder::new()
+flatc_rs_compiler::build::Builder::new()
     .schemas([
         "schemas/common.fbs",
         "schemas/inventory.fbs",
@@ -79,7 +79,7 @@ cargo::rerun-if-changed=/workspace/schemas/game.fbs
 It can also track explicit environment inputs:
 
 ```rust
-flatc_rs_build::Builder::new()
+flatc_rs_compiler::build::Builder::new()
     .schema("schemas/game.fbs")
     .rerun_if_env_changed("MY_FLATC_PROFILE")
     .compile()?;
@@ -106,7 +106,7 @@ is a Cargo boundary, not a persistent compiler cache.
 The builder exposes the Rust options supported by the compiler:
 
 ```rust
-flatc_rs_build::Builder::new()
+flatc_rs_compiler::build::Builder::new()
     .schema("schemas/game.fbs")
     .include_dir("schemas")
     .gen_all()
@@ -121,7 +121,8 @@ flatc_rs_build::Builder::new()
 
 Generated code may require corresponding runtime dependencies. For example,
 `rust_serialize()` requires serde and `rust_pluggable_buffer()` requires
-`flatc-rs-runtime` in the consuming crate.
+`flatc-rs-compiler` in the dependencies of the consuming crate, where the
+feature `runtime` without the default features is enough.
 
 ## Programmatic Results
 
@@ -184,10 +185,10 @@ Failure E2E coverage starts from a successful generated artifact, then verifies:
 ### E2E Harness
 
 The E2E suite is split into incremental, schema-failure, filesystem-failure,
-output-failure, and configuration scenarios under `build/tests/cargo_e2e/`.
-Consumer sources live in `build/tests/fixtures/`; the harness copies them into a
+output-failure, and configuration scenarios under `compiler/tests/cargo_e2e/`.
+Consumer sources live in `compiler/tests/fixtures/`; the harness copies them into a
 unique temporary project and generates the manifest with a path dependency on
-the current `flatc-rs-build` checkout. Permission-based output directory and
+the current checkout. Permission-based output directory and
 write failures run on Unix; output read failures remain cross-platform.
 
 Projects are isolated, but their nested Cargo commands share
@@ -204,11 +205,11 @@ the retained directory to stderr.
 Run the focused suite with:
 
 ```sh
-cargo test -p flatc-rs-build --test cargo_e2e
+cargo test -p flatc-rs-compiler --test cargo_e2e
 ```
 
 Run all build-helper integration and E2E tests with
-`cargo test -p flatc-rs-build --tests`.
+`cargo test -p flatc-rs-compiler --test build_test --test cargo_e2e`.
 
 Use `cargo build -vv` in a consumer project to inspect Cargo freshness reasons
 and the emitted `rerun-if` directives when diagnosing unexpected rebuilds.

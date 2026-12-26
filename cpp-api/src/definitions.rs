@@ -3,8 +3,8 @@
 use std::ffi::c_void;
 
 use flatc_rs_compiler::proto::{ParsedProto, ProtoField};
-use flatc_rs_schema::resolved::{ResolvedField, ResolvedObject, ResolvedSchema};
-use flatc_rs_schema::BaseType;
+use flatc_rs_compiler::schema::resolved::{ResolvedField, ResolvedObject, ResolvedSchema};
+use flatc_rs_compiler::schema::BaseType;
 
 use crate::ffi::Bytes;
 

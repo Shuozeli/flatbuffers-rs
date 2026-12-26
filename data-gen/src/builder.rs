@@ -1,7 +1,7 @@
 //! DataBuilder: walks a compiled Schema and builds random `serde_json::Value`.
 
-use flatc_rs_schema::resolved::{ObjectIndex, ObjectLookupError};
-use flatc_rs_schema::{BaseType, Enum, Field, Object, Schema, Type};
+use flatc_rs_compiler::schema::resolved::{ObjectIndex, ObjectLookupError};
+use flatc_rs_compiler::schema::{BaseType, Enum, Field, Object, Schema, Type};
 use rand::rngs::StdRng;
 use rand::Rng;
 use serde_json::{Map, Value};

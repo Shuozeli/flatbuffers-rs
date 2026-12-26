@@ -2,9 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
-use flatc_rs_annotator::{annotate_binary, AnnotateOptions};
+use flatc_rs_compiler::annotator::{annotate_binary, AnnotateOptions};
+use flatc_rs_compiler::schema::resolved::ResolvedSchema;
 use flatc_rs_compiler::{compile, json::json_to_binary, CompilerOptions};
-use flatc_rs_schema::resolved::ResolvedSchema;
 use serde_json::json;
 
 fn data() -> PathBuf {

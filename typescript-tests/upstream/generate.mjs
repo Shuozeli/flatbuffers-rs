@@ -59,7 +59,7 @@ const outputs = [
 for (const [name, schemas, include, options = []] of outputs) {
   const args = [
     'run', '--release', '--quiet', '--locked',
-    '-p', 'flatc-rs-compiler', '--features', 'cli', '--bin', 'flatc', '--',
+    '-p', 'flatc-rs', '--bin', 'flatc', '--',
     '--ts', '--gen-name-strings', '--gen-mutable', '--gen-object-api', ...options,
     ...(include ? ['-I', include] : []),
     '-o', `generated/upstream/${name}`,

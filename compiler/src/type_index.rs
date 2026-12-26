@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use flatc_rs_schema as schema;
+use crate::schema;
 
 use crate::error::{AnalyzeError, Result};
 

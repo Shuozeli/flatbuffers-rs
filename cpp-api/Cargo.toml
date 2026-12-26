@@ -14,8 +14,7 @@ crate-type = ["staticlib", "rlib"]
 doctest = false
 
 [dependencies]
-flatc-rs-compiler = { path = "../compiler" }
-flatc-rs-schema = { path = "../schema" }
+flatc-rs-compiler = { workspace = true }
 
 [dev-dependencies]
 serde_json = "1"

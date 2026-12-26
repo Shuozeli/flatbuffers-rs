@@ -1,9 +1,9 @@
-<!-- agent-updated: 2026-12-23T19:36:37Z -->
+<!-- agent-updated: 2026-12-26T00:39:34Z -->
 # Documentation Manifest
 
 | Document | Purpose | Update triggers |
 |---|---|---|
-| [Cargo build integration](cargo-build-integration.md) | `flatc-rs-build` setup, options, incremental contract, errors, and tests | Build helper API, compiler dependency reporting, Cargo freshness behavior |
+| [Cargo build integration](cargo-build-integration.md) | `flatc_rs_compiler::build` setup, options, incremental contract, errors, and tests | Build helper API, compiler dependency reporting, Cargo freshness behavior |
 | [C++ library](cpp-api.md) | `cpp-api/`: the official C++ library API on top of this compiler, its limits and tests | `cpp-api/`, upstream version |
 | [Flag parity](flag-parity.md) | Flags of upstream `flatc`, and what is different here | CLI flags, language backends, parity behavior |
 | [Languages](languages.md) | What each language supports, how it was tested, differences from upstream | Any code generator, its tests, FlatBuffers runtime version |

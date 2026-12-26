@@ -5,11 +5,11 @@
 //! the order of the declarations, and their fields in the order of the
 //! generated `Create*` functions of `reflection_generated.h`.
 
-use flatc_rs_schema::resolved::{
+use crate::schema::resolved::{
     ResolvedEnum, ResolvedEnumVal, ResolvedField, ResolvedObject, ResolvedRpcCall, ResolvedSchema,
     ResolvedService, ResolvedType,
 };
-use flatc_rs_schema::{unquoted, Attributes, BaseType, Documentation, Namespace};
+use crate::schema::{unquoted, Attributes, BaseType, Documentation, Namespace};
 
 use crate::flat_builder::{BuilderError, FlatBuilder, Position, Table};
 

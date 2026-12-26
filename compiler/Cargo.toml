@@ -1,113 +1,35 @@
 [package]
 name = "flatc-rs-compiler"
-description = "FlatBuffers schema compiler (Rust implementation)"
-publish = false
+description = "FlatBuffers schema compiler as a library: parser, code generators, JSON and binary conversion, and Cargo build scripts"
+readme = "README.md"
+include = ["/src/**", "/LICENSE", "/README.md"]
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 keywords.workspace = true
 categories.workspace = true
 
-[[bin]]
-name = "flatc"
-path = "src/main.rs"
-required-features = ["cli"]
-
-[[test]]
-name = "upstream_cpp_test"
-path = "tests/upstream_cpp_test.rs"
-required-features = ["cli"]
-
-[[test]]
-name = "swift_object_api_test"
-path = "tests/swift_object_api_test.rs"
-required-features = ["cli"]
-
-[[test]]
-name = "json_test"
-path = "tests/json_test.rs"
-required-features = ["cli"]
-
-[[test]]
-name = "grpc_codegen_test"
-path = "tests/grpc_codegen_test.rs"
-required-features = ["cli"]
-
-[[test]]
-name = "generated_rust_runtime_test"
-path = "tests/generated_rust_runtime_test.rs"
-required-features = ["cli"]
-
-[[test]]
-name = "cli_language_codegen_test"
-path = "tests/cli_language_codegen_test.rs"
-required-features = ["cli"]
-
-[[test]]
-name = "cli_options_test"
-path = "tests/cli_options_test.rs"
-required-features = ["cli"]
-
-[[test]]
-name = "official_output_test"
-path = "tests/official_output_test.rs"
-required-features = ["cli"]
-
-[[test]]
-name = "official_rust_source_parity_test"
-path = "tests/official_rust_source_parity_test.rs"
-required-features = ["cli"]
-
-[[test]]
-name = "upstream_runtime_language_test"
-path = "tests/upstream_runtime_language_test.rs"
-required-features = ["cli"]
-
-[[test]]
-name = "upstream_cli_test"
-path = "tests/upstream_cli_test.rs"
-required-features = ["cli"]
-
-[[test]]
-name = "runtime_language_round_trip_test"
-path = "tests/runtime_language_round_trip_test.rs"
-required-features = ["cli"]
-
-[[test]]
-name = "runtime_language_codegen_test"
-path = "tests/runtime_language_codegen_test.rs"
-required-features = ["cli"]
-
-[[test]]
-name = "lenient_schema_test"
-path = "tests/lenient_schema_test.rs"
-required-features = ["cli"]
-
-[[test]]
-name = "conversion_cli_test"
-path = "tests/conversion_cli_test.rs"
-required-features = ["cli"]
-
 [features]
-default = []
-cli = ["dep:clap", "dep:flatc-rs-annotator"]
+default = ["compiler", "runtime"]
+# The compiler: everything but the module `runtime`.
+compiler = ["dep:serde", "dep:serde_json", "dep:thiserror", "dep:web-time"]
+# What code generated with `--rust-pluggable-buffer` uses at run time.
+runtime = []
 
 [dependencies]
-clap = { version = "4", features = ["derive"], optional = true }
-flatbuffers = { version = "26.12.11" }
-flatc-rs-annotator = { path = "../annotator", optional = true }
-flatc-rs-codegen = { path = "../codegen" }
-flatc-rs-parser = { path = "../parser" }
-flatc-rs-schema = { path = "../schema" }
-serde = "1"
-serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
-thiserror = "2"
+flatbuffers = "26.12.11"
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"], optional = true }
+thiserror = { version = "2", optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-time = { version = "1", optional = true }
 
 [dev-dependencies]
+filetime = "0.2"
 flatbuffers = { version = "26.12.11", features = ["serialize"] }
-flatc-rs-annotator = { path = "../annotator" }
-flatc-rs-runtime = { path = "../runtime" }
 flatc-rs-fbs-gen = { path = "../fbs-gen" }
 flatc-rs-test-utils = { path = "../test-utils" }
 quickcheck = "1"

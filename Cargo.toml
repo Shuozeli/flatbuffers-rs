@@ -1,13 +1,8 @@
 [workspace]
 resolver = "2"
 members = [
-    "schema",
-    "parser",
-    "codegen",
-    "runtime",
     "compiler",
-    "build",
-    "annotator",
+    "cli",
     "fbs-gen",
     "data-gen",
     "grammar",
@@ -20,7 +15,11 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.89"
 license = "Apache-2.0"
 repository = "https://github.com/Shuozeli/flatbuffers-rs"
 keywords = ["flatbuffers", "serialization", "codegen", "compiler"]
 categories = ["development-tools", "encoding", "parser-implementations"]
+
+[workspace.dependencies]
+flatc-rs-compiler = { path = "compiler", version = "0.1.0" }

@@ -78,7 +78,7 @@ fn run_rustc(src_path: &Path, out_dir: &Path, test_name: &str) -> Result<(), Str
     }
     // Add --extern for crates used by generated code to avoid ambiguity
     // when multiple versions exist in the target directory.
-    for crate_name in &["flatbuffers", "flatc_rs_runtime", "serde"] {
+    for crate_name in &["flatbuffers", "flatc_rs_compiler", "serde"] {
         let rlib = find_extern_rlib(search_dirs, crate_name).unwrap_or_else(|| {
             panic!(
                 "[{test_name}] no {crate_name} rlib compatible with the active rustc exists in {search_dirs:?}"
@@ -179,12 +179,12 @@ fn dir_has_compiled_crate(dir: &Path) -> bool {
 /// toolchain), pick the newest one that the active rustc can load.
 fn find_extern_rlib(search_dirs: &[PathBuf], crate_name: &str) -> Option<String> {
     static FLATBUFFERS: OnceLock<Option<String>> = OnceLock::new();
-    static FLATC_RS_RUNTIME: OnceLock<Option<String>> = OnceLock::new();
+    static FLATC_RS_COMPILER: OnceLock<Option<String>> = OnceLock::new();
     static SERDE: OnceLock<Option<String>> = OnceLock::new();
 
     let cache = match crate_name {
         "flatbuffers" => &FLATBUFFERS,
-        "flatc_rs_runtime" => &FLATC_RS_RUNTIME,
+        "flatc_rs_compiler" => &FLATC_RS_COMPILER,
         "serde" => &SERDE,
         _ => return find_compatible_extern_rlib(search_dirs, crate_name),
     };

@@ -211,43 +211,23 @@ dependencies = [
 ]
 
 [[package]]
-name = "flatc-rs-annotator"
+name = "flatc-rs"
 version = "0.1.0"
 dependencies = [
- "flatc-rs-schema",
- "thiserror",
-]
-
-[[package]]
-name = "flatc-rs-build"
-version = "0.1.0"
-dependencies = [
- "filetime",
+ "clap",
+ "flatbuffers",
  "flatc-rs-compiler",
+ "serde_json",
  "tempfile",
- "thiserror",
-]
-
-[[package]]
-name = "flatc-rs-codegen"
-version = "0.1.0"
-dependencies = [
- "flatc-rs-schema",
- "thiserror",
 ]
 
 [[package]]
 name = "flatc-rs-compiler"
 version = "0.1.0"
 dependencies = [
- "clap",
+ "filetime",
  "flatbuffers",
- "flatc-rs-annotator",
- "flatc-rs-codegen",
  "flatc-rs-fbs-gen",
- "flatc-rs-parser",
- "flatc-rs-runtime",
- "flatc-rs-schema",
  "flatc-rs-test-utils",
  "quickcheck",
  "rand 0.8.5",
@@ -255,6 +235,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror",
+ "web-time",
 ]
 
 [[package]]
@@ -262,7 +243,6 @@ name = "flatc-rs-cpp-api"
 version = "0.1.0"
 dependencies = [
  "flatc-rs-compiler",
- "flatc-rs-schema",
  "serde_json",
  "tempfile",
 ]
@@ -273,7 +253,6 @@ version = "0.1.0"
 dependencies = [
  "flatc-rs-compiler",
  "flatc-rs-fbs-gen",
- "flatc-rs-schema",
  "rand 0.8.5",
  "serde_json",
 ]
@@ -295,31 +274,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "flatc-rs-parser"
-version = "0.1.0"
-dependencies = [
- "flatc-rs-schema",
- "flatc-rs-test-utils",
- "serde_json",
- "thiserror",
- "web-time",
-]
-
-[[package]]
-name = "flatc-rs-runtime"
-version = "0.1.0"
-dependencies = [
- "flatbuffers",
-]
-
-[[package]]
-name = "flatc-rs-schema"
-version = "0.1.0"
-dependencies = [
- "serde",
-]
-
-[[package]]
 name = "flatc-rs-test-utils"
 version = "0.1.0"
 dependencies = [
@@ -331,10 +285,7 @@ name = "flatc-rs-upstream-tests"
 version = "0.1.0"
 dependencies = [
  "flatbuffers",
- "flatc-rs-annotator",
- "flatc-rs-build",
  "flatc-rs-compiler",
- "flatc-rs-schema",
  "quickcheck",
  "serde",
  "serde_json",
@@ -345,8 +296,6 @@ dependencies = [
 name = "flatc-rs-wasm"
 version = "0.1.0"
 dependencies = [
- "flatc-rs-annotator",
- "flatc-rs-codegen",
  "flatc-rs-compiler",
  "serde",
  "serde-wasm-bindgen",

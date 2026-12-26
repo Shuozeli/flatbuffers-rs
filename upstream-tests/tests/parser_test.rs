@@ -3,6 +3,7 @@
 
 //! Which schemas and JSON texts are valid, and the values that are read.
 
+use flatc_rs_compiler::schema::resolved::ResolvedSchema;
 use flatc_rs_compiler::{
     compile_single,
     json::{
@@ -10,7 +11,6 @@ use flatc_rs_compiler::{
         parse_json_text, EncoderOptions, JsonOptions, JsonTextOptions,
     },
 };
-use flatc_rs_schema::resolved::ResolvedSchema;
 use serde_json::{json as value, Value};
 
 struct Case {

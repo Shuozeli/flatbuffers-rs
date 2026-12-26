@@ -21,7 +21,9 @@ Use cases:
 
 ## Architecture
 
-Nine crates in a Cargo workspace (plus a standalone grammar crate):
+Two published crates: the library `flatc-rs-compiler` (`compiler/`) and the
+program `flatc` in `flatc-rs` (`cli/`). The other crates are for tests, C++ and
+WASM. The modules of the library, in `compiler/src/`:
 
 ### schema
 
@@ -35,12 +37,6 @@ Also contains `BufReader` for safe binary buffer reads.
 Hand-written recursive-descent parser. Tokenizes `.fbs` source text, then
 parses into an unresolved Schema AST. Includes safety guards: 10MB input
 limit and 10-second parse timeout.
-
-### grammar (not a workspace member)
-
-Tree-sitter grammar for the `.fbs` IDL. NOT used by the compilation pipeline.
-NOT a workspace member (lives in `grammar/` but is not listed in workspace `Cargo.toml`).
-Exists for IDE/editor integration (syntax highlighting, structural queries).
 
 ### codegen
 
@@ -62,7 +58,12 @@ Code generators:
 - `code_writer.rs` -- Shared indentation-aware code writer
 - `namespace_tree.rs` -- Namespace hierarchy handling
 
-### compiler
+### annotator
+
+Binary annotation engine. Walks FlatBuffer binaries using schema metadata and
+produces annotated output (`.afb` format matching C++ `flatc --annotate`).
+
+### the other modules of the library
 
 The main orchestrator:
 - `analyzer.rs` -- 8-step semantic analysis (type resolution, field ID assignment, struct layouts, etc.)
@@ -75,12 +76,12 @@ The main orchestrator:
 - `reflection.rs` -- Generated FlatBuffers reflection types (from C++ flatc)
 - `json/` -- JSON <-> FlatBuffers binary encoder/decoder
 - `flexbuffers/`, `proto/` -- FlexBuffers <-> JSON, `.proto` -> `.fbs`
-- `main.rs` -- CLI entry point (`flatc` binary)
+- `build.rs` -- Cargo build script integration
+- `runtime.rs` -- traits for code generated with `--rust-pluggable-buffer`
 
-### annotator
+### cli
 
-Binary annotation engine. Walks FlatBuffer binaries using schema metadata and
-produces annotated output (`.afb` format matching C++ `flatc --annotate`).
+The `flatc` program, and the tests that run it.
 
 ### fbs-gen
 
@@ -94,6 +95,11 @@ Random JSON data generator from compiled schemas. For testing JSON round-trips.
 
 Shared golden test framework. Tests are `.fbs` + `.expected` pairs.
 `UPDATE_GOLDEN=1` env var regenerates expected files.
+
+### grammar
+
+Tree-sitter grammar for the `.fbs` IDL. Not used by the compiler.
+Exists for IDE/editor integration (syntax highlighting, structural queries).
 
 ### wasm-api
 

@@ -11,7 +11,7 @@ mod writer;
 
 use std::path::{Path, PathBuf};
 
-use flatc_rs_schema::BaseType;
+use crate::schema::BaseType;
 
 /// What to do about unused numbers between the field ids of a message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

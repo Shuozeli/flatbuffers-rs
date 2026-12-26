@@ -30,7 +30,7 @@
 //!    end and the next field's start (or the struct's end for the last field).
 //!    This padding is stored in `field.padding` for codegen to emit.
 
-use flatc_rs_schema::{self as schema, BaseType};
+use crate::schema::{self as schema, BaseType};
 
 use crate::error::{AnalyzeError, Result};
 

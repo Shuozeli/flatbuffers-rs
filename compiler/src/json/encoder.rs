@@ -3,10 +3,10 @@
 //! Values are written in the order of `Parser::ParseTable` of upstream's
 //! `idl_parser.cpp` (Apache-2.0), so the bytes are the ones of `flatc`.
 
-use flatc_rs_schema::resolved::{
+use crate::schema::resolved::{
     ObjectLookupError, ResolvedEnum, ResolvedField, ResolvedObject, ResolvedSchema, ResolvedType,
 };
-use flatc_rs_schema::{Attributes, BaseType};
+use crate::schema::{Attributes, BaseType};
 use serde_json::{Map, Number, Value};
 use std::cmp::Ordering;
 use std::fmt::Display;

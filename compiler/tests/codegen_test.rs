@@ -287,7 +287,7 @@ fn rust_gen_vector_field() {
 fn rust_gen_matches_official_naming_root_helpers_and_follow_types() {
     // Arrange
     let schema = r#"
-namespace xlqy3;
+namespace tile3;
 enum EntityKind:byte { Unknown }
 table SnapEntity { kind:EntityKind; }
 table TopTenRow { item0:string; item1:string; }
@@ -299,7 +299,7 @@ root_type S2cWorldSnapshot;
     let code = generate_rust_code(schema);
 
     // Assert
-    assert!(code.contains("pub mod xlqy_3 {"));
+    assert!(code.contains("pub mod tile_3 {"));
     assert!(code.contains("ENUM_MIN_ENTITY_KIND"));
     assert!(code.contains("pub const VT_ITEM0:"));
     assert!(code.contains("pub fn item0(&self)"));
@@ -317,7 +317,7 @@ root_type S2cWorldSnapshot;
     ));
 
     let helper_position = code.find("pub fn root_as_s2c_world_snapshot").unwrap();
-    let namespace_end = code.find("} // pub mod xlqy3").unwrap();
+    let namespace_end = code.find("} // pub mod tile3").unwrap();
     assert!(
         helper_position < namespace_end,
         "root helpers must remain inside the root table namespace"

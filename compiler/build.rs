@@ -29,6 +29,16 @@ fn generate_tests_for_dir(dir: &Path, fn_prefix: &str, runner_fn: &str) -> Strin
 fn main() {
     let out_dir = env::var("OUT_DIR").unwrap();
 
+    // Parser golden tests
+    let parser_golden_dir = Path::new("testdata/parser_golden");
+    println!("cargo:rerun-if-changed=testdata/parser_golden");
+    let code = generate_tests_for_dir(parser_golden_dir, "golden_", "run_single_golden");
+    fs::write(
+        Path::new(&out_dir).join("parser_golden_tests_generated.rs"),
+        code,
+    )
+    .unwrap();
+
     // Analyzer golden tests
     let golden_dir = Path::new("testdata/golden");
     println!("cargo:rerun-if-changed=testdata/golden");

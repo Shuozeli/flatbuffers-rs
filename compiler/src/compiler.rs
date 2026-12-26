@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use crate::analyzer;
 use crate::bfbs;
 use crate::error::AnalyzeError;
-use flatc_rs_parser::{FbsParser, ParseOutput, ParserState};
-use flatc_rs_schema as schema;
-use flatc_rs_schema::resolved::ResolvedSchema;
+use crate::parser::{FbsParser, ParseOutput, ParserState};
+use crate::schema;
+use crate::schema::resolved::ResolvedSchema;
 
 // ---------------------------------------------------------------------------
 // Public types

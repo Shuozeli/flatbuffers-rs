@@ -3,8 +3,8 @@
 //! services, and type resolution.
 
 use flatc_rs_compiler::compile_single;
-use flatc_rs_schema::resolved::ResolvedSchema;
-use flatc_rs_schema::BaseType;
+use flatc_rs_compiler::schema::resolved::ResolvedSchema;
+use flatc_rs_compiler::schema::BaseType;
 
 fn analyze(src: &str) -> ResolvedSchema {
     compile_single(src).unwrap().schema

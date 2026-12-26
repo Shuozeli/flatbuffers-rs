@@ -1,4 +1,4 @@
-<!-- agent-updated: 2026-12-24T09:00:00Z -->
+<!-- agent-updated: 2026-12-26T00:39:34Z -->
 # C++ Library
 
 `cpp-api/` is the library part of FlatBuffers' C++ API, implemented by this
@@ -60,7 +60,7 @@ not compile. That is
 ## Tests
 
 ```sh
-FLATBUFFERS_SOURCE=<flatbuffers> cargo test -p flatc-rs-compiler --features cli \
+FLATBUFFERS_SOURCE=<flatbuffers> cargo test -p flatc-rs \
     --test upstream_cpp_test -- --ignored rust_library
 ```
 

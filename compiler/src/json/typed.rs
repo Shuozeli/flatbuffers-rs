@@ -6,10 +6,10 @@
 //! format of Protocol Buffers text and functions such as `cos(rad(180))`, and
 //! it refuses what upstream refuses, such as `1.0` for an integer.
 
-use flatc_rs_schema::resolved::{
+use crate::schema::resolved::{
     ResolvedEnum, ResolvedField, ResolvedObject, ResolvedSchema, ResolvedType,
 };
-use flatc_rs_schema::BaseType;
+use crate::schema::BaseType;
 use serde_json::{Map, Value};
 
 use super::decoder::{is_flexbuffer, nested_table_index};

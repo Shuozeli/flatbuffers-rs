@@ -1,4 +1,4 @@
-<!-- agent-updated: 2026-12-23T18:56:00Z -->
+<!-- agent-updated: 2026-12-26T00:39:34Z -->
 # Output of the official compiler
 
 Each directory `<language>/<case>/` holds what the official `flatc` 26.12.11
@@ -10,14 +10,14 @@ writes for a schema of `testdata/upstream`:
 
 `schemas/` has schemas that we wrote for these cases. The cases in
 `../generated-grpc/` compare only the gRPC files and belong to
-`compiler/tests/grpc_codegen_test.rs`.
+`cli/tests/grpc_codegen_test.rs`.
 
-`compiler/tests/official_output_test.rs` requires that our output is the same,
+`cli/tests/official_output_test.rs` requires that our output is the same,
 byte for byte. To add a case, write its `args` file and let the official
 compiler fill in the rest; never edit `expected/` by hand:
 
 ```bash
-OFFICIAL_FLATC=/path/to/flatc UPDATE_GOLDEN=1 cargo test --release -p flatc-rs-compiler --features cli --test official_output_test
+OFFICIAL_FLATC=/path/to/flatc UPDATE_GOLDEN=1 cargo test --release -p flatc-rs --test official_output_test
 ```
 
 With `OFFICIAL_FLATC` set, `-- --ignored` compares every language on every

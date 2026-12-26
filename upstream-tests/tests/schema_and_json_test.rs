@@ -7,6 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
+use flatc_rs_compiler::schema::resolved::ResolvedSchema;
 use flatc_rs_compiler::{
     bfbs::{deserialize_resolved_schema, serialize_schema, set_project_root},
     check_private_leak, compile, compile_single,
@@ -15,7 +16,6 @@ use flatc_rs_compiler::{
     json::{binary_to_json, format_json_text, json_to_binary, parse_json_text, JsonOptions},
     CompilerOptions,
 };
-use flatc_rs_schema::resolved::ResolvedSchema;
 
 macro_rules! generated {
     ($name:ident) => {

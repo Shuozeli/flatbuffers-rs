@@ -1,8 +1,8 @@
 //! Checks of a valid schema that are not part of the language: the warnings
 //! of upstream's parser, and `--require-explicit-ids`.
 
-use flatc_rs_schema::resolved::{ResolvedField, ResolvedObject, ResolvedSchema};
-use flatc_rs_schema::{BaseType, Schema};
+use crate::schema::resolved::{ResolvedField, ResolvedObject, ResolvedSchema};
+use crate::schema::{BaseType, Schema};
 
 /// What upstream warns about in `schema`.
 pub fn schema_warnings(schema: &ResolvedSchema) -> Vec<String> {
@@ -115,7 +115,7 @@ mod tests {
     fn warns_about_declarations_in_front_of_an_error() {
         // Arrange
         let source = "table T { okName:int; } table {";
-        let (output, error) = flatc_rs_parser::FbsParser::new(source).parse_until_error();
+        let (output, error) = crate::parser::FbsParser::new(source).parse_until_error();
 
         // Act
         let warnings = declaration_warnings(&output.schema);

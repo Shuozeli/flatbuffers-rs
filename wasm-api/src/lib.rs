@@ -220,12 +220,12 @@ pub fn compile_fbs_to_rust(source: &str, gen_object_api: bool) -> Result<String,
         let result =
             flatc_rs_compiler::compile_single(&source).map_err(|e| JsError::new(&e.to_string()))?;
 
-        let opts = flatc_rs_codegen::CodeGenOptions {
+        let opts = flatc_rs_compiler::codegen::CodeGenOptions {
             gen_object_api,
             ..Default::default()
         };
 
-        flatc_rs_codegen::generate_rust(&result.schema, &opts)
+        flatc_rs_compiler::codegen::generate_rust(&result.schema, &opts)
             .map_err(|e| JsError::new(&e.to_string()))
     })
 }
@@ -239,11 +239,11 @@ pub fn compile_fbs_files_to_rust(
     let request = request_js_value(request);
     catch_api(move || {
         let result = compile_request(parse_request(request)?)?;
-        let options = flatc_rs_codegen::CodeGenOptions {
+        let options = flatc_rs_compiler::codegen::CodeGenOptions {
             gen_object_api,
             ..Default::default()
         };
-        flatc_rs_codegen::generate_rust(&result.schema, &options).map_err(codegen_error)
+        flatc_rs_compiler::codegen::generate_rust(&result.schema, &options).map_err(codegen_error)
     })
     .map_err(api_error_to_js)
 }
@@ -259,13 +259,13 @@ pub fn compile_fbs_to_ts(source: &str, gen_object_api: bool) -> Result<String, J
         let result =
             flatc_rs_compiler::compile_single(&source).map_err(|e| JsError::new(&e.to_string()))?;
 
-        let opts = flatc_rs_codegen::TsCodeGenOptions {
+        let opts = flatc_rs_compiler::codegen::TsCodeGenOptions {
             gen_object_api,
             gen_mutable: true,
             ..Default::default()
         };
 
-        flatc_rs_codegen::generate_typescript(&result.schema, &opts)
+        flatc_rs_compiler::codegen::generate_typescript(&result.schema, &opts)
             .map_err(|e| JsError::new(&e.to_string()))
     })
 }
@@ -279,12 +279,13 @@ pub fn compile_fbs_files_to_ts(
     let request = request_js_value(request);
     catch_api(move || {
         let result = compile_request(parse_request(request)?)?;
-        let options = flatc_rs_codegen::TsCodeGenOptions {
+        let options = flatc_rs_compiler::codegen::TsCodeGenOptions {
             gen_object_api,
             gen_mutable: true,
             ..Default::default()
         };
-        flatc_rs_codegen::generate_typescript(&result.schema, &options).map_err(codegen_error)
+        flatc_rs_compiler::codegen::generate_typescript(&result.schema, &options)
+            .map_err(codegen_error)
     })
     .map_err(api_error_to_js)
 }
@@ -327,13 +328,13 @@ pub fn annotate_flatbuffer(
         let result = flatc_rs_compiler::compile_single(&schema_source)
             .map_err(|e| JsError::new(&e.to_string()))?;
 
-        flatc_rs_annotator::annotate_binary(
+        flatc_rs_compiler::annotator::annotate_binary(
             &binary,
             &result.schema,
             &root_type_name,
             "<schema>",
             "<binary>",
-            flatc_rs_annotator::AnnotateOptions::default(),
+            flatc_rs_compiler::annotator::AnnotateOptions::default(),
         )
         .map_err(|e| JsError::new(&e.to_string()))
     })
@@ -351,13 +352,13 @@ pub fn annotate_flatbuffer_files(
     let root_type_name = root_type_name.to_string();
     catch_api(move || {
         let result = compile_request(parse_request(request)?)?;
-        flatc_rs_annotator::annotate_binary(
+        flatc_rs_compiler::annotator::annotate_binary(
             &binary,
             &result.schema,
             &root_type_name,
             "<virtual-schema>",
             "<binary>",
-            flatc_rs_annotator::AnnotateOptions::default(),
+            flatc_rs_compiler::annotator::AnnotateOptions::default(),
         )
         .map_err(annotation_error)
     })

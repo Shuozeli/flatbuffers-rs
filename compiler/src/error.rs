@@ -1,4 +1,4 @@
-use flatc_rs_schema::Span;
+use crate::schema::Span;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AnalyzeError {

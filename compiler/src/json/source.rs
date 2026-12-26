@@ -5,7 +5,7 @@
 use std::borrow::Cow;
 use std::collections::HashSet;
 
-use flatc_rs_schema::resolved::ResolvedSchema;
+use crate::schema::resolved::ResolvedSchema;
 use serde_json::Value;
 
 use super::text::{format_value, parse_json_text, JsonLayout};

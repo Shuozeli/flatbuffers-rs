@@ -1,11 +1,11 @@
 use std::fs;
 use std::path::PathBuf;
 
+use flatc_rs_compiler::schema::BaseType;
 use flatc_rs_compiler::{
     compile, compile_inputs, compile_single, compile_virtual, CompilerError, CompilerOptions,
     VirtualFile,
 };
-use flatc_rs_schema::BaseType;
 
 #[test]
 fn compile_single_schema() {

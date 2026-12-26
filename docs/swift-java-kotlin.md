@@ -1,4 +1,4 @@
-<!-- agent-updated: 2026-12-24T16:00:00Z -->
+<!-- agent-updated: 2026-12-26T00:39:34Z -->
 # Swift, Java and Kotlin Code Generation
 
 `--swift`, `--java` (`-j`) and `--kotlin` generate readers and builders for the
@@ -173,7 +173,7 @@ export JAVA_HOME=/path/to/jdk
 export KOTLINC=/path/to/kotlinc
 export KOTLIN_STDLIB=/path/to/kotlin-stdlib.jar
 export OFFICIAL_FLATC=/path/to/flatc             # official binary, v26.12.11
-CARGO_INCREMENTAL=0 cargo test --release --locked -p flatc-rs-compiler --features cli \
+CARGO_INCREMENTAL=0 cargo test --release --locked -p flatc-rs \
   --test runtime_language_codegen_test --test runtime_language_round_trip_test \
   --test upstream_runtime_language_test --test swift_object_api_test \
   -- --ignored
@@ -189,7 +189,7 @@ They cover:
 - in-place mutation, wrong file identifiers and missing required fields;
 - a message from JSON through the Java Object API and back;
 - comparing the output with the official `flatc`, see also
-  `compiler/tests/official_output_test.rs`;
+  `cli/tests/official_output_test.rs`;
 - the tests of upstream itself, see [upstream-tests.md](upstream-tests.md).
 
 `official_output_test` compares the output byte for byte, except for the

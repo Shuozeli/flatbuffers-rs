@@ -1,16 +1,49 @@
+//! The FlatBuffers schema compiler as a library: a port of `flatc` in pure Rust.
+//!
+//! - [`build`] generates Rust code from a Cargo build script.
+//! - [`compile()`], [`compile_inputs`] and [`compile_single`] parse and check schemas.
+//! - [`codegen`] generates code for every language of the official compiler.
+//! - [`json`], [`bfbs`] and [`flexbuffers`] convert data and schemas.
+//! - [`runtime`] is for code generated with `--rust-pluggable-buffer`. Such a
+//!   program needs only the feature `runtime`, without the default features.
+//!
+//! The command line program `flatc` is in the crate `flatc-rs`.
+
+#[cfg(feature = "compiler")]
 pub mod analyzer;
+#[cfg(feature = "compiler")]
+pub mod annotator;
+#[cfg(feature = "compiler")]
 pub mod bfbs;
+#[cfg(feature = "compiler")]
 mod bfbs_writer;
+#[cfg(feature = "compiler")]
+pub mod build;
+#[cfg(feature = "compiler")]
+pub mod codegen;
+#[cfg(feature = "compiler")]
 pub mod compiler;
+#[cfg(feature = "compiler")]
 pub mod conform;
+#[cfg(feature = "compiler")]
 pub mod error;
+#[cfg(feature = "compiler")]
 mod flat_builder;
+#[cfg(feature = "compiler")]
 pub mod flexbuffers;
+#[cfg(feature = "compiler")]
 mod idl_lexer;
+#[cfg(feature = "compiler")]
 pub mod json;
+#[cfg(feature = "compiler")]
 pub mod lint;
+#[cfg(feature = "compiler")]
 pub mod make_rule;
+#[cfg(feature = "compiler")]
+pub mod parser;
+#[cfg(feature = "compiler")]
 pub mod proto;
+#[cfg(feature = "compiler")]
 // Generated from reflection.fbs by the FlatBuffers compiler (C++ flatc).
 // Lint suppressions are needed because the generated code doesn't follow Rust conventions.
 #[allow(
@@ -31,26 +64,30 @@ pub mod proto;
     clippy::wrong_self_convention
 )]
 pub mod reflection;
+#[cfg(feature = "runtime")]
+pub mod runtime;
+#[cfg(feature = "compiler")]
+pub mod schema;
+#[cfg(feature = "compiler")]
 pub mod session;
+#[cfg(feature = "compiler")]
 pub mod struct_layout;
+#[cfg(feature = "compiler")]
 pub mod type_index;
 
-/// Re-export the codegen crate as a module for backward compatibility.
-pub use flatc_rs_codegen as codegen;
-
+#[cfg(feature = "compiler")]
 pub use analyzer::{analyze, check_private_leak};
-pub use codegen::generate_java;
-pub use codegen::generate_kotlin;
-pub use codegen::generate_rust;
-pub use codegen::generate_swift;
-pub use codegen::generate_typescript;
-pub use codegen::generate_typescript_modules;
-pub use codegen::CodeGenError;
+#[cfg(feature = "compiler")]
+pub use codegen::{
+    generate_java, generate_kotlin, generate_rust, generate_swift, generate_typescript,
+    generate_typescript_modules, CodeGenError,
+};
+#[cfg(feature = "compiler")]
 pub use compiler::{
     compile, compile_inputs, compile_single, compile_virtual, CompilationResult, CompilerError,
     CompilerOptions, InputCompilationResult, VirtualFile,
 };
+#[cfg(feature = "compiler")]
 pub use error::AnalyzeError;
-pub use flatc_rs_parser as parser;
-pub use flatc_rs_schema as schema;
-pub use flatc_rs_schema::resolved::ResolvedSchema;
+#[cfg(feature = "compiler")]
+pub use schema::resolved::ResolvedSchema;

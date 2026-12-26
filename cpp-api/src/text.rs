@@ -5,8 +5,10 @@ use std::collections::HashSet;
 use flatc_rs_compiler::json::{
     format_json_with_layout, object_to_json, JsonError, JsonLayout, JsonOptions, JsonTextOptions,
 };
-use flatc_rs_schema::resolved::{ResolvedField, ResolvedObject, ResolvedSchema, ResolvedType};
-use flatc_rs_schema::BaseType;
+use flatc_rs_compiler::schema::resolved::{
+    ResolvedField, ResolvedObject, ResolvedSchema, ResolvedType,
+};
+use flatc_rs_compiler::schema::BaseType;
 
 use crate::ffi::Options;
 use crate::raw_table::{bytes, follow, read, read_u32, RawTable};

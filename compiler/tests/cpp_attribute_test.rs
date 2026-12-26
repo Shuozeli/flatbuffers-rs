@@ -1,7 +1,7 @@
 //! Schema rules that matter mostly for generated C++ code.
 
 use flatc_rs_compiler::compile_single;
-use flatc_rs_schema::resolved::ResolvedSchema;
+use flatc_rs_compiler::schema::resolved::ResolvedSchema;
 
 fn compile(source: &str) -> Result<ResolvedSchema, String> {
     compile_single(source)

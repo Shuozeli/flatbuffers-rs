@@ -21,12 +21,10 @@ name = "serialize_test"
 harness = false
 
 [build-dependencies]
-flatc-rs-build = { path = "../build" }
+flatc-rs-compiler = { workspace = true }
 
 [dev-dependencies]
-flatc-rs-annotator = { path = "../annotator" }
-flatc-rs-compiler = { path = "../compiler" }
-flatc-rs-schema = { path = "../schema" }
+flatc-rs-compiler = { workspace = true }
 flatbuffers = { version = "26.12.11", features = ["serialize"] }
 quickcheck = "1"
 serde = { version = "1", features = ["derive"] }

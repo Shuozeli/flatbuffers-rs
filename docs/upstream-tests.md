@@ -1,4 +1,4 @@
-<!-- agent-updated: 2026-12-24T16:00:00Z -->
+<!-- agent-updated: 2026-12-26T00:39:34Z -->
 # Tests from Upstream FlatBuffers
 
 The tests of google/flatbuffers v26.12.11 that apply to this compiler run here
@@ -14,10 +14,10 @@ too. Their data is in [testdata/upstream](../testdata/upstream/README.md).
 | `tests/proto_test.cpp`, `tests/prototest/` | `compiler/tests/proto_test.rs` |
 | `tests/flexbuffers_test.cpp` | `compiler/src/flexbuffers/tests.rs` |
 | `tests/annotated_binary/` and the `.afb` files | `upstream-tests/tests/annotated_binary_test.rs` |
-| `tests/flatc/flatc_{ts,kotlin,schema}_tests.py` | `compiler/tests/upstream_cli_test.rs` |
+| `tests/flatc/flatc_{ts,kotlin,schema}_tests.py` | `cli/tests/upstream_cli_test.rs` |
 | `tests/ts/JavaScript*Test.js`, the tests of import paths and `--ts-undefined-for-optionals`, and the schemas of `TypeScriptTest.py` | `typescript-tests/upstream/` |
-| `flattests` and `test_cpp17` (all C++ test sources), with the official C++ library and with [ours](cpp-api.md) in its place; `sample_text`, `sample_bfbs` | `compiler/tests/upstream_cpp_test.rs` |
-| `py_test.py`, `py_flexbuffers_test.py`, `go_test.go`, `JavaTest.java`, `KotlinTest.kt`, `FlatBufferBuilderTest.kt` (Kotlin Multiplatform), `tests/swift/Tests/Flatbuffers/` | `compiler/tests/upstream_runtime_language_test.rs` |
+| `flattests` and `test_cpp17` (all C++ test sources), with the official C++ library and with [ours](cpp-api.md) in its place; `sample_text`, `sample_bfbs` | `cli/tests/upstream_cpp_test.rs` |
+| `py_test.py`, `py_flexbuffers_test.py`, `go_test.go`, `JavaTest.java`, `KotlinTest.kt`, `FlatBufferBuilderTest.kt` (Kotlin Multiplatform), `tests/swift/Tests/Flatbuffers/` | `cli/tests/upstream_runtime_language_test.rs` |
 
 The last two need real toolchains and are ignored by default; see
 [swift-java-kotlin.md](swift-java-kotlin.md#tests). Everything else runs with

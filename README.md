@@ -1,4 +1,4 @@
-<!-- agent-updated: 2026-12-24T12:00:00Z -->
+<!-- agent-updated: 2026-12-26T00:39:34Z -->
 # flatbuffers-rs
 
 A pure Rust implementation of the [FlatBuffers](https://flatbuffers.dev/) compiler (`flatc`).
@@ -28,58 +28,55 @@ Drop-in replacement: same `.fbs` input, same generated code output, same binary 
 ## Quick Start
 
 ```bash
-# Build compiler libraries
-cargo build --release --workspace
+# Install the program `flatc`
+cargo install flatc-rs
 
-# Build or install the CLI (CLI dependencies are opt-in)
-cargo build --release -p flatc-rs-compiler --features cli --bin flatc
-cargo install --path compiler --features cli --bin flatc
+# Or build it from a checkout
+cargo install --path cli
 
 # Generate Rust code
-cargo run --release -p flatc-rs-compiler --features cli -- --rust -o out/ schema.fbs
+flatc --rust -o out/ schema.fbs
 
 # Generate Rust with Object API
-cargo run --release -p flatc-rs-compiler --features cli -- --rust --gen-object-api -o out/ schema.fbs
+flatc --rust --gen-object-api -o out/ schema.fbs
 
 # Generate Rust readers over a pluggable byte-buffer abstraction
-cargo run --release -p flatc-rs-compiler --features cli -- \
-  --rust --rust-pluggable-buffer -o out/ schema.fbs
+flatc --rust --rust-pluggable-buffer -o out/ schema.fbs
 
 # Generate TypeScript
-cargo run --release -p flatc-rs-compiler --features cli -- --ts -o out/ schema.fbs
+flatc --ts -o out/ schema.fbs
 
 # Generate TypeScript for Node.js projects
-cargo run --release -p flatc-rs-compiler --features cli -- --nodejs -o out/ schema.fbs
+flatc --nodejs -o out/ schema.fbs
 
 # Generate Swift, Java or Kotlin
-cargo run --release -p flatc-rs-compiler --features cli -- --swift -o out/ schema.fbs
-cargo run --release -p flatc-rs-compiler --features cli -- --java -o out/ schema.fbs
-cargo run --release -p flatc-rs-compiler --features cli -- --kotlin -o out/ schema.fbs
+flatc --swift -o out/ schema.fbs
+flatc --java -o out/ schema.fbs
+flatc --kotlin -o out/ schema.fbs
 
 # Any other language, for example C++ and Go with gRPC services
-cargo run --release -p flatc-rs-compiler --features cli -- --cpp --go --grpc -o out/ schema.fbs
+flatc --cpp --go --grpc -o out/ schema.fbs
 
 # Generate multiple language outputs in one invocation
-cargo run --release -p flatc-rs-compiler --features cli -- \
-  --rust --ts --python -o out/ schema.fbs
+flatc --rust --ts --python -o out/ schema.fbs
 ```
 
 ## Cargo Build Scripts
 
-Use `flatc-rs-build` when generated Rust should be produced automatically by
-Cargo. The helper discovers all transitive `.fbs` includes, emits precise
+Use the module `build` of the library `flatc-rs-compiler` when generated Rust
+should be produced automatically by Cargo. It discovers all transitive `.fbs` includes, emits precise
 `cargo::rerun-if-changed` directives, generates into `OUT_DIR`, and does not
 rewrite an output whose contents are unchanged.
 
 ```toml
 [build-dependencies]
-flatc-rs-build = { git = "https://github.com/Shuozeli/flatbuffers-rs.git", rev = "<reviewed-revision>" }
+flatc-rs-compiler = "0.1"
 ```
 
 ```rust
 // build.rs
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    flatc_rs_build::Builder::new()
+    flatc_rs_compiler::build::Builder::new()
         .schema("schemas/game.fbs")
         .include_dir("schemas")
         .gen_all()
@@ -119,7 +116,7 @@ complete option and incremental-rebuild contract.
 
 See [docs/swift-java-kotlin.md](docs/swift-java-kotlin.md) for what the Swift, Java and Kotlin backends do not support and how they differ from upstream.
 
-Rust generated code is slice-backed by default for compatibility with upstream `flatbuffers` APIs. Add `--rust-pluggable-buffer` to generate readers over the `flatc-rs-runtime::FlatBufferRead` abstraction, including `root_as_<name>_in(&buffer)` helpers for custom byte providers such as mmap or arena-backed buffers that expose one stable immutable byte sequence through `all_bytes()` and `range()`. Builders still use the upstream `flatbuffers::Allocator` path.
+Rust generated code is slice-backed by default for compatibility with upstream `flatbuffers` APIs. Add `--rust-pluggable-buffer` to generate readers over the `flatc_rs_compiler::runtime::FlatBufferRead` abstraction, including `root_as_<name>_in(&buffer)` helpers for custom byte providers such as mmap or arena-backed buffers that expose one stable immutable byte sequence through `all_bytes()` and `range()`. A program with such code needs `flatc-rs-compiler` with only the feature `runtime`, which does not build the compiler. Builders still use the upstream `flatbuffers::Allocator` path.
 
 Generated Rust tables use the upstream-style associated constructor
 `Type::create(&mut builder, &TypeArgs { ... })`; the former standalone
@@ -134,12 +131,18 @@ Union accessors for struct variants also compile without importing
 `flatbuffers::Follow`: generated code uses the fully qualified trait and the
 public `Table::buf()`/`Table::loc()` API.
 
-The `flatc` binary is gated by the `cli` Cargo feature so compiler-library and
-WASM consumers do not compile command-line dependencies. Build or install the
-binary with `--features cli`. With `--grpc` it also writes service code for
-C++, Go, Java, Python, Swift and TypeScript. For Rust, gRPC codecs and
+The program and the library are separate crates, so that users of the library
+do not build command line dependencies:
+
+| Crate | Content |
+|---|---|
+| [`flatc-rs`](cli/README.md) | The program `flatc` |
+| [`flatc-rs-compiler`](compiler/README.md) | The library: parser, checks, code generators, JSON and binary conversion, annotation, Cargo build scripts |
+
+With `--grpc`, `flatc` also writes service code for C++, Go, Java, Python,
+Swift and TypeScript. For Rust, gRPC codecs and
 server/client stubs are generated by pure-grpc-rs's `grpc-build`, which calls
-this crate for the message types.
+the library for the message types.
 
 Output names follow C++ `flatc` conventions: `{input_stem}{suffix}.{ext}`. The default suffix is `_generated`; override it with `--filename-suffix`, and override the extension with `--filename-ext`.
 
@@ -190,11 +193,15 @@ All flags of the official `flatc` are accepted. For the full list and what is di
 ## Architecture
 
 ```
-schema/        Schema type definitions (mirrors reflection.fbs)
-parser/        .fbs -> unresolved Schema (hand-written recursive descent)
-codegen/       Code generation logic; `src/flatc/` has the ports of the official generators
-compiler/      Analyzer, include resolver, JSON/BFBS tools, CLI binary
-annotator/     Binary annotation engine (.afb output)
+compiler/      The library `flatc-rs-compiler`
+  schema/        Schema types (mirror reflection.fbs)
+  parser/        .fbs -> unresolved schema (hand-written recursive descent)
+  codegen/       Code generation; `flatc/` has the ports of the official generators
+  annotator/     Binary annotation engine (.afb output)
+  build.rs       Cargo build scripts
+  runtime.rs     Used by code generated with `--rust-pluggable-buffer`
+  ...            Analyzer, include resolver, JSON, .bfbs, FlexBuffers and .proto
+cli/           The program `flatc` (crate `flatc-rs`), and the tests that run it
 fbs-gen/       Random schema generator for fuzz testing
 data-gen/      Random JSON data generator for testing
 test-utils/    Shared golden test framework
@@ -205,7 +212,8 @@ testdata/      Test schemas and expected outputs
 upstream-tests/  Tests of google/flatbuffers (see docs/upstream-tests.md)
 ```
 
-Dependency chain: `schema -> parser -> compiler`, `schema -> codegen -> compiler`, `schema -> annotator -> compiler`.
+The modules are in `compiler/src/`. Only `compiler` and `cli` are published on
+crates.io.
 
 ## Visualizer
 
@@ -254,20 +262,13 @@ Details: [upstream tests and deliberate differences](docs/upstream-tests.md),
 
 ## Testing
 
-The workspace commits `Cargo.lock` because it ships the `flatc` binary. CI uses
-that lock for both default and all-feature release suites, plus strict default
-and all-feature production-target Clippy contracts. The CLI and code-generation
-crates are currently installed from source because their pinned infrastructure
-dependencies are not published on crates.io. See
-[docs/releasing.md](docs/releasing.md) for the public crate boundary and
-reproducible install/package commands.
+The workspace commits `Cargo.lock` because it ships the `flatc` binary, and CI
+uses it. CI also checks each feature of the library alone, the oldest supported
+Rust version and both packages. See [docs/releasing.md](docs/releasing.md).
 
 ```bash
-# Run compiler-core tests without CLI dependencies
+# Run all tests
 CARGO_INCREMENTAL=0 cargo test --release --workspace --locked
-
-# Run the complete suite, including CLI and optional backends
-CARGO_INCREMENTAL=0 cargo test --release --workspace --all-features --locked
 
 # Regenerate golden files after intentional output changes
 UPDATE_GOLDEN=1 CARGO_INCREMENTAL=0 cargo test --release --workspace --locked

@@ -7,13 +7,13 @@
 
 use std::path::{Path, PathBuf};
 
+use flatc_rs_compiler::schema::{resolved::ResolvedSchema, BaseType};
 use flatc_rs_compiler::{
     bfbs::{deserialize_resolved_schema, serialize_schema, set_project_root},
     compile, compile_single,
     json::{binary_to_json, json_to_binary, parse_json_text, JsonError, JsonOptions},
     CompilerOptions,
 };
-use flatc_rs_schema::{resolved::ResolvedSchema, BaseType};
 use serde_json::{json, Value};
 
 fn path(name: &str) -> PathBuf {

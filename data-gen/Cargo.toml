@@ -7,10 +7,9 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-flatc-rs-schema = { path = "../schema" }
+flatc-rs-compiler = { workspace = true }
 rand = "0.8"
 serde_json = "1"
 
 [dev-dependencies]
-flatc-rs-compiler = { path = "../compiler" }
 flatc-rs-fbs-gen = { path = "../fbs-gen" }

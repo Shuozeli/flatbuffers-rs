@@ -3,11 +3,11 @@
 //! Reads the binary buffer directly using vtable/offset metadata from the schema,
 //! producing a `serde_json::Value` tree. No intermediate representation.
 
-use flatc_rs_schema::buf_reader::BufReader;
-use flatc_rs_schema::resolved::{
+use crate::schema::buf_reader::BufReader;
+use crate::schema::resolved::{
     ObjectLookupError, ResolvedEnum, ResolvedField, ResolvedObject, ResolvedSchema, ResolvedType,
 };
-use flatc_rs_schema::BaseType;
+use crate::schema::BaseType;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 

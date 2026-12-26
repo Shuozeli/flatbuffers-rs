@@ -1,6 +1,8 @@
-use flatc_rs_annotator::walk_binary;
-use flatc_rs_codegen::{generate_rust, generate_typescript, CodeGenOptions, TsCodeGenOptions};
+use flatc_rs_compiler::annotator::walk_binary;
 use flatc_rs_compiler::bfbs::serialize_schema;
+use flatc_rs_compiler::codegen::{
+    generate_rust, generate_typescript, CodeGenOptions, TsCodeGenOptions,
+};
 use flatc_rs_compiler::compile_single;
 use flatc_rs_compiler::json::{binary_to_json, json_to_binary, JsonOptions};
 use serde_json::json;
