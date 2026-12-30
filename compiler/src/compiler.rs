@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use crate::analyzer;
 use crate::bfbs;
 use crate::error::AnalyzeError;
-use crate::parser::{FbsParser, ParseOutput, ParserState};
+use crate::parser::{Declaration, FbsParser, ParseOutput, ParserState};
 use crate::schema;
 use crate::schema::resolved::ResolvedSchema;
 
@@ -65,6 +65,9 @@ pub enum CompilerError {
 pub struct CompilerOptions {
     /// Search paths for include directives (like flatc -I).
     pub include_paths: Vec<PathBuf>,
+    /// Do not look at `root_type` statements, for a root type that is chosen
+    /// later (like `flatc --root-type`).
+    pub ignore_root_type: bool,
 }
 
 /// One source file in an in-memory schema filesystem.
@@ -102,6 +105,10 @@ pub struct InputCompilationResult {
     pub source_files: Vec<PathBuf>,
     /// The fully resolved schema for this input and its includes.
     pub schema: ResolvedSchema,
+    /// The JSON object after the declarations of the input, if it has one. The
+    /// declarations are blank, so that line numbers are right. It is not
+    /// checked.
+    pub json: Option<Vec<u8>>,
 }
 
 // ---------------------------------------------------------------------------
@@ -120,11 +127,12 @@ pub(crate) struct ParsedFile {
     include_order: Vec<(PathBuf, String)>,
     /// Upstream's hash of the name and the contents.
     hash: u64,
+    /// See [`InputCompilationResult::json`].
+    json: Option<Vec<u8>>,
 }
 
 struct ResolvedFiles {
     parsed_files: Vec<ParsedFile>,
-    dependencies: HashMap<PathBuf, Vec<PathBuf>>,
     input_files: Vec<PathBuf>,
 }
 
@@ -140,10 +148,57 @@ pub fn compile(
     options: &CompilerOptions,
 ) -> Result<CompilationResult, CompilerError> {
     let resolved = resolve_files(input_files, options)?;
-    let merged = merge_schemas(&resolved.parsed_files);
-    let schema = analyzer::analyze(merged)?;
+    let files = files_in_order(&resolved.input_files, &resolved.parsed_files);
+    let schema = analyze_files(&files, options)?;
 
     Ok(CompilationResult { schema })
+}
+
+/// Merge and analyze files with their includes in front of them.
+fn analyze_files(
+    files: &[(&ParsedFile, bool)],
+    options: &CompilerOptions,
+) -> Result<ResolvedSchema, CompilerError> {
+    let mut merged = merge_schemas(files.iter().copied());
+    if options.ignore_root_type {
+        let declarations = &mut merged.state.declarations;
+        declarations.retain(|declaration| !matches!(declaration, Declaration::RootType(_)));
+    }
+    Ok(analyzer::analyze(merged)?)
+}
+
+/// The `entries` and their includes in the order in which upstream reads them,
+/// and whether each one is an entry.
+fn files_in_order<'a>(
+    entries: &[PathBuf],
+    parsed_files: &'a [ParsedFile],
+) -> Vec<(&'a ParsedFile, bool)> {
+    let by_path = parsed_files.iter().map(|file| (&file.path, file)).collect();
+    let mut seen = HashSet::new();
+    let mut files = Vec::new();
+    for entry in entries {
+        add_with_includes(entry, true, &by_path, &mut seen, &mut files);
+    }
+    files
+}
+
+fn add_with_includes<'a>(
+    path: &Path,
+    is_entry: bool,
+    by_path: &HashMap<&PathBuf, &'a ParsedFile>,
+    seen: &mut HashSet<&'a PathBuf>,
+    files: &mut Vec<(&'a ParsedFile, bool)>,
+) {
+    let Some(file) = by_path.get(&path.to_path_buf()) else {
+        return;
+    };
+    if !seen.insert(&file.path) {
+        return;
+    }
+    for (included, _) in &file.include_order {
+        add_with_includes(included, false, by_path, seen, files);
+    }
+    files.push((*file, is_entry));
 }
 
 /// Compile each direct input against only its transitive include closure.
@@ -222,6 +277,7 @@ fn read_binary_schema(file: &Path) -> Result<InputCompilationResult, CompilerErr
         input_file: path.clone(),
         source_files: vec![path],
         schema,
+        json: None,
     })
 }
 
@@ -233,30 +289,12 @@ fn compile_sources(
     let mut results = Vec::with_capacity(resolved.input_files.len());
 
     for input_file in &resolved.input_files {
-        let closure = dependency_closure(input_file, &resolved.dependencies);
-        let source_files = resolved
-            .parsed_files
-            .iter()
-            .filter(|file| closure.contains(&file.path))
-            .map(|file| file.path.clone())
-            .collect();
-        let merged = merge_schemas(
-            resolved
-                .parsed_files
-                .iter()
-                .filter(|file| closure.contains(&file.path) && file.path != *input_file)
-                .chain(
-                    resolved
-                        .parsed_files
-                        .iter()
-                        .filter(|file| file.path == *input_file),
-                ),
-        );
-        let schema = analyzer::analyze(merged)?;
+        let files = files_in_order(std::slice::from_ref(input_file), &resolved.parsed_files);
         results.push(InputCompilationResult {
             input_file: input_file.clone(),
-            source_files,
-            schema,
+            source_files: files.iter().map(|(file, _)| file.path.clone()).collect(),
+            schema: analyze_files(&files, options)?,
+            json: files.last().and_then(|(file, _)| file.json.clone()),
         });
     }
 
@@ -294,7 +332,6 @@ fn resolve_files_with<F: SchemaFileSystem>(
         file_system,
         include_path: &|index| include_paths.get(index).cloned(),
         parsed_files: Vec::new(),
-        dependencies: HashMap::new(),
         seen: HashSet::new(),
         contents: HashMap::new(),
     };
@@ -305,31 +342,10 @@ fn resolve_files_with<F: SchemaFileSystem>(
         canonical_inputs.push(resolver.resolve_file(file, &posix_path(file), 0)?);
     }
 
-    let (parsed_files, dependencies) = resolver.into_parts();
     Ok(ResolvedFiles {
-        parsed_files,
-        dependencies,
+        parsed_files: resolver.parsed_files,
         input_files: canonical_inputs,
     })
-}
-
-fn dependency_closure(
-    root: &Path,
-    dependencies: &HashMap<PathBuf, Vec<PathBuf>>,
-) -> HashSet<PathBuf> {
-    let mut closure = HashSet::new();
-    let mut pending = vec![root.to_path_buf()];
-
-    while let Some(file) = pending.pop() {
-        if !closure.insert(file.clone()) {
-            continue;
-        }
-        if let Some(includes) = dependencies.get(&file) {
-            pending.extend(includes.iter().cloned());
-        }
-    }
-
-    closure
 }
 
 /// Compile a single source string (no include resolution).
@@ -366,10 +382,13 @@ pub fn compile_virtual(
             normalize_virtual_path(path).map_err(|reason| invalid_virtual_path(path, reason))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let options = CompilerOptions { include_paths };
+    let options = CompilerOptions {
+        include_paths,
+        ignore_root_type: options.ignore_root_type,
+    };
     let resolved = resolve_files_with(&[entry_file], &options, &file_system)?;
-    let merged = merge_schemas(&resolved.parsed_files);
-    let schema = analyzer::analyze(merged)?;
+    let files = files_in_order(&resolved.input_files, &resolved.parsed_files);
+    let schema = analyze_files(&files, &options)?;
 
     Ok(CompilationResult { schema })
 }
@@ -533,14 +552,36 @@ fn join_opened_path(directory: &str, name: &str) -> String {
     }
 }
 
+/// Upstream's `ConCatPathFileName`: `name` is below `directory` also if it is an
+/// absolute path, except below `.`.
+fn join_include(directory: &Path, name: &str) -> PathBuf {
+    let name = name.replace('\\', "/");
+    if directory.as_os_str().is_empty() {
+        return PathBuf::from(name);
+    }
+    let mut path = directory.as_os_str().to_os_string();
+    path.push("/");
+    path.push(name);
+    match path.to_str().and_then(|path| path.strip_prefix("./")) {
+        Some(rest) => PathBuf::from(rest),
+        None => PathBuf::from(path),
+    }
+}
+
+/// Where an included file is.
+struct FoundInclude {
+    path: PathBuf,
+    canonical: PathBuf,
+    /// The path as upstream has it.
+    opened_path: String,
+}
+
 pub(crate) struct IncludeResolver<'a, F> {
     pub file_system: &'a F,
     /// The include path with an index. No more are asked for than needed.
     pub include_path: &'a dyn Fn(usize) -> Option<PathBuf>,
     /// Parsed files in dependency order (includes before includers).
     pub parsed_files: Vec<ParsedFile>,
-    /// Canonical include targets keyed by canonical including file.
-    pub dependencies: HashMap<PathBuf, Vec<PathBuf>>,
     /// Canonical paths of files already parsed or being parsed. Files may
     /// include each other, so a file is entered here before its includes.
     pub seen: HashSet<PathBuf>,
@@ -599,28 +640,33 @@ impl<F: SchemaFileSystem> IncludeResolver<'_, F> {
         // is that file, wherever it is.
         let name = canonical.file_name().unwrap_or_default().to_os_string();
         let hash = upstream_file_hash(opened_path, &source);
+        let json = output.state.json_start.map(|start| {
+            let (declarations, json) = source.split_at(start);
+            let blank = |byte: &u8| if *byte == b'\n' { b'\n' } else { b' ' };
+            declarations
+                .iter()
+                .map(blank)
+                .chain(json.iter().copied())
+                .collect()
+        });
         match self.contents.entry((name, source)) {
             Entry::Occupied(earlier) => return Ok(earlier.get().clone()),
             Entry::Vacant(entry) => entry.insert(canonical.clone()),
         };
 
         // Recursively resolve includes.
-        let mut dependencies = Vec::new();
         let mut include_order = Vec::new();
         let mut includes = Vec::new();
         for fbs_file in &output.schema.fbs_files {
             if let Some(include_name) = &fbs_file.filename {
-                let (include_path, include_opened_path) =
-                    self.find_include(include_name, &canonical, opened_path)?;
-                let dependency =
-                    self.resolve_file(&include_path, &include_opened_path, depth + 1)?;
+                let found = self.find_include(include_name, file_path, opened_path)?;
+                let dependency = self.resolve_file(&found.path, &found.opened_path, depth + 1)?;
                 includes.push((
-                    include_opened_path,
-                    include_path.to_string_lossy().to_string(),
+                    found.opened_path,
+                    found.canonical.to_string_lossy().to_string(),
                     include_name.clone(),
                 ));
-                include_order.push((dependency.clone(), include_name.clone()));
-                dependencies.push(dependency);
+                include_order.push((dependency, include_name.clone()));
             }
         }
         // In the order of the paths that find them, as upstream has them.
@@ -628,11 +674,11 @@ impl<F: SchemaFileSystem> IncludeResolver<'_, F> {
         includes.dedup_by(|a, b| a.0 == b.0);
         let includes = includes.into_iter().map(|(_, path, name)| (path, name));
         let includes = includes.collect();
-        self.dependencies.insert(canonical.clone(), dependencies);
         self.parsed_files.push(ParsedFile {
             includes,
             include_order,
             hash,
+            json,
             path: canonical.clone(),
             schema: output.schema,
             state: output.state,
@@ -650,44 +696,50 @@ impl<F: SchemaFileSystem> IncludeResolver<'_, F> {
         Ok(canonical)
     }
 
-    /// The canonical path of an included file, and the path that finds it.
+    /// Look for an included file like upstream: in the directory of the
+    /// including file, and then in the include paths.
     fn find_include(
         &self,
         name: &str,
         from_file: &Path,
         from_opened_path: &str,
-    ) -> Result<(PathBuf, String), CompilerError> {
-        // Reject absolute include paths -- includes must be relative.
-        if Path::new(name).is_absolute() {
+    ) -> Result<FoundInclude, CompilerError> {
+        // Upstream puts even an absolute path behind the directory, which
+        // would be confusing where there are no absolute paths.
+        if self.file_system.confines_includes() && Path::new(name).is_absolute() {
             return Err(CompilerError::AbsoluteIncludePath {
                 include: name.to_string(),
                 from: from_file.to_path_buf(),
             });
         }
 
-        // 1. Try relative to the including file's directory.
-        if let Some(parent) = from_file.parent() {
-            let relative = parent.join(name);
-            if self.file_system.exists(&relative) {
-                let directory = from_opened_path.rsplit_once('/').map_or("", |(dir, _)| dir);
-                let resolved = self.canonical_include(name, &relative, parent, from_file)?;
-                return Ok((resolved, join_opened_path(directory, name)));
+        let directory = from_opened_path.rsplit_once('/').map_or("", |(dir, _)| dir);
+        let own = from_file
+            .parent()
+            .map(|parent| (parent.to_path_buf(), directory.to_string()));
+        let include_paths = (0..).map_while(self.include_path);
+        let include_paths = include_paths.map(|path| {
+            let opened = posix_path(&path);
+            (path, opened)
+        });
+        for (directory, opened_directory) in own.into_iter().chain(include_paths) {
+            let path = join_include(&directory, name);
+            if self.file_system.exists(&path) {
+                return Ok(FoundInclude {
+                    canonical: self.canonical_include(name, &path, &directory, from_file)?,
+                    path,
+                    opened_path: join_opened_path(&opened_directory, name),
+                });
             }
         }
 
-        // 2. Try each include search path.
-        for path in (0..).map_while(self.include_path) {
-            let candidate = path.join(name);
-            if self.file_system.exists(&candidate) {
-                let resolved = self.canonical_include(name, &candidate, &path, from_file)?;
-                return Ok((resolved, join_opened_path(&posix_path(&path), name)));
-            }
-        }
-
-        // 3. A file that is only in memory.
+        // A file that is only in memory.
         if let Some(path) = self.file_system.find_in_memory(name) {
-            let opened_path = posix_path(&path);
-            return Ok((path, opened_path));
+            return Ok(FoundInclude {
+                opened_path: posix_path(&path),
+                canonical: path.clone(),
+                path,
+            });
         }
 
         Err(CompilerError::IncludeNotFound {
@@ -741,10 +793,6 @@ impl<F: SchemaFileSystem> IncludeResolver<'_, F> {
             resolved: canonical_resolved,
             from: from_file.to_path_buf(),
         })
-    }
-
-    fn into_parts(self) -> (Vec<ParsedFile>, HashMap<PathBuf, Vec<PathBuf>>) {
-        (self.parsed_files, self.dependencies)
     }
 }
 
@@ -815,14 +863,32 @@ fn upstream_file_hash(opened_path: &str, source: &[u8]) -> u64 {
     }
 }
 
-/// Merge schemas from multiple parsed files into a single `ParseOutput`.
-pub(crate) fn merge_schemas<'a>(files: impl IntoIterator<Item = &'a ParsedFile>) -> ParseOutput {
+/// Merge schemas from multiple parsed files into a single `ParseOutput`. Each
+/// file comes with whether it is an entry, and not included by another one.
+pub(crate) fn merge_schemas<'a>(
+    files: impl IntoIterator<Item = (&'a ParsedFile, bool)>,
+) -> ParseOutput {
     let files: Vec<_> = files.into_iter().collect();
     let mut merged_schema = schema::Schema::default();
     let mut merged_state = ParserState::default();
 
-    for file in &files {
+    for (file, is_entry) in &files {
         let decl_file = file.path.to_string_lossy().to_string();
+        let declarations = file.state.declarations.iter();
+        merged_state
+            .declarations
+            .extend(declarations.map(|declaration| match declaration {
+                Declaration::Object(index) => {
+                    Declaration::Object(merged_schema.objects.len() + index)
+                }
+                Declaration::Enum(index) => Declaration::Enum(merged_schema.enums.len() + index),
+                Declaration::Service(index) => {
+                    Declaration::Service(merged_schema.services.len() + index)
+                }
+                Declaration::Attribute(_)
+                | Declaration::RootType(_)
+                | Declaration::EndOfInclude => declaration.clone(),
+            }));
 
         for obj in &file.schema.objects {
             let mut obj = obj.clone();
@@ -853,21 +919,20 @@ pub(crate) fn merge_schemas<'a>(files: impl IntoIterator<Item = &'a ParsedFile>)
             all_includes: Vec::new(),
         });
 
-        // Files are in dependency order, with the entry schema last. FlatBuffers
-        // file metadata belongs to that entry schema and is not inherited from
-        // includes, even when an included file declares its own root or identifier.
-        merged_schema.file_ident = file.schema.file_ident.clone();
-        merged_schema.file_ext = file.schema.file_ext.clone();
-        merged_state.root_type_name = file.state.root_type_name.clone();
-        merged_state.root_type_namespace = file.state.root_type_namespace.clone();
-
-        // Merge parser state shared across files.
-        merged_state
-            .declared_attributes
-            .extend(file.state.declared_attributes.iter().cloned());
+        // The root type, file identifier and file extension belong to the
+        // entry, and are not inherited from includes.
+        if *is_entry {
+            let (identifier, extension) = (&file.schema.file_ident, &file.schema.file_ext);
+            merged_schema.file_ident = identifier.clone().or(merged_schema.file_ident);
+            merged_schema.file_ext = extension.clone().or(merged_schema.file_ext);
+        } else {
+            merged_schema.file_ident = None;
+            merged_schema.file_ext = None;
+            merged_state.declarations.push(Declaration::EndOfInclude);
+        }
     }
-    if let (Some(entry), Some(merged)) = (files.last(), merged_schema.fbs_files.last_mut()) {
-        let by_path = files.iter().map(|file| (&file.path, *file)).collect();
+    if let (Some((entry, _)), Some(merged)) = (files.last(), merged_schema.fbs_files.last_mut()) {
+        let by_path = files.iter().map(|(file, _)| (&file.path, *file)).collect();
         add_native_includes(
             entry,
             &by_path,
@@ -906,18 +971,26 @@ mod tests {
     }
 
     #[test]
-    fn test_absolute_include_path_rejected() {
+    fn an_absolute_include_is_found_with_the_include_path_dot() {
         let dir = tempfile::tempdir().unwrap();
-        let fbs_path = dir.path().join("test.fbs");
-        fs::write(&fbs_path, "include \"/etc/passwd\";\ntable T { x:int; }").unwrap();
-
-        let options = CompilerOptions::default();
-        let err = compile(&[fbs_path], &options).unwrap_err();
-        let msg = err.to_string();
-        assert!(
-            msg.contains("absolute include path not allowed"),
-            "expected absolute path error, got: {msg}"
+        let included = dir.path().join("sub/other.fbs");
+        fs::create_dir(dir.path().join("sub")).unwrap();
+        fs::write(&included, "table Other {}").unwrap();
+        let source = format!(
+            "include \"{}\";\ntable T {{ x:Other; }}",
+            included.to_str().unwrap().replace('\\', "/")
         );
+        let fbs_path = dir.path().join("test.fbs");
+        fs::write(&fbs_path, &source).unwrap();
+
+        let options = CompilerOptions {
+            include_paths: vec![PathBuf::from(".")],
+            ..CompilerOptions::default()
+        };
+        let schema = compile(&[fbs_path], &options).unwrap().schema;
+
+        let names: Vec<_> = schema.objects.iter().map(|o| o.name.as_str()).collect();
+        assert_eq!(names, ["Other", "T"]);
     }
 
     #[test]
@@ -955,6 +1028,7 @@ mod tests {
 
         let options = CompilerOptions {
             include_paths: vec![root],
+            ignore_root_type: false,
         };
         let result = compile(&[main], &options).unwrap();
 

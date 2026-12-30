@@ -1,1 +1,1 @@
-ERROR: invalid escape sequence: \xZZ
+ERROR: syntax error at line 2, column 18: escape code must be followed by 2 hex digits

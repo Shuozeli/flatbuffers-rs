@@ -5,7 +5,7 @@
       "values": [
         {
           "name": "Red",
-          "value": 0,
+          "unresolved_value": "0",
           "span": {
             "line": 1,
             "col": 31
@@ -20,7 +20,7 @@
         },
         {
           "name": "Blue",
-          "value": 2,
+          "unresolved_value": "2",
           "span": {
             "line": 1,
             "col": 47
@@ -28,7 +28,12 @@
         }
       ],
       "underlying_type": {
-        "base_type": "BASE_TYPE_BYTE"
+        "base_type": "BASE_TYPE_BYTE",
+        "base_size": 1,
+        "span": {
+          "line": 1,
+          "col": 12
+        }
       },
       "attributes": {
         "entries": [

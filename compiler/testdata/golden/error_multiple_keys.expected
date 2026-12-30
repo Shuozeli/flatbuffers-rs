@@ -1,1 +1,1 @@
-ANALYZE ERROR: Some(Span { file: Some("testdata/golden/error_multiple_keys.fbs"), line: 3, col: 3 }): multiple key fields in table 'Monster': 'id' and 'name'
+ANALYZE ERROR: testdata/golden/error_multiple_keys.fbs:3:3: only one field may be set as 'key'

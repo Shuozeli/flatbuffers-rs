@@ -397,7 +397,8 @@ fn structs_that_contain_each_other_are_an_error() {
 
     // Assert
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("circular struct dependency"));
+    assert!(String::from_utf8_lossy(&output.stderr)
+        .contains("Incomplete type in struct is not allowed"));
 }
 
 #[test]

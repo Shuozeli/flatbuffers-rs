@@ -983,11 +983,11 @@ fn scripted_struct_force_align() {
         max_structs: 1,
         ..minimal_config()
     };
-    // Picks: enum=0, struct=1, then interleaved: fields(->1), type(->bool), alignment=2(->8)
+    // Picks: enum=0, struct=1, then interleaved: fields(->1), type(->bool), alignment=0(->8)
     // Flips: fixed_array=false, doc_comment=false, force_align=TRUE
     let chooser = ScriptedChooser::new()
         .with_defaults()
-        .with_picks([0, 1, 0, 0, 2]) // enum=0, struct=1, fields, type, alignment=2(->8)
+        .with_picks([0, 1, 0, 0, 0]) // enum=0, struct=1, fields, type, alignment=0(->8)
         .with_flips([false, false, true]); // fixed_array=no, doc=no, force_align=YES
 
     let out = SchemaBuilder::with_chooser(chooser, config).build();

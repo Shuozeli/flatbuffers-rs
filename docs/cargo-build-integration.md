@@ -1,4 +1,4 @@
-<!-- agent-updated: 2026-12-30T05:40:00Z -->
+<!-- agent-updated: 2026-12-30T09:12:44Z -->
 # Cargo Build Integration
 
 The module `build` of the crate `flatc-rs-compiler` generates Rust code from
@@ -14,7 +14,7 @@ Add the generated-code runtime and build helper:
 flatbuffers = "26.12.11"
 
 [build-dependencies]
-flatc-rs-compiler = "0.2"
+flatc-rs-compiler = "0.3"
 ```
 
 Generate code in `build.rs`:

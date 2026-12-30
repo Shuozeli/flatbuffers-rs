@@ -1,4 +1,4 @@
-<!-- agent-updated: 2026-12-30T05:40:00Z -->
+<!-- agent-updated: 2026-12-30T09:12:44Z -->
 # flatc-rs-compiler
 
 The FlatBuffers schema compiler as a library, in pure Rust. The command line
@@ -11,7 +11,7 @@ program is in the crate [`flatc-rs`](https://crates.io/crates/flatc-rs).
 flatbuffers = "26.12.11"
 
 [build-dependencies]
-flatc-rs-compiler = "0.2"
+flatc-rs-compiler = "0.3"
 ```
 
 ```rust,no_run
@@ -59,8 +59,38 @@ A program that contains such code does not need the compiler:
 ```toml
 [dependencies]
 flatbuffers = "26.12.11"
-flatc-rs-compiler = { version = "0.2", default-features = false, features = ["runtime"] }
+flatc-rs-compiler = { version = "0.3", default-features = false, features = ["runtime"] }
 ```
+
+## Upgrading from 0.2
+
+Schemas are now read exactly as the official `flatc` reads them. Some that 0.2
+accepted are errors:
+
+- An attribute that is neither built in nor declared with `attribute "name";`,
+  and an attribute whose value is a float or a name without quotes.
+- `= E.A` as a default. Write `= A` for a field of the type `E`, and `= "E.A"` for
+  an integer.
+- A documentation comment behind a declaration on the same line, an empty file,
+  and the escapes `\101` and `\U0001F600` in strings.
+- `force_align` below the alignment that a struct has anyway, or above 32.
+- An explicit field `x_type` next to a union field `x`.
+
+A name that is declared more than once in nested namespaces can mean another type
+than before, namely the one upstream takes. An absolute path in an `include` is
+searched like upstream does: only `-I .` finds it. The warning about names of
+fields follows upstream, too.
+
+In the API:
+
+- `AnalyzeError` has one variant `Invalid { message, span }` for all errors in a
+  schema, with the words of upstream. `ParseError` has fewer variants.
+- `CompilerOptions` has the new field `ignore_root_type`, and `ResolvedField` has
+  `nested_table`.
+- `flatc` reads JSON by the rules of upstream: no `null` for a scalar, no `1.0`
+  for an integer. `parse_json_text` and `json_to_binary` still accept these.
+- JSON text has a line break inside of empty objects and vectors, as upstream
+  writes it, so `JsonLayout` has no `break_empty` any more.
 
 ## Upgrading from 0.1
 

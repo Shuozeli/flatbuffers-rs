@@ -1,1 +1,1 @@
-ANALYZE ERROR: Some(Span { file: Some("testdata/golden/error_default_ubyte_overflow.fbs"), line: 2, col: 3 }): default value 256 does not fit in ubyte for field 'Y' in table 'X'
+ANALYZE ERROR: testdata/golden/error_default_ubyte_overflow.fbs:2:3: invalid number: "256", constant does not fit [0; 255]

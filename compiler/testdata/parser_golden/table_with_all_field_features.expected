@@ -13,7 +13,6 @@
               "col": 9
             }
           },
-          "required": true,
           "attributes": {
             "entries": [
               {
@@ -41,7 +40,6 @@
               "col": 14
             }
           },
-          "deprecated": true,
           "attributes": {
             "entries": [
               {
@@ -69,7 +67,6 @@
               "col": 7
             }
           },
-          "id": 2,
           "attributes": {
             "entries": [
               {
@@ -98,8 +95,6 @@
               "col": 7
             }
           },
-          "id": 0,
-          "key": true,
           "attributes": {
             "entries": [
               {
@@ -131,7 +126,6 @@
               "col": 13
             }
           },
-          "id": 1,
           "attributes": {
             "entries": [
               {

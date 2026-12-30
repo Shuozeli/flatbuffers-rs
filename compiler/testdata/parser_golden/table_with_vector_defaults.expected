@@ -28,7 +28,10 @@
               "col": 7
             }
           },
-          "default_integer": 100,
+          "unresolved_default": {
+            "kind": "Integer",
+            "text": "100"
+          },
           "span": {
             "line": 3,
             "col": 3

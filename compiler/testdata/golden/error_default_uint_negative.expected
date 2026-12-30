@@ -1,1 +1,1 @@
-ANALYZE ERROR: Some(Span { file: Some("testdata/golden/error_default_uint_negative.fbs"), line: 2, col: 3 }): default value -1 does not fit in uint for field 'Y' in table 'X'
+ANALYZE ERROR: testdata/golden/error_default_uint_negative.fbs:2:3: invalid number: "-1", constant does not fit [0; 4294967295]

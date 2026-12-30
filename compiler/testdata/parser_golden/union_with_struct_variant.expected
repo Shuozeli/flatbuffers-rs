@@ -85,12 +85,10 @@
       "name": "Equipment",
       "values": [
         {
-          "name": "NONE",
-          "value": 0
+          "name": "NONE"
         },
         {
           "name": "weapon",
-          "value": 1,
           "union_type": {
             "base_type": "BASE_TYPE_TABLE",
             "base_size": 4,
@@ -107,7 +105,6 @@
         },
         {
           "name": "position",
-          "value": 2,
           "union_type": {
             "base_type": "BASE_TYPE_TABLE",
             "base_size": 4,

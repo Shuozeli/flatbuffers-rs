@@ -1,1 +1,1 @@
-PARSE ERROR: syntax error at line 2, column 6: enum already exists: Color
+ANALYZE ERROR: testdata/golden/error_duplicate_enum_name.fbs:2:1: enum already exists: Color

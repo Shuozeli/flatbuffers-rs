@@ -52,7 +52,12 @@
         }
       ],
       "underlying_type": {
-        "base_type": "BASE_TYPE_BYTE"
+        "base_type": "BASE_TYPE_BYTE",
+        "base_size": 1,
+        "span": {
+          "line": 1,
+          "col": 11
+        }
       },
       "attributes": {
         "entries": [

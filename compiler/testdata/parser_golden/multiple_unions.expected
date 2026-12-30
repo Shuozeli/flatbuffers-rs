@@ -119,12 +119,10 @@
       "name": "MeleeWeapon",
       "values": [
         {
-          "name": "NONE",
-          "value": 0
+          "name": "NONE"
         },
         {
           "name": "Sword",
-          "value": 1,
           "union_type": {
             "base_type": "BASE_TYPE_TABLE",
             "base_size": 4,
@@ -137,7 +135,6 @@
         },
         {
           "name": "Shield",
-          "value": 2,
           "union_type": {
             "base_type": "BASE_TYPE_TABLE",
             "base_size": 4,
@@ -162,12 +159,10 @@
       "name": "MagicWeapon",
       "values": [
         {
-          "name": "NONE",
-          "value": 0
+          "name": "NONE"
         },
         {
           "name": "Wand",
-          "value": 1,
           "union_type": {
             "base_type": "BASE_TYPE_TABLE",
             "base_size": 4,

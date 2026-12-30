@@ -205,6 +205,7 @@ impl Builder {
             &self.schemas,
             &CompilerOptions {
                 include_paths: self.include_dirs.clone(),
+                ignore_root_type: false,
             },
         )?;
 

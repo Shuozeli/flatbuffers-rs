@@ -190,6 +190,9 @@ pub struct ResolvedField {
     pub documentation: Option<Documentation>,
     pub padding: Option<u32>,
     pub is_offset_64: bool,
+    /// Index into `objects` for the root type in the attribute
+    /// `nested_flatbuffer`. A binary schema has only the name of it.
+    pub nested_table: Option<usize>,
     pub span: Option<Span>,
 }
 
@@ -371,7 +374,7 @@ impl ResolvedSchema {
                 }
                 for (value_index, value) in enum_def.values.iter().enumerate() {
                     let value_path = format_args!("{path}.values[{value_index}] ({})", value.name);
-                    if value_index == 0 && value.name == "NONE" && value.value == 0 {
+                    if value_index == 0 && value.name == "NONE" {
                         if value.union_type.is_some() {
                             return Err(invalid(
                                 format_args!("{value_path}.union_type"),
@@ -749,12 +752,18 @@ impl ResolvedSchema {
             ));
         }
         let is_union_value = expect_union && referenced_base == BaseType::BASE_TYPE_UNION;
-        if !is_union_value && enum_def.underlying_type.base_type != referenced_base {
+        let underlying_type = enum_def.underlying_type.base_type;
+        let expected_base = if expect_union {
+            underlying_type.of_union_type_field()
+        } else {
+            underlying_type
+        };
+        if !is_union_value && expected_base != referenced_base {
             return Err(invalid(
                 format_args!("{path}.index"),
                 format!(
-                    "enum '{}' uses {:?}, not {:?}",
-                    enum_def.name, enum_def.underlying_type.base_type, referenced_base
+                    "enum '{}' uses {expected_base:?}, not {referenced_base:?}",
+                    enum_def.name
                 ),
             ));
         }
@@ -1020,6 +1029,7 @@ impl ResolvedField {
             documentation: f.documentation,
             padding: f.padding,
             is_offset_64: f.is_offset_64,
+            nested_table: f.nested_table,
             span: f.span,
         })
     }
@@ -1204,6 +1214,7 @@ impl ResolvedSchema {
                         name: Some(f.name.clone()),
                         type_: Some(f.type_.to_parsed()),
                         id: f.id,
+                        unresolved_default: None,
                         offset: f.offset,
                         default_integer: f.default_integer,
                         default_real: f.default_real,
@@ -1217,6 +1228,7 @@ impl ResolvedSchema {
                         documentation: f.documentation.clone(),
                         padding: f.padding,
                         is_offset_64: f.is_offset_64,
+                        nested_table: f.nested_table,
                         span: f.span.clone(),
                     })
                     .collect(),
@@ -1242,6 +1254,7 @@ impl ResolvedSchema {
                     .map(|v| super::EnumVal {
                         name: Some(v.name.clone()),
                         value: Some(v.value),
+                        unresolved_value: None,
                         union_type: v.union_type.as_ref().map(|t| t.to_parsed()),
                         documentation: v.documentation.clone(),
                         attributes: v.attributes.clone(),
@@ -1462,6 +1475,7 @@ mod validation_tests {
             documentation: None,
             padding: None,
             is_offset_64: false,
+            nested_table: None,
             span: None,
         }
     }

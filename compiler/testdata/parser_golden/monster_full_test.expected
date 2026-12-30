@@ -92,7 +92,10 @@
               "col": 8
             }
           },
-          "default_integer": 150,
+          "unresolved_default": {
+            "kind": "Integer",
+            "text": "150"
+          },
           "span": {
             "line": 21,
             "col": 3
@@ -108,7 +111,10 @@
               "col": 6
             }
           },
-          "default_integer": 100,
+          "unresolved_default": {
+            "kind": "Integer",
+            "text": "100"
+          },
           "span": {
             "line": 22,
             "col": 3
@@ -139,8 +145,10 @@
               "col": 12
             }
           },
-          "default_integer": 0,
-          "deprecated": true,
+          "unresolved_default": {
+            "kind": "Identifier",
+            "text": "false"
+          },
           "attributes": {
             "entries": [
               {
@@ -181,7 +189,10 @@
               "col": 9
             }
           },
-          "default_string": "Blue",
+          "unresolved_default": {
+            "kind": "Identifier",
+            "text": "Blue"
+          },
           "span": {
             "line": 26,
             "col": 3
@@ -302,7 +313,7 @@
       "values": [
         {
           "name": "Red",
-          "value": 0,
+          "unresolved_value": "0",
           "span": {
             "line": 7,
             "col": 19
@@ -317,7 +328,7 @@
         },
         {
           "name": "Blue",
-          "value": 2,
+          "unresolved_value": "2",
           "span": {
             "line": 7,
             "col": 35
@@ -325,7 +336,12 @@
         }
       ],
       "underlying_type": {
-        "base_type": "BASE_TYPE_BYTE"
+        "base_type": "BASE_TYPE_BYTE",
+        "base_size": 1,
+        "span": {
+          "line": 7,
+          "col": 12
+        }
       },
       "documentation": {
         "lines": [
@@ -344,12 +360,10 @@
       "name": "Equipment",
       "values": [
         {
-          "name": "NONE",
-          "value": 0
+          "name": "NONE"
         },
         {
           "name": "Weapon",
-          "value": 1,
           "union_type": {
             "base_type": "BASE_TYPE_TABLE",
             "base_size": 4,

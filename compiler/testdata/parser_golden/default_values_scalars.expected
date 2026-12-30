@@ -13,7 +13,10 @@
               "col": 9
             }
           },
-          "default_integer": 150,
+          "unresolved_default": {
+            "kind": "Integer",
+            "text": "150"
+          },
           "span": {
             "line": 2,
             "col": 3
@@ -29,7 +32,10 @@
               "col": 7
             }
           },
-          "default_integer": -1,
+          "unresolved_default": {
+            "kind": "Integer",
+            "text": "-1"
+          },
           "span": {
             "line": 3,
             "col": 3
@@ -45,7 +51,10 @@
               "col": 10
             }
           },
-          "default_real": 1.5,
+          "unresolved_default": {
+            "kind": "Float",
+            "text": "1.5"
+          },
           "span": {
             "line": 4,
             "col": 3
@@ -61,7 +70,10 @@
               "col": 11
             }
           },
-          "default_integer": 1,
+          "unresolved_default": {
+            "kind": "Identifier",
+            "text": "true"
+          },
           "span": {
             "line": 5,
             "col": 3
@@ -77,7 +89,10 @@
               "col": 13
             }
           },
-          "default_integer": 0,
+          "unresolved_default": {
+            "kind": "Identifier",
+            "text": "false"
+          },
           "span": {
             "line": 6,
             "col": 3

@@ -5,7 +5,7 @@
       "values": [
         {
           "name": "Red",
-          "value": 0,
+          "unresolved_value": "0",
           "documentation": {
             "lines": [
               " Red color"
@@ -42,7 +42,12 @@
         }
       ],
       "underlying_type": {
-        "base_type": "BASE_TYPE_BYTE"
+        "base_type": "BASE_TYPE_BYTE",
+        "base_size": 1,
+        "span": {
+          "line": 2,
+          "col": 14
+        }
       },
       "documentation": {
         "lines": [

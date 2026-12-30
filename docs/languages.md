@@ -1,4 +1,4 @@
-<!-- agent-updated: 2026-12-30T05:40:00Z -->
+<!-- agent-updated: 2026-12-30T20:31:00Z -->
 # Languages
 
 All generated code uses the official FlatBuffers 26.12.11 runtime of the
@@ -75,8 +75,8 @@ These are errors, as in the official compiler:
 - Python: a short name in `nested_flatbuffer` is found even if the last namespace
   of the file is a keyword; upstream crashes.
 
-In Rust and TypeScript, a string field with the default `"0"` keeps it; upstream
-takes it for no default.
+In Rust and TypeScript, a string field with the default `"0"` keeps it, and in
+TypeScript also one with `"null"`; upstream takes these for no default.
 
 ### Rust
 
@@ -96,7 +96,8 @@ In each of these cases, what upstream writes does not compile:
 - `--no-leak-private-annotation`: private `bit_flags` are exported with
   `pub(crate)`.
 - `nested_flatbuffer`: a vector with a default is no `Option`. A short name is
-  looked up in the namespace of the table; upstream uses the last one of the file.
+  the type that the schema means; upstream looks only in the last namespace of the
+  file, and crashes if it is not there.
 - Names of included files and `--include-prefix` become names of modules:
   `a-b.fbs` is `a_b_generated`, the prefix `a/b` is `a::b`.
 - `--rust-module-root-file`: directories have the names that `mod.rs` uses, also
@@ -119,6 +120,9 @@ In each of these cases, what upstream writes does not compile:
   even if nothing else needs their directory. Upstream loses these files.
 - `--object-prefix` applies to exports as well.
 - The type of a union without members is `never`; upstream writes none.
+- For a union named `Object`, imports use the names that its module exports
+  (`unionToObject`, `unionListToObject`); upstream appends `_` to them, which
+  does not compile.
 - File identifiers are escaped, and hexadecimal floats are written in decimal.
 - A union with an underlying type of 64 bits is an error. Upstream's code does
   not compile.

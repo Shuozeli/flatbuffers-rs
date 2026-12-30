@@ -113,6 +113,11 @@ impl Generator<'_> {
                     "        result = {}Verify.Verify(verifier, tablePos);\n",
                     self.type_get(ty)?
                 ),
+                // `NONE`, which is 1 with `bit_flags`.
+                BaseType::None => {
+                    code.push('\n');
+                    continue;
+                }
                 _ => return Err(unsupported(&def.def, "unsupported union member")),
             }
             code.push_str("        break;\n");

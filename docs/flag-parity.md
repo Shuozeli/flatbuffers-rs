@@ -1,4 +1,4 @@
-<!-- agent-updated: 2026-12-30T05:40:00Z -->
+<!-- agent-updated: 2026-12-30T20:31:00Z -->
 # CLI Flag Parity: C++ flatc vs Rust flatc
 
 The Rust `flatc` accepts every flag of the official `flatc` 26.12.11. This page
@@ -27,9 +27,9 @@ official compiler.
 | `-r, --rust` | Rust |
 | `--swift` | Swift |
 | `-T, --ts` | TypeScript, one ES module per type |
-| `-b, --binary` | FlatBuffers binaries, from JSON files after the schema or after `--` |
-| `-b --schema` | Binary schemas (`.bfbs`). `-b` without JSON files writes them too, and so does `--schema` without a language |
-| `-t, --json` | JSON, from binaries after `--` |
+| `-b, --binary` | FlatBuffers binaries, from JSON files after the schema or after `--`, and from JSON at the end of a schema |
+| `-b --schema` | Binary schemas (`.bfbs`). `-b` without JSON writes them too, and so does `--schema` without a language |
+| `-t, --json` | JSON, from binaries after `--` or from JSON |
 | `--proto` | `.fbs`, from `.proto` |
 | `--flexbuffers` | With `-b` or `-t`: JSON to FlexBuffer and back, without a schema |
 | `--annotate` | Annotated binary (`.afb`) |
@@ -49,7 +49,7 @@ Only here:
 |------|-------|
 | `-o PATH`, `-I PATH` | |
 | `-M` | Prints Makefile rules. Works for every language; upstream only for some. The targets are the files that are really written, which upstream gets wrong for TypeScript |
-| `--root-type T` | For JSON conversion. An unknown type is an error |
+| `--root-type T` | For JSON conversion. The full name, or one in the last namespace of the schema. An unknown type is an error |
 | `--gen-all` | Also generate the types of included files |
 | `--no-includes`, `--gen-includes` | The second is deprecated and the default |
 | `--filename-suffix`, `--filename-ext` | |
@@ -113,8 +113,6 @@ server and client stubs, and calls this crate for the message types.
 | `--annotate-sparse-vectors` | |
 
 - A binary made from JSON has the same bytes as upstream's.
-- Empty objects and vectors are printed as `{}` and `[]`; upstream breaks the
-  line inside.
 - Vectors are sorted by struct and array keys as well. Upstream leaves them in an
   order in which lookups fail.
 - `--flexbuffers` needs exactly one of `-b` and `-t`; upstream accepts both.
@@ -128,8 +126,9 @@ server and client stubs, and calls this crate for the message types.
 | `--bfbs-comments`, `--bfbs-builtins` | Comments and the built-in attributes are left out by default |
 | `--conform FILE`, `--conform-includes PATH` | Without the second, `-I` paths are used |
 
-The files have the same bytes as upstream's, with one exception: a union that
-declares the type `ubyte` is stored like one without a declared type.
+The files have the same bytes as upstream's, with two exceptions: a union that
+declares the type `ubyte` is stored like one without a declared type, and a
+string field with the default `"0"` is not optional.
 
 ## Proto Conversion
 

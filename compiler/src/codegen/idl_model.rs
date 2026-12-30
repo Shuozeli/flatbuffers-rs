@@ -269,6 +269,12 @@ pub(crate) fn nested_table_index(
     namespace: &str,
     field: &ResolvedField,
 ) -> Result<Option<usize>, CodeGenError> {
+    if let Some(index) = field
+        .nested_table
+        .filter(|index| *index < schema.objects.len())
+    {
+        return Ok(Some(index));
+    }
     let Some(name) = field
         .attributes
         .as_ref()

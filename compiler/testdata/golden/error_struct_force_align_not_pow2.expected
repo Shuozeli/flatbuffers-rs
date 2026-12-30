@@ -1,1 +1,1 @@
-ANALYZE ERROR: Some(Span { file: Some("testdata/golden/error_struct_force_align_not_pow2.fbs"), line: 1, col: 1 }): force_align must be a power of 2, got 7 on 'X'
+ANALYZE ERROR: testdata/golden/error_struct_force_align_not_pow2.fbs:1:1: unexpected force_align value '7', alignment must be a power of two integer ranging from the type's natural alignment 4 to 32

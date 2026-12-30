@@ -13,7 +13,10 @@
               "col": 10
             }
           },
-          "default_integer": 255,
+          "unresolved_default": {
+            "kind": "Integer",
+            "text": "0xFF"
+          },
           "span": {
             "line": 2,
             "col": 3
@@ -29,7 +32,10 @@
               "col": 9
             }
           },
-          "default_integer": 3735928559,
+          "unresolved_default": {
+            "kind": "Integer",
+            "text": "0xDEADBEEF"
+          },
           "span": {
             "line": 3,
             "col": 3

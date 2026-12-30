@@ -1,7 +1,7 @@
 //! Reads schemas one after the other into one set of declarations, as the
 //! `Parser` class of upstream does.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -17,8 +17,9 @@ use crate::idl_lexer::{Lexer, Token};
 /// The schemas that were read so far.
 #[derive(Default)]
 pub struct SchemaSession {
-    /// In dependency order, for one source after the other.
-    files: Vec<ParsedFile>,
+    /// In the order in which they were read, and whether each one is a source
+    /// and not an include.
+    files: Vec<(ParsedFile, bool)>,
     /// The paths of the sources that were added, without their includes.
     sources: Vec<PathBuf>,
 }
@@ -34,7 +35,7 @@ impl SchemaSession {
     /// Later sources can include one with a `path` by its file name, even if
     /// there is no such file. A path that was read before is not read again.
     /// The root type, file identifier and file extension are kept until a
-    /// source declares another one. `include_path` returns the include path
+    /// source declares another one, or includes a file that was not read before. `include_path` returns the include path
     /// with an index, and is not asked for more of them than needed.
     pub fn add(
         &mut self,
@@ -59,33 +60,22 @@ impl SchemaSession {
             },
             include_path,
             parsed_files: Vec::new(),
-            dependencies: HashMap::new(),
-            seen: self.files.iter().map(|file| file.path.clone()).collect(),
+            seen: self
+                .files
+                .iter()
+                .map(|(file, _)| file.path.clone())
+                .collect(),
             contents: HashMap::new(),
         };
         resolver.resolve_file(&entry, &posix_path(&entry), 0)?;
-        let added = resolver.parsed_files;
+        let added = resolver.parsed_files.into_iter().map(|file| {
+            let is_source = file.path == entry;
+            (file, is_source)
+        });
+        let added: Vec<_> = added.collect();
 
-        let mut merged = merge_schemas(self.files.iter().chain(&added));
-        let earlier: HashSet<&PathBuf> = self.sources.iter().collect();
-        for file in self.files.iter().rev() {
-            if !earlier.contains(&file.path) {
-                continue;
-            }
-            let (schema, state) = (&mut merged.schema, &mut merged.state);
-            if state.root_type_name.is_none() {
-                state.root_type_name.clone_from(&file.state.root_type_name);
-                state
-                    .root_type_namespace
-                    .clone_from(&file.state.root_type_namespace);
-            }
-            if schema.file_ident.is_none() {
-                schema.file_ident.clone_from(&file.schema.file_ident);
-            }
-            if schema.file_ext.is_none() {
-                schema.file_ext.clone_from(&file.schema.file_ext);
-            }
-        }
+        let files = self.files.iter().chain(&added);
+        let merged = merge_schemas(files.map(|(file, is_source)| (file, *is_source)));
         let schema = analyzer::analyze(merged)?;
         self.files.extend(added);
         self.sources.push(entry);

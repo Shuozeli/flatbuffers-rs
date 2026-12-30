@@ -19,6 +19,7 @@ fn read(name: &str) -> Vec<u8> {
 fn load(name: &str) -> ResolvedSchema {
     let options = CompilerOptions {
         include_paths: vec![data().join("include_test")],
+        ignore_root_type: false,
     };
     compile(&[data().join(name)], &options).unwrap().schema
 }

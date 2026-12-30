@@ -1,1 +1,1 @@
-ANALYZE ERROR: Some(Span { file: Some("testdata/golden/error_enum_duplicate_value_name.fbs"), line: 3, col: 3 }): duplicate enum value name 'Y' in enum 'X'
+ANALYZE ERROR: testdata/golden/error_enum_duplicate_value_name.fbs:3:3: enum value already exists: Y

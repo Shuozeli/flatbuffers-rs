@@ -66,7 +66,6 @@ pub unsafe fn object_text(
     };
     let layout = JsonLayout {
         indent: usize::try_from(options.indent_step).ok(),
-        break_empty: true,
         protobuf_ascii: options.protobuf_ascii_alike,
     };
     let mut text = format_json_with_layout(&value, &text_options, &layout)?;

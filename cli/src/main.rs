@@ -23,8 +23,8 @@ use flatc_rs_compiler::{
     compile_inputs,
     conform::check_conform,
     json::{
-        binary_to_json, format_json, json_to_binary_with_opts, parse_json_source, EncoderOptions,
-        JsonOptions,
+        binary_to_json, format_json, read_typed_json, root_json_to_binary, EncoderOptions,
+        JsonOptions, TypedJsonOptions,
     },
     lint::{field_without_explicit_id, schema_warnings},
     make_rule::make_rule,
@@ -302,13 +302,34 @@ fn write_output(path: &Path, content: &[u8]) -> Result<(), String> {
     })
 }
 
+/// Find the table for `--root-type` like upstream: by its full name, or in the
+/// last namespace of the schema.
+fn find_root_type(name: &str, schema: &ResolvedSchema) -> Result<usize, String> {
+    let file = schema.fbs_files.last();
+    let namespace = file.and_then(|file| file.last_namespace.as_ref()?.namespace.as_deref());
+    let nested = namespace.map(|namespace| format!("{namespace}.{name}"));
+    let find = |name: &str| {
+        let mut objects = schema.objects.iter();
+        objects.position(|object| object.fully_qualified_name() == name)
+    };
+    let index = find(name).or_else(|| find(nested.as_deref()?));
+    let index = index.ok_or_else(|| format!("unknown root type: {name}"))?;
+    if schema.objects[index].is_struct {
+        return Err("root type must be a table".to_string());
+    }
+    Ok(index)
+}
+
+fn selected_root_index(override_name: Option<&str>, schema: &ResolvedSchema) -> Option<usize> {
+    match override_name {
+        Some(name) => find_root_type(name, schema).ok(),
+        None => schema.root_table_index,
+    }
+}
+
 fn selected_root_type(override_name: Option<&str>, schema: &ResolvedSchema) -> Option<String> {
-    override_name.map(str::to_string).or_else(|| {
-        schema
-            .root_table_index
-            .and_then(|index| schema.objects.get(index))
-            .map(|object| object.fully_qualified_name())
-    })
+    let index = selected_root_index(override_name, schema)?;
+    Some(schema.objects.get(index)?.fully_qualified_name())
 }
 
 fn required_root_type(cli: &Cli, schema: &ResolvedSchema) -> String {
@@ -366,11 +387,28 @@ fn encode_json_file(
     let name = path.display();
     let source = fs::read(path)
         .unwrap_or_else(|error| exit_with_error(&format!("failed to read {name}: {error}")));
-    let text_options = cli.conversion.json_text_options(cli.strict_json, schema);
-    let value = parse_json_source(&source, &text_options)
-        .unwrap_or_else(|error| exit_with_error(&format!("failed to parse JSON {name}: {error}")));
-    json_to_binary_with_opts(&value, schema, &required_root_type(cli, schema), options)
-        .unwrap_or_else(|error| exit_with_error(&format!("failed to encode {name}: {error}")))
+    let root = selected_root_index(cli.root_type.as_deref(), schema);
+    encode_json(cli, &source, schema, root, options)
+        .unwrap_or_else(|error| exit_with_error(&format!("{name}: {error}")))
+}
+
+fn encode_json(
+    cli: &Cli,
+    source: &[u8],
+    schema: &ResolvedSchema,
+    root: Option<usize>,
+    options: &EncoderOptions,
+) -> Result<Vec<u8>, String> {
+    let json_options = TypedJsonOptions {
+        strict: cli.strict_json,
+        skip_unknown: cli.unknown_json,
+        nested_bytes: cli.conversion.json_nested_bytes,
+        allow_non_utf8: cli.conversion.allow_non_utf8,
+        ..TypedJsonOptions::default()
+    };
+    let json = read_typed_json(source, schema, root, &json_options)?;
+    let root = root.ok_or("no root type set to parse json with")?;
+    root_json_to_binary(&json.value, schema, root, options).map_err(|error| error.to_string())
 }
 
 fn codegen_file_filter(
@@ -518,6 +556,7 @@ impl Output {
 
 fn main() {
     let mut cli = Cli::parse();
+    cli.root_type.take_if(|name| name.is_empty());
 
     if convert_without_schema(&cli) {
         return;
@@ -553,13 +592,6 @@ fn main() {
             "--gen-object-api has no effect on --kotlin, which has no Object API",
             &cli,
         );
-    }
-
-    // Validate JSON conversion: -t requires data files
-    if cli.to_json && cli.data_files.is_empty() && json_inputs.is_empty() {
-        eprintln!("error: --json (-t) requires data files after -- separator");
-        eprintln!("usage: flatc -t schema.fbs -- data.bin");
-        process::exit(1);
     }
 
     // Validate --annotate requires data files
@@ -604,6 +636,7 @@ fn main() {
     // -- Compile --
     let options = CompilerOptions {
         include_paths: cli.include.clone(),
+        ignore_root_type: cli.root_type.is_some(),
     };
 
     let input_results = match compile_inputs(&cli.files, &options) {
@@ -615,19 +648,31 @@ fn main() {
     };
 
     let schema = &input_results[0].schema;
+    let enc_opts = EncoderOptions {
+        unknown_json: cli.unknown_json,
+        force_defaults: cli.force_defaults,
+        json_nested_bytes: cli.conversion.json_nested_bytes,
+        size_prefixed: cli.size_prefixed,
+    };
 
+    // Buffers made from the JSON after the declarations of a schema.
+    let mut schema_data = Vec::new();
     for input_result in &input_results {
-        let has_type = |name: &str| {
-            let mut objects = input_result.schema.objects.iter();
-            objects.any(|object| {
-                !object.is_struct && (object.name == name || object.fully_qualified_name() == name)
-            })
-        };
-        if let Some(name) = cli.root_type.as_deref().filter(|name| !has_type(name)) {
-            exit_with_error(&format!("unknown root type: {name}"));
+        if let Some(name) = cli.root_type.as_deref() {
+            if let Err(error) = find_root_type(name, &input_result.schema) {
+                exit_with_error(&error);
+            }
         }
         for warning in schema_warnings(&input_result.schema) {
             warn(&warning, &cli);
+        }
+        if let Some(json) = &input_result.json {
+            let schema = &input_result.schema;
+            let path = &input_result.input_file;
+            let root = schema.root_table_index;
+            let buffer = encode_json(&cli, json, schema, root, &enc_opts)
+                .unwrap_or_else(|error| exit_with_error(&format!("{}: {error}", path.display())));
+            schema_data.push((path, schema, &input_result.source_files, buffer));
         }
         if cli.require_explicit_ids {
             if let Some(field) = field_without_explicit_id(&input_result.schema) {
@@ -638,6 +683,14 @@ fn main() {
         }
     }
 
+    // Validate JSON conversion: -t requires data files
+    let has_json = !json_inputs.is_empty() || !schema_data.is_empty();
+    if cli.to_json && cli.data_files.is_empty() && !has_json {
+        eprintln!("error: --json (-t) requires data files after -- separator");
+        eprintln!("usage: flatc -t schema.fbs -- data.bin");
+        process::exit(1);
+    }
+
     // -- Conform check --
     if let Some(ref conform_file) = cli.conform {
         let conform_opts = CompilerOptions {
@@ -646,6 +699,7 @@ fn main() {
             } else {
                 cli.conform_includes.clone()
             },
+            ignore_root_type: cli.root_type.is_some(),
         };
         let base_result = match compile_inputs(std::slice::from_ref(conform_file), &conform_opts) {
             Ok(mut results) => results.remove(0),
@@ -706,7 +760,7 @@ fn main() {
         }
     }
 
-    if writes_binary_schemas(&cli, !json_inputs.is_empty()) {
+    if writes_binary_schemas(&cli, has_json) {
         for (index, input_result) in input_results.iter().enumerate() {
             let bfbs = binary_schema(&cli, index, &input_result.schema);
             let input_file = &input_result.input_file;
@@ -721,7 +775,7 @@ fn main() {
     }
 
     // -- JSON conversion --
-    if cli.to_json || json_to_bin || !json_inputs.is_empty() {
+    if cli.to_json || json_to_bin || has_json {
         let json_opts = JsonOptions {
             strict_json: cli.strict_json,
             output_defaults: cli.defaults_json,
@@ -733,20 +787,23 @@ fn main() {
             ..JsonOptions::default()
         };
 
-        let enc_opts = EncoderOptions {
-            unknown_json: cli.unknown_json,
-            force_defaults: cli.force_defaults,
-            json_nested_bytes: cli.conversion.json_nested_bytes,
-            size_prefixed: cli.size_prefixed,
-        };
         let text_opts = cli.conversion.json_text_options(cli.strict_json, schema);
 
-        for input in &json_inputs {
+        // With --schema, a schema gives a binary schema instead.
+        let schema_data = schema_data.into_iter().filter(|_| !cli.schema);
+        let json_data = json_inputs.iter().map(|input| {
             let compiled = &input_results[input.schema_index];
-            let schema = &compiled.schema;
-            let bin = encode_json_file(&cli, &input.path, schema, &enc_opts);
+            let buffer = encode_json_file(&cli, &input.path, &compiled.schema, &enc_opts);
+            (
+                &input.path,
+                &compiled.schema,
+                &compiled.source_files,
+                buffer,
+            )
+        });
+        for (path, schema, source_files, bin) in schema_data.chain(json_data) {
             if cli.binary || cli.schema {
-                output.emit(&binary_output(output_dir, &input.path, schema), &bin);
+                output.emit(&binary_output(output_dir, path, schema), &bin);
             }
             if cli.to_json {
                 let text_opts = cli.conversion.json_text_options(cli.strict_json, schema);
@@ -755,9 +812,9 @@ fn main() {
                     .unwrap_or_else(|error| exit_with_error(&error));
                 let text = format_json(&json_val, &text_opts)
                     .unwrap_or_else(|error| exit_with_error(&error));
-                output.emit(&output_file(output_dir, &input.path, "json"), &text);
+                output.emit(&output_file(output_dir, path, "json"), &text);
             }
-            output.finish_rule(&with_data_file(&compiled.source_files, &input.path));
+            output.finish_rule(&with_data_file(source_files, path));
         }
 
         for data_file in &cli.data_files {

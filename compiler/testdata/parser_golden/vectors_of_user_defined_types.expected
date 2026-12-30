@@ -164,7 +164,12 @@
         }
       ],
       "underlying_type": {
-        "base_type": "BASE_TYPE_BYTE"
+        "base_type": "BASE_TYPE_BYTE",
+        "base_size": 1,
+        "span": {
+          "line": 4,
+          "col": 12
+        }
       },
       "namespace": {
         "namespace": "Game"

@@ -12,6 +12,5 @@ union Character {
 }
 
 table Movie {
-  main_character_type: Character;
   main_character: Character;
 }

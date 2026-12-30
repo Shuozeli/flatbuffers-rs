@@ -1,1 +1,1 @@
-ANALYZE ERROR: Some(Span { file: Some("testdata/golden/error_struct_vector_field.fbs"), line: 1, col: 14 }): invalid struct field 'data' in struct 'Foo': structs may contain only scalar or struct fields
+ANALYZE ERROR: testdata/golden/error_struct_vector_field.fbs:1:14: structs may contain only scalar or struct fields

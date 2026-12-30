@@ -1,1 +1,1 @@
-ERROR: unexpected content '[1...': Expected `]`, only the default [] is supported for field 'items'
+ERROR: syntax error at line 2, column 19: Expected `]` in vector default

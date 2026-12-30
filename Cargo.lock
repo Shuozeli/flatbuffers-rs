@@ -212,7 +212,7 @@ dependencies = [
 
 [[package]]
 name = "flatc-rs"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "clap",
  "flatbuffers",
@@ -223,7 +223,7 @@ dependencies = [
 
 [[package]]
 name = "flatc-rs-compiler"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "filetime",
  "flatbuffers",
@@ -240,7 +240,7 @@ dependencies = [
 
 [[package]]
 name = "flatc-rs-cpp-api"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "flatc-rs-compiler",
  "serde_json",
@@ -249,7 +249,7 @@ dependencies = [
 
 [[package]]
 name = "flatc-rs-data-gen"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "flatc-rs-compiler",
  "flatc-rs-fbs-gen",
@@ -259,7 +259,7 @@ dependencies = [
 
 [[package]]
 name = "flatc-rs-fbs-gen"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "rand 0.8.5",
 ]
@@ -275,14 +275,14 @@ dependencies = [
 
 [[package]]
 name = "flatc-rs-test-utils"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "tempfile",
 ]
 
 [[package]]
 name = "flatc-rs-upstream-tests"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "flatbuffers",
  "flatc-rs-compiler",

@@ -218,35 +218,26 @@ static getSizePrefixedRootAsMovie(bb:flatbuffers.ByteBuffer, obj?:Movie):Movie {
   return (obj || new Movie()).__init(bb.readInt32(bb.position()) + bb.position(), bb);
 }
 
-mainCharacterTypeType():Character {
+mainCharacterType():Character {
   const offset = this.bb!.__offset(this.bb_pos, 4);
   return offset ? this.bb!.readUint8(this.bb_pos + offset) : Character.NONE;
 }
 
-mainCharacterType<T extends flatbuffers.Table>(obj:any):any|null {
+mainCharacter<T extends flatbuffers.Table>(obj:any):any|null {
   const offset = this.bb!.__offset(this.bb_pos, 6);
   return offset ? this.bb!.__union(obj, this.bb_pos + offset) : null;
 }
 
-mainCharacter<T extends flatbuffers.Table>(obj:any):any|null {
-  const offset = this.bb!.__offset(this.bb_pos, 8);
-  return offset ? this.bb!.__union(obj, this.bb_pos + offset) : null;
-}
-
 static startMovie(builder:flatbuffers.Builder) {
-  builder.startObject(3);
+  builder.startObject(2);
 }
 
-static addMainCharacterTypeType(builder:flatbuffers.Builder, mainCharacterTypeType:Character) {
-  builder.addFieldInt8(0, mainCharacterTypeType, Character.NONE);
-}
-
-static addMainCharacterType(builder:flatbuffers.Builder, mainCharacterTypeOffset:flatbuffers.Offset) {
-  builder.addFieldOffset(1, mainCharacterTypeOffset, 0);
+static addMainCharacterType(builder:flatbuffers.Builder, mainCharacterType:Character) {
+  builder.addFieldInt8(0, mainCharacterType, Character.NONE);
 }
 
 static addMainCharacter(builder:flatbuffers.Builder, mainCharacterOffset:flatbuffers.Offset) {
-  builder.addFieldOffset(2, mainCharacterOffset, 0);
+  builder.addFieldOffset(1, mainCharacterOffset, 0);
 }
 
 static endMovie(builder:flatbuffers.Builder):flatbuffers.Offset {
@@ -254,22 +245,16 @@ static endMovie(builder:flatbuffers.Builder):flatbuffers.Offset {
   return offset;
 }
 
-static createMovie(builder:flatbuffers.Builder, mainCharacterTypeType:Character, mainCharacterTypeOffset:flatbuffers.Offset, mainCharacterOffset:flatbuffers.Offset):flatbuffers.Offset {
+static createMovie(builder:flatbuffers.Builder, mainCharacterType:Character, mainCharacterOffset:flatbuffers.Offset):flatbuffers.Offset {
   Movie.startMovie(builder);
-  Movie.addMainCharacterTypeType(builder, mainCharacterTypeType);
-  Movie.addMainCharacterType(builder, mainCharacterTypeOffset);
+  Movie.addMainCharacterType(builder, mainCharacterType);
   Movie.addMainCharacter(builder, mainCharacterOffset);
   return Movie.endMovie(builder);
 }
 
 unpack(): MovieT {
   return new MovieT(
-    this.mainCharacterTypeType(),
-    (() => {
-      const temp = unionToCharacter(this.mainCharacterTypeType(), this.mainCharacterType.bind(this));
-      if(temp === null) { return null; }
-      return temp.unpack()
-  })(),
+    this.mainCharacterType(),
     (() => {
       const temp = unionToCharacter(this.mainCharacterType(), this.mainCharacter.bind(this));
       if(temp === null) { return null; }
@@ -280,12 +265,7 @@ unpack(): MovieT {
 
 
 unpackTo(_o: MovieT): void {
-  _o.mainCharacterTypeType = this.mainCharacterTypeType();
-  _o.mainCharacterType = (() => {
-      const temp = unionToCharacter(this.mainCharacterTypeType(), this.mainCharacterType.bind(this));
-      if(temp === null) { return null; }
-      return temp.unpack()
-  })();
+  _o.mainCharacterType = this.mainCharacterType();
   _o.mainCharacter = (() => {
       const temp = unionToCharacter(this.mainCharacterType(), this.mainCharacter.bind(this));
       if(temp === null) { return null; }
@@ -296,19 +276,16 @@ unpackTo(_o: MovieT): void {
 
 export class MovieT implements flatbuffers.IGeneratedObject {
 constructor(
-  public mainCharacterTypeType: Character = Character.NONE,
-  public mainCharacterType: AttackerT|RapunzelT|null = null,
+  public mainCharacterType: Character = Character.NONE,
   public mainCharacter: AttackerT|RapunzelT|null = null
 ){}
 
 
 pack(builder:flatbuffers.Builder): flatbuffers.Offset {
-  const mainCharacterType = builder.createObjectOffset(this.mainCharacterType);
   const mainCharacter = builder.createObjectOffset(this.mainCharacter);
 
   return Movie.createMovie(builder,
-    this.mainCharacterTypeType,
-    mainCharacterType,
+    this.mainCharacterType,
     mainCharacter
   );
 }

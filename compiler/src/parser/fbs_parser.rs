@@ -1,14 +1,17 @@
-use std::collections::HashSet;
+//! The syntax of schemas, as upstream's `idl_parser.cpp` reads it (Apache-2.0).
+//! What the names in it stand for is up to the analyzer.
+
 use std::sync::Arc;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::{Duration, Instant};
 #[cfg(target_arch = "wasm32")]
 use web_time::{Duration, Instant};
 
+use crate::idl_lexer::{LexError, Lexer, Token};
+use crate::idl_number::integer_of;
 use crate::parser::base_type::{base_type_size, lookup_base_type};
 use crate::parser::error::{ParseError, Result};
-use crate::parser::tokenizer::{tokenize_bytes, Token, TokenKind};
-use crate::schema::{self as schema, BaseType};
+use crate::schema::{self as schema, BaseType, DefaultKind, DefaultValue};
 
 /// Maximum input size in bytes (10 MB).
 const MAX_INPUT_SIZE: usize = 10 * 1024 * 1024;
@@ -16,20 +19,41 @@ const MAX_INPUT_SIZE: usize = 10 * 1024 * 1024;
 /// Maximum time allowed for parsing (10 seconds).
 const PARSE_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// How deep types and function calls may be nested, as in upstream.
+const MAX_DEPTH: usize = 64;
+
 // ---------------------------------------------------------------------------
 // Parser output: parsed schema + side-channel state
 // ---------------------------------------------------------------------------
+
+/// A declaration whose meaning depends on those in front of it. The numbers are
+/// positions in the lists of the [`schema::Schema`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum Declaration {
+    Attribute(String),
+    Object(usize),
+    Enum(usize),
+    Service(usize),
+    RootType(RootType),
+    /// The end of an included file. The root type of such a file does not count.
+    EndOfInclude,
+}
+
+/// A `root_type` statement.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RootType {
+    pub name: String,
+    /// The namespace that was active.
+    pub namespace: Option<String>,
+    pub span: schema::Span,
+}
 
 /// State accumulated during parsing that is not part of the Schema
 /// itself but is needed by downstream passes (semantic analysis).
 #[derive(Debug, Default, Clone)]
 pub struct ParserState {
-    pub root_type_name: Option<String>,
-    /// The namespace that was active when `root_type` was declared.
-    pub root_type_namespace: Option<String>,
-    pub root_type_span: Option<schema::Span>,
-    pub file_ident_span: Option<schema::Span>,
-    pub declared_attributes: Vec<String>,
+    /// In the order of the source.
+    pub declarations: Vec<Declaration>,
     /// The `native_include` statements, in order.
     pub native_includes: Vec<String>,
     /// The namespace that was active at the end of the file.
@@ -38,6 +62,8 @@ pub struct ParserState {
     pub namespaces: Vec<String>,
     /// The number of `include` statements before each `native_include`.
     pub includes_before_native: Vec<usize>,
+    /// Where the JSON object starts that follows the declarations.
+    pub json_start: Option<usize>,
 }
 
 /// Result of parsing a single `.fbs` file.
@@ -46,22 +72,20 @@ pub struct ParseOutput {
     pub state: ParserState,
 }
 
-/// An error at `token`.
-fn syntax_error(token: &Token<'_>, context: String) -> ParseError {
-    ParseError::SyntaxError {
-        line: token.line as usize,
-        column: token.col as usize,
-        context,
+impl From<LexError> for ParseError {
+    fn from(error: LexError) -> Self {
+        Self::SyntaxError {
+            line: error.line,
+            column: error.column,
+            context: error.message,
+        }
     }
 }
 
-/// What a syntax error says, in the words of upstream.
-fn expectation(expected: &str, found: &Token<'_>) -> String {
-    let found = match found.kind {
-        TokenKind::Ident => found.text.to_string(),
-        _ => found.kind.to_string(),
-    };
-    format!("expecting: {expected} instead got: {found}")
+/// The start of a declaration, field or value.
+struct Start {
+    span: schema::Span,
+    documentation: Option<schema::Documentation>,
 }
 
 // ---------------------------------------------------------------------------
@@ -71,17 +95,6 @@ fn expectation(expected: &str, found: &Token<'_>) -> String {
 pub struct FbsParser<'src> {
     source: &'src [u8],
     file_name: Option<Arc<str>>,
-    /// Without the doc comments.
-    tokens: Vec<Token<'src>>,
-    /// The doc comments, each with the index of the token after it.
-    docs: Vec<(usize, Token<'src>)>,
-    pos: usize,
-    schema: schema::Schema,
-    state: ParserState,
-    namespace: Option<schema::Namespace>,
-    /// The full names of the types so far, with whether it is an enum or union.
-    declared: HashSet<(String, bool)>,
-    deadline: Option<Instant>,
 }
 
 impl<'src> FbsParser<'src> {
@@ -94,14 +107,6 @@ impl<'src> FbsParser<'src> {
         Self {
             source,
             file_name: None,
-            tokens: Vec::new(),
-            docs: Vec::new(),
-            pos: 0,
-            schema: schema::Schema::default(),
-            state: ParserState::default(),
-            namespace: None,
-            declared: HashSet::new(),
-            deadline: None,
         }
     }
 
@@ -120,1438 +125,802 @@ impl<'src> FbsParser<'src> {
 
     /// Parse the source up to the first error, and return the declarations
     /// before it as well.
-    pub fn parse_until_error(mut self) -> (ParseOutput, Option<ParseError>) {
-        let result = self.parse_declarations();
-        self.state.last_namespace = self.namespace;
-        let output = ParseOutput {
-            schema: self.schema,
-            state: self.state,
+    pub fn parse_until_error(self) -> (ParseOutput, Option<ParseError>) {
+        let mut output = ParseOutput {
+            schema: schema::Schema::default(),
+            state: ParserState::default(),
         };
+        let result = self.parse_into(&mut output);
         (output, result.err())
     }
 
-    fn parse_declarations(&mut self) -> Result<()> {
+    fn parse_into(self, output: &mut ParseOutput) -> Result<()> {
         if self.source.len() > MAX_INPUT_SIZE {
             return Err(ParseError::InputTooLarge {
                 size: self.source.len(),
                 max: MAX_INPUT_SIZE,
             });
         }
-
-        self.deadline = Some(Instant::now() + PARSE_TIMEOUT);
-        for token in tokenize_bytes(self.source)? {
-            if token.kind == TokenKind::DocComment {
-                self.docs.push((self.tokens.len(), token));
-            } else {
-                self.tokens.push(token);
-            }
-        }
-
-        while !self.at_eof() {
-            self.check_timeout()?;
-            let doc_comments = self.doc_comments();
-
-            let span_token = if !doc_comments.is_empty() {
-                // Span starts at first doc comment
-                doc_comments[0].clone()
-            } else {
-                self.peek().clone()
-            };
-
-            match self.peek_text() {
-                "include" => self.parse_include()?,
-                "native_include" => self.parse_native_include()?,
-                "namespace" => self.parse_namespace()?,
-                "table" | "struct" => self.parse_type_decl(doc_comments, &span_token)?,
-                "enum" => self.parse_enum_decl(doc_comments, &span_token)?,
-                "union" => self.parse_union_decl(doc_comments, &span_token)?,
-                "root_type" => self.parse_root_decl()?,
-                "file_extension" => self.parse_file_extension()?,
-                "file_identifier" => self.parse_file_identifier()?,
-                "attribute" => self.parse_attribute_decl()?,
-                "rpc_service" => self.parse_rpc_decl(doc_comments, &span_token)?,
-                other => {
-                    return Err(ParseError::UnexpectedContent {
-                        found: other.to_string(),
-                        context: "unknown top-level declaration".to_string(),
-                    });
-                }
-            }
-        }
-
-        Ok(())
+        let mut reader = Reader {
+            lexer: Lexer::new(self.source, false)?,
+            file_name: self.file_name,
+            namespace: None,
+            deadline: Instant::now() + PARSE_TIMEOUT,
+            schema: &mut output.schema,
+            state: &mut output.state,
+        };
+        let result = reader.declarations();
+        reader.state.last_namespace = reader.namespace;
+        result
     }
+}
 
-    // -----------------------------------------------------------------------
-    // Timeout guard
-    // -----------------------------------------------------------------------
+struct Reader<'src, 'out> {
+    lexer: Lexer<'src>,
+    file_name: Option<Arc<str>>,
+    namespace: Option<schema::Namespace>,
+    deadline: Instant,
+    schema: &'out mut schema::Schema,
+    state: &'out mut ParserState,
+}
 
-    fn check_timeout(&self) -> Result<()> {
-        if let Some(deadline) = self.deadline {
-            if Instant::now() > deadline {
+impl Reader<'_, '_> {
+    fn declarations(&mut self) -> Result<()> {
+        // Only in front of everything else.
+        loop {
+            if self.lexer.is_identifier("include") {
+                self.include()?;
+            } else if self.lexer.is_identifier("native_include") {
+                self.native_include()?;
+            } else {
+                break;
+            }
+        }
+        while self.lexer.token != Token::Eof {
+            if Instant::now() > self.deadline {
                 return Err(ParseError::ParseTimeout);
             }
+            if self.lexer.is(b'{') {
+                self.state.json_start = Some(self.lexer.start);
+                break;
+            }
+            let keyword = match self.lexer.token {
+                Token::Identifier => self.lexer.text(),
+                _ => String::new(),
+            };
+            match keyword.as_str() {
+                "namespace" => self.namespace()?,
+                "table" | "struct" => self.object(keyword == "struct")?,
+                "enum" => self.enumeration(false)?,
+                "union" => self.enumeration(true)?,
+                "root_type" => self.root_type()?,
+                "file_extension" => {
+                    self.lexer.next()?;
+                    self.schema.file_ext = Some(self.string()?);
+                    self.symbol(b';')?;
+                }
+                "file_identifier" => self.file_identifier()?,
+                "attribute" => self.attribute()?,
+                "rpc_service" => self.service()?,
+                "include" => return Err(self.error("includes must come before declarations")),
+                _ => return Err(self.error("declaration expected")),
+            }
         }
         Ok(())
     }
 
     // -----------------------------------------------------------------------
-    // Token navigation
+    // Tokens
     // -----------------------------------------------------------------------
 
-    fn peek(&self) -> &Token<'src> {
-        &self.tokens[self.pos]
+    /// An error at the current token.
+    fn error(&self, message: impl std::fmt::Display) -> ParseError {
+        self.lexer.fail(message).into()
     }
 
-    fn peek_text(&self) -> &str {
-        &self.tokens[self.pos].text
+    fn symbol(&mut self, symbol: u8) -> Result<()> {
+        Ok(self.lexer.expect_symbol(symbol)?)
     }
 
-    fn peek_kind(&self) -> TokenKind {
-        self.tokens[self.pos].kind
-    }
-
-    fn at_eof(&self) -> bool {
-        self.tokens[self.pos].kind == TokenKind::Eof
-    }
-
-    fn advance(&mut self) -> &Token<'src> {
-        let tok = &self.tokens[self.pos];
-        if tok.kind != TokenKind::Eof {
-            self.pos += 1;
+    /// Skip `symbol` if it is next.
+    fn skip(&mut self, symbol: u8) -> Result<bool> {
+        let is_next = self.lexer.is(symbol);
+        if is_next {
+            self.lexer.next()?;
         }
-        tok
+        Ok(is_next)
     }
 
-    fn expect_kind(&mut self, kind: TokenKind) -> Result<&Token<'src>> {
-        let tok = &self.tokens[self.pos];
-        if tok.kind != kind {
-            return Err(syntax_error(tok, expectation(&kind.to_string(), tok)));
+    /// Read an identifier, which may be a keyword.
+    fn identifier(&mut self) -> Result<String> {
+        let name = self.lexer.text();
+        self.lexer.expect(Token::Identifier)?;
+        Ok(name)
+    }
+
+    /// Read a name such as `Foo.Bar.Baz`.
+    fn full_identifier(&mut self) -> Result<String> {
+        let mut name = self.identifier()?;
+        while self.skip(b'.')? {
+            name.push('.');
+            name.push_str(&self.identifier()?);
         }
-        self.pos += 1;
-        Ok(&self.tokens[self.pos - 1])
+        Ok(name)
     }
 
-    fn expect_ident(&mut self, keyword: &str) -> Result<&Token<'src>> {
-        let tok = &self.tokens[self.pos];
-        if tok.kind != TokenKind::Ident || tok.text != keyword {
-            return Err(syntax_error(tok, expectation(keyword, tok)));
+    fn string(&mut self) -> Result<String> {
+        let text = self.lexer.text();
+        self.lexer.expect(Token::String)?;
+        Ok(text)
+    }
+
+    /// Where the current token is.
+    fn span(&self) -> schema::Span {
+        self.span_at(self.lexer.line, self.lexer.column())
+    }
+
+    fn span_at(&self, line: usize, column: usize) -> schema::Span {
+        let position = |number: usize| u32::try_from(number).unwrap_or(u32::MAX);
+        schema::Span::new(self.file_name.clone(), position(line), position(column))
+    }
+
+    /// The comments in front of the current token, and where they start.
+    /// Comments in other places are ignored, as upstream does.
+    fn start(&self) -> Start {
+        let lines = self.lexer.doc_comment.iter();
+        let lines: Vec<_> = lines
+            .map(|line| String::from_utf8_lossy(line).into_owned())
+            .collect();
+        match self.lexer.doc_position {
+            Some((line, column)) => Start {
+                span: self.span_at(line, column),
+                documentation: Some(schema::Documentation { lines }),
+            },
+            None => Start {
+                span: self.span(),
+                documentation: None,
+            },
         }
-        self.pos += 1;
-        Ok(&self.tokens[self.pos - 1])
-    }
-
-    /// Read the next token as any identifier (including keywords used as names).
-    fn expect_ident_any(&mut self) -> Result<&Token<'src>> {
-        let tok = &self.tokens[self.pos];
-        if tok.kind != TokenKind::Ident {
-            return Err(syntax_error(tok, expectation("identifier", tok)));
-        }
-        self.pos += 1;
-        Ok(&self.tokens[self.pos - 1])
-    }
-
-    fn get_span(&self, token: &Token<'src>) -> schema::Span {
-        schema::Span::new(self.file_name.clone(), token.line, token.col)
-    }
-
-    fn set_namespace(&self, obj: &mut impl HasNamespace) {
-        if let Some(ns) = &self.namespace {
-            obj.set_namespace(ns.clone());
-        }
-    }
-
-    // -----------------------------------------------------------------------
-    // Doc comment collection
-    // -----------------------------------------------------------------------
-
-    /// The doc comments in front of the next token. Those in front of a token
-    /// that starts no declaration, field or value are ignored, as upstream does.
-    fn doc_comments(&self) -> Vec<Token<'src>> {
-        let start = self.docs.partition_point(|(next, _)| *next < self.pos);
-        let docs = self.docs[start..].iter();
-        docs.take_while(|(next, _)| *next == self.pos)
-            .map(|(_, doc)| doc.clone())
-            .collect()
-    }
-
-    fn make_documentation(doc_tokens: &[Token<'src>]) -> Option<schema::Documentation> {
-        if doc_tokens.is_empty() {
-            return None;
-        }
-        let doc = schema::Documentation {
-            lines: doc_tokens.iter().map(|t| t.text.to_string()).collect(),
-        };
-        Some(doc)
     }
 
     // -----------------------------------------------------------------------
-    // Include
+    // Statements
     // -----------------------------------------------------------------------
 
-    fn parse_include(&mut self) -> Result<()> {
-        self.expect_ident("include")?;
-        let name_tok = self.expect_kind(TokenKind::StringLit)?;
-        let filename = unescape_string(&name_tok.text)?;
-        self.expect_kind(TokenKind::Semicolon)?;
-        let sf = schema::SchemaFile {
+    fn include(&mut self) -> Result<()> {
+        self.lexer.next()?;
+        let filename = self.string()?;
+        self.symbol(b';')?;
+        self.schema.fbs_files.push(schema::SchemaFile {
             filename: Some(filename),
             ..Default::default()
-        };
-        self.schema.fbs_files.push(sf);
+        });
         Ok(())
     }
 
-    fn parse_native_include(&mut self) -> Result<()> {
-        self.expect_ident("native_include")?;
-        let name = unescape_string(&self.expect_kind(TokenKind::StringLit)?.text)?;
+    fn native_include(&mut self) -> Result<()> {
+        self.lexer.next()?;
+        let name = self.string()?;
         self.state.native_includes.push(name);
-        self.state
-            .includes_before_native
-            .push(self.schema.fbs_files.len());
-        self.expect_kind(TokenKind::Semicolon)?;
-        Ok(())
+        let includes = self.schema.fbs_files.len();
+        self.state.includes_before_native.push(includes);
+        self.symbol(b';')
     }
 
-    // -----------------------------------------------------------------------
-    // Namespace
-    // -----------------------------------------------------------------------
-
-    fn parse_namespace(&mut self) -> Result<()> {
-        self.expect_ident("namespace")?;
+    fn namespace(&mut self) -> Result<()> {
+        self.lexer.next()?;
         // `namespace;` goes back to the root namespace.
-        self.namespace = match self.peek_kind() {
-            TokenKind::Semicolon => None,
-            _ => Some(schema::Namespace {
-                namespace: Some(self.parse_full_ident()?),
+        let name = if self.lexer.is(b';') {
+            None
+        } else {
+            Some(self.full_identifier()?)
+        };
+        self.state.namespaces.extend(name.clone());
+        self.namespace = name.map(|name| schema::Namespace {
+            namespace: Some(name),
+        });
+        self.symbol(b';')
+    }
+
+    fn root_type(&mut self) -> Result<()> {
+        let span = self.span();
+        self.lexer.next()?;
+        let name = self.full_identifier()?;
+        let namespace = self.namespace.as_ref();
+        let root_type = RootType {
+            name,
+            namespace: namespace.and_then(|namespace| namespace.namespace.clone()),
+            span,
+        };
+        let declaration = Declaration::RootType(root_type);
+        self.state.declarations.push(declaration);
+        self.symbol(b';')
+    }
+
+    fn file_identifier(&mut self) -> Result<()> {
+        self.lexer.next()?;
+        let identifier = self.string()?;
+        if identifier.len() != 4 {
+            return Err(self.error("file_identifier must be exactly 4 characters"));
+        }
+        self.schema.file_ident = Some(identifier);
+        self.symbol(b';')
+    }
+
+    fn attribute(&mut self) -> Result<()> {
+        self.lexer.next()?;
+        let name = if self.lexer.token == Token::Identifier {
+            self.identifier()?
+        } else {
+            self.string()?
+        };
+        self.symbol(b';')?;
+        self.state.declarations.push(Declaration::Attribute(name));
+        Ok(())
+    }
+
+    // -----------------------------------------------------------------------
+    // Tables and structs
+    // -----------------------------------------------------------------------
+
+    fn object(&mut self, is_struct: bool) -> Result<()> {
+        let start = self.start();
+        self.lexer.next()?;
+        let name = self.identifier()?;
+        let (attributes, fields) = match self.object_body() {
+            Ok(body) => body,
+            // Like upstream's `StartStruct`, a repeated name fails before its body is read.
+            Err(ParseError::SyntaxError { .. }) if self.has_object(&name) => {
+                return Err(self.error(format!(
+                    "datatype already exists: {}",
+                    self.qualified(&name)
+                )));
+            }
+            Err(error) => return Err(error),
+        };
+
+        let declaration = Declaration::Object(self.schema.objects.len());
+        self.state.declarations.push(declaration);
+        self.schema.objects.push(schema::Object {
+            name: Some(name),
+            fields,
+            is_struct,
+            attributes,
+            documentation: start.documentation,
+            namespace: self.namespace.clone(),
+            span: Some(start.span),
+            ..Default::default()
+        });
+        Ok(())
+    }
+
+    fn object_body(&mut self) -> Result<(Option<schema::Attributes>, Vec<schema::Field>)> {
+        let attributes = self.metadata()?;
+        self.symbol(b'{')?;
+        let mut fields = Vec::new();
+        while !self.lexer.is(b'}') {
+            fields.push(self.field()?);
+        }
+        self.symbol(b'}')?;
+        Ok((attributes, fields))
+    }
+
+    fn field(&mut self) -> Result<schema::Field> {
+        let start = self.start();
+        let name = self.identifier()?;
+        self.symbol(b':')?;
+        let type_ = self.type_()?;
+        let unresolved_default = if self.skip(b'=')? {
+            Some(self.default_value()?)
+        } else {
+            None
+        };
+        let attributes = self.metadata()?;
+        self.symbol(b';')?;
+        Ok(schema::Field {
+            name: Some(name),
+            type_: Some(type_),
+            unresolved_default,
+            attributes,
+            documentation: start.documentation,
+            span: Some(start.span),
+            ..Default::default()
+        })
+    }
+
+    fn type_(&mut self) -> Result<schema::Type> {
+        let span = Some(self.span());
+        if !self.lexer.is(b'[') {
+            return self.single_type(span);
+        }
+        // A vector: `[type]`, or an array: `[type:length]`.
+        self.lexer.next()?;
+        if self.lexer.is(b'[') {
+            return Err(self.error("nested vector types not supported (wrap in table first)"));
+        }
+        let element = self.single_type(None)?;
+        let fixed_length = if self.skip(b':')? {
+            Some(self.array_length()?)
+        } else {
+            None
+        };
+        self.symbol(b']')?;
+        Ok(schema::Type {
+            base_type: Some(match fixed_length {
+                Some(_) => BaseType::BASE_TYPE_ARRAY,
+                None => BaseType::BASE_TYPE_VECTOR,
             }),
-        };
-        self.state.last_namespace = self.namespace.clone();
-        let name = self.namespace.as_ref();
-        let name = name.and_then(|namespace| namespace.namespace.clone());
-        self.state.namespaces.extend(name);
-        self.expect_kind(TokenKind::Semicolon)?;
-        Ok(())
+            base_size: Some(4),
+            element_type: element.base_type,
+            element_size: element.base_size,
+            unresolved_name: element.unresolved_name,
+            fixed_length,
+            span,
+            ..Default::default()
+        })
     }
 
-    /// Enter the name of a type. Like upstream, only look for others of its kind
-    /// here; the analyzer finds the rest, and those in other files.
-    fn declare_type(&mut self, name: &Token<'src>, is_enum: bool) -> Result<()> {
-        let full_name = self.full_name(&name.text);
-        if self.declared.insert((full_name.clone(), is_enum)) {
-            return Ok(());
+    fn array_length(&mut self) -> Result<u32> {
+        if self.lexer.token != Token::Integer {
+            return Err(self.error("length of fixed-length array must be an integer value"));
         }
-        let kind = if is_enum { "enum" } else { "datatype" };
-        let context = format!("{kind} already exists: {full_name}");
-        Err(syntax_error(name, context))
+        let length = integer_of(&self.lexer.text(), BaseType::BASE_TYPE_U_SHORT)
+            .ok()
+            .and_then(|length| u32::try_from(length).ok())
+            .filter(|length| *length > 0)
+            .ok_or_else(|| {
+                self.error("length of fixed-length array must be positive and fit to uint16_t type")
+            })?;
+        self.lexer.next()?;
+        Ok(length)
     }
 
-    /// `name` in the current namespace.
-    fn full_name(&self, name: &str) -> String {
-        let namespace = self.namespace.as_ref().and_then(|n| n.namespace.as_deref());
-        match namespace {
-            Some(namespace) => [namespace, ".", name].concat(),
-            None => name.to_string(),
+    /// A builtin type, or the name of another one.
+    fn single_type(&mut self, span: Option<schema::Span>) -> Result<schema::Type> {
+        if self.lexer.token != Token::Identifier {
+            return Err(self.error("illegal type syntax"));
         }
-    }
-
-    /// Parse a dotted identifier like `Foo.Bar.Baz`.
-    fn parse_full_ident(&mut self) -> Result<String> {
-        let first = self.expect_ident_any()?;
-        let mut result = first.text.to_string();
-        while self.peek_kind() == TokenKind::Dot {
-            self.advance(); // .
-            let next = self.expect_ident_any()?;
-            result.push('.');
-            result.push_str(&next.text);
+        if let Some(base_type) = lookup_base_type(&self.lexer.text()) {
+            self.lexer.next()?;
+            return Ok(schema::Type {
+                base_type: Some(base_type),
+                base_size: base_type_size(base_type),
+                span,
+                ..Default::default()
+            });
         }
-        Ok(result)
+        Ok(named_type(self.full_identifier()?, span))
     }
 
-    // -----------------------------------------------------------------------
-    // Type declaration (table / struct)
-    // -----------------------------------------------------------------------
-
-    #[allow(clippy::field_reassign_with_default)]
-    fn parse_type_decl(&mut self, doc: Vec<Token<'src>>, span_token: &Token<'src>) -> Result<()> {
-        let mut obj = schema::Object::default();
-        obj.span = Some(self.get_span(span_token));
-        obj.documentation = Self::make_documentation(&doc);
-
-        let kind_tok = self.advance();
-        obj.is_struct = kind_tok.text == "struct";
-
-        let name = self.expect_ident_any()?.clone();
-        self.declare_type(&name, false)?;
-        obj.name = Some(name.text.into_owned());
-
-        self.set_namespace(&mut obj);
-
-        // Optional metadata
-        obj.attributes = self.parse_optional_metadata()?;
-
-        self.expect_kind(TokenKind::LBrace)?;
-
-        while self.peek_kind() != TokenKind::RBrace && !self.at_eof() {
-            let field_docs = self.doc_comments();
-            let field_span_token = if !field_docs.is_empty() {
-                field_docs[0].clone()
-            } else {
-                self.peek().clone()
+    /// The default of a field. Whether it suits the type is not known yet.
+    fn default_value(&mut self) -> Result<DefaultValue> {
+        let mut functions = Vec::new();
+        loop {
+            let mut sign = "";
+            if let Token::Symbol(symbol @ (b'+' | b'-')) = self.lexer.token {
+                self.lexer.next()?;
+                if self.lexer.token != Token::Identifier {
+                    return Err(self.error("constant name expected"));
+                }
+                sign = if symbol == b'-' { "-" } else { "+" };
+            }
+            let text = [sign, &self.lexer.borrowed_text()].concat();
+            let kind = match self.lexer.token {
+                Token::Identifier if self.lexer.is_call() => {
+                    functions.push(text);
+                    if functions.len() > MAX_DEPTH {
+                        return Err(
+                            self.error(format!("maximum parsing depth {MAX_DEPTH} reached"))
+                        );
+                    }
+                    self.lexer.next()?;
+                    self.symbol(b'(')?;
+                    continue;
+                }
+                Token::Identifier => DefaultKind::Identifier,
+                Token::String if self.lexer.is_plain_string() => DefaultKind::PlainString,
+                Token::String => DefaultKind::String,
+                Token::Integer => DefaultKind::Integer,
+                Token::Float => DefaultKind::Float,
+                Token::Symbol(b'[') => {
+                    self.lexer.next()?;
+                    if !self.lexer.is(b']') {
+                        return Err(self.error("Expected `]` in vector default"));
+                    }
+                    DefaultKind::EmptyVector
+                }
+                Token::Symbol(_) | Token::Eof => {
+                    return Err(self.error(format!(
+                        "Cannot assign token starting with '{}'",
+                        self.lexer.describe()
+                    )))
+                }
             };
-            obj.fields
-                .push(self.parse_field(field_docs, &field_span_token, obj.is_struct)?);
+            self.lexer.next()?;
+            for _ in &functions {
+                self.symbol(b')')?;
+            }
+            return Ok(DefaultValue {
+                kind,
+                text,
+                functions,
+            });
         }
-
-        self.expect_kind(TokenKind::RBrace)?;
-
-        self.schema.objects.push(obj);
-        Ok(())
     }
 
     // -----------------------------------------------------------------------
-    // Field
+    // Enums and unions
     // -----------------------------------------------------------------------
 
-    #[allow(clippy::field_reassign_with_default)]
-    fn parse_field(
+    fn enumeration(&mut self, is_union: bool) -> Result<()> {
+        let start = self.start();
+        self.lexer.next()?;
+        let name = self.identifier()?;
+        let (underlying_type, attributes, values) = match self.enum_body(is_union) {
+            Ok(body) => body,
+            // Like upstream's `StartEnum`, a repeated name fails before its type or body is read.
+            Err(ParseError::SyntaxError { .. }) if self.has_enum(&name) => {
+                return Err(self.error(format!("enum already exists: {}", self.qualified(&name))));
+            }
+            Err(error) => return Err(error),
+        };
+
+        let declaration = Declaration::Enum(self.schema.enums.len());
+        self.state.declarations.push(declaration);
+        self.schema.enums.push(schema::Enum {
+            name: Some(name),
+            values,
+            is_union,
+            underlying_type: Some(underlying_type),
+            attributes,
+            documentation: start.documentation,
+            namespace: self.namespace.clone(),
+            span: Some(start.span),
+            ..Default::default()
+        });
+        Ok(())
+    }
+
+    fn enum_body(
         &mut self,
-        doc: Vec<Token<'src>>,
-        span_token: &Token<'src>,
-        in_struct: bool,
-    ) -> Result<schema::Field> {
-        let mut field = schema::Field::default();
-        field.span = Some(self.get_span(span_token));
-        field.documentation = Self::make_documentation(&doc);
-
-        let name_tok = self.expect_ident_any()?;
-        field.name = Some(name_tok.text.to_string());
-
-        self.expect_kind(TokenKind::Colon)?;
-
-        // Type
-        field.type_ = Some(self.parse_type()?);
-
-        // Optional default value
-        if self.peek_kind() == TokenKind::Eq {
-            self.advance(); // =
-            self.parse_default_value(&mut field)?;
-        }
-
-        // Optional metadata
-        let attrs = self.parse_optional_metadata()?;
-        if let Some(ref attrs) = attrs {
-            self.apply_system_attributes(&mut field, attrs, in_struct)?;
-        }
-        field.attributes = attrs;
-
-        self.expect_kind(TokenKind::Semicolon)?;
-
-        Ok(field)
-    }
-
-    fn apply_system_attributes(
-        &self,
-        field: &mut schema::Field,
-        attrs: &schema::Attributes,
-        in_struct: bool,
-    ) -> Result<()> {
-        for entry in &attrs.entries {
-            let key = entry.key.as_deref().unwrap_or("");
-            match key {
-                "required" => field.is_required = true,
-                "optional" => field.is_optional = true,
-                "deprecated" => field.is_deprecated = true,
-                "key" => field.is_key = true,
-                "offset64" | "vector64" => {
-                    // The analyzer checks the other types, when it knows them.
-                    let ty = field.type_.as_ref();
-                    let ty = ty.filter(|ty| ty.base_type == Some(BaseType::BASE_TYPE_VECTOR));
-                    let element = ty.and_then(|ty| ty.unresolved_name.as_ref());
-                    let is_enum =
-                        |name: &String| self.declared.contains(&(self.full_name(name), true));
-                    if element.is_some_and(is_enum) {
-                        return Err(ParseError::UnexpectedContent {
-                            found: field.name.clone().unwrap_or_default(),
-                            context: "only vectors of scalars are allowed to be 64-bit."
-                                .to_string(),
-                        });
-                    }
-                }
-                // The fields of a struct are always in the order of the schema.
-                "id" if in_struct => {}
-                "id" => {
-                    let val_str =
-                        entry
-                            .value
-                            .as_deref()
-                            .ok_or_else(|| ParseError::UnexpectedContent {
-                                found: "id without value".into(),
-                                context: "id attribute requires a numeric value".into(),
-                            })?;
-                    let id: u32 = val_str.parse().map_err(|e: std::num::ParseIntError| {
-                        ParseError::InvalidInteger {
-                            value: val_str.into(),
-                            reason: e.to_string(),
-                        }
-                    })?;
-                    field.id = Some(id);
-                }
-                _ => {} // user-defined attributes: kept in attributes list
-            }
-        }
-        Ok(())
-    }
-
-    // -----------------------------------------------------------------------
-    // Type parsing
-    // -----------------------------------------------------------------------
-
-    #[allow(clippy::field_reassign_with_default)]
-    fn parse_type(&mut self) -> Result<schema::Type> {
-        let mut fb_type = schema::Type::default();
-        let type_start = self.peek().clone();
-        fb_type.span = Some(self.get_span(&type_start));
-
-        // Check for vector/array: [type] or [type:length]
-        if self.peek_kind() == TokenKind::LBracket {
-            self.advance(); // [
-            let element_type = self.parse_type()?;
-            if matches!(
-                element_type.base_type,
-                Some(BaseType::BASE_TYPE_VECTOR | BaseType::BASE_TYPE_ARRAY)
-            ) {
-                return Err(syntax_error(
-                    self.peek(),
-                    "nested vector types are not supported (wrap the inner one in a table)"
-                        .to_string(),
-                ));
-            }
-
-            if self.peek_kind() == TokenKind::Colon {
-                // Fixed-length array: [type:N]
-                self.advance(); // :
-                let len_tok = self.expect_kind(TokenKind::IntLit)?;
-                let len_text = &len_tok.text;
-                let fixed_len = parse_int_literal(len_text)?;
-                if fixed_len < 0 || fixed_len > u32::MAX as i64 {
-                    return Err(ParseError::InvalidInteger {
-                        value: len_text.to_string(),
-                        reason: format!(
-                            "fixed array length must be 0..{}, got {fixed_len}",
-                            u32::MAX
-                        ),
-                    });
-                }
-                fb_type.base_type = Some(BaseType::BASE_TYPE_ARRAY);
-                fb_type.fixed_length = Some(fixed_len as u32);
-            } else {
-                // Variable-length vector: [type]
-                fb_type.base_type = Some(BaseType::BASE_TYPE_VECTOR);
-            }
-
-            fb_type.element_type = element_type.base_type;
-            fb_type.element_size = element_type.base_size;
-            fb_type.unresolved_name = element_type.unresolved_name;
-            fb_type.base_size = Some(4); // uoffset_t
-
-            self.expect_kind(TokenKind::RBracket)?;
-            return Ok(fb_type);
-        }
-
-        // Scalar or user-defined type
-        if self.peek_kind() != TokenKind::Ident {
-            return Err(syntax_error(self.peek(), "illegal type syntax".to_string()));
-        }
-        let tok = self.expect_ident_any()?;
-        let type_text = tok.text.to_string();
-
-        // Check for dotted type name (e.g., Foo.Bar)
-        if self.peek_kind() == TokenKind::Dot {
-            let mut full_name = type_text;
-            while self.peek_kind() == TokenKind::Dot {
-                self.advance(); // .
-                let next = self.expect_ident_any()?;
-                full_name.push('.');
-                full_name.push_str(&next.text);
-            }
-            fb_type.base_type = Some(BaseType::BASE_TYPE_TABLE);
-            fb_type.base_size = Some(4);
-            fb_type.unresolved_name = Some(full_name);
-            return Ok(fb_type);
-        }
-
-        // Try scalar type
-        if let Some(bt) = lookup_base_type(&type_text) {
-            fb_type.base_type = Some(bt);
-            if let Some(size) = base_type_size(bt) {
-                fb_type.base_size = Some(size);
+        is_union: bool,
+    ) -> Result<(
+        schema::Type,
+        Option<schema::Attributes>,
+        Vec<schema::EnumVal>,
+    )> {
+        let underlying_type = if self.skip(b':')? {
+            self.type_()?
+        } else if is_union {
+            schema::Type {
+                base_type: Some(BaseType::BASE_TYPE_U_TYPE),
+                ..Default::default()
             }
         } else {
-            // User-defined type (single identifier)
-            fb_type.base_type = Some(BaseType::BASE_TYPE_TABLE);
-            fb_type.base_size = Some(4);
-            fb_type.unresolved_name = Some(type_text);
-        }
-
-        Ok(fb_type)
-    }
-
-    // -----------------------------------------------------------------------
-    // Default values
-    // -----------------------------------------------------------------------
-
-    fn parse_default_value(&mut self, field: &mut schema::Field) -> Result<()> {
-        // `[]` and string defaults share `default_string`, so the kind of the
-        // default has to be checked here, against the declared type.
-        let base_type = field.type_.as_ref().and_then(|t| t.base_type);
-        let mismatch = match (base_type, self.peek_kind()) {
-            (Some(BaseType::BASE_TYPE_VECTOR), TokenKind::LBracket) => None,
-            (Some(BaseType::BASE_TYPE_VECTOR), _) => {
-                Some("type mismatch, a vector default must be []".to_string())
-            }
-            (Some(BaseType::BASE_TYPE_STRING), TokenKind::StringLit) => None,
-            (Some(BaseType::BASE_TYPE_STRING), _) if self.peek_text() == "null" => None,
-            (Some(BaseType::BASE_TYPE_STRING), TokenKind::LBracket) => {
-                Some("Cannot assign token starting with '[' to value of <string> type.".to_string())
-            }
-            (Some(BaseType::BASE_TYPE_STRING), _) => {
-                Some(expectation("string constant", self.peek()))
-            }
-            (_, TokenKind::LBracket) => Some("only a vector can have the default []".to_string()),
-            _ => None,
+            return Err(self.error(
+                "must specify the underlying integer type for this enum (e.g. ': short', which \
+                 was the default).",
+            ));
         };
-        if let Some(reason) = mismatch {
-            let name = field.name.as_deref().unwrap_or("<unknown>");
-            let context = format!("{reason} (field '{name}')");
-            return Err(syntax_error(self.peek(), context));
-        }
-
-        // Check for empty array default `[]`
-        if self.peek_kind() == TokenKind::LBracket {
-            self.advance(); // [
-            if self.peek_kind() == TokenKind::RBracket {
-                self.advance(); // ]
-                field.default_string = Some(String::new());
-                return Ok(());
-            }
-            // Non-empty array default
-            return Err(ParseError::UnexpectedContent {
-                found: format!("[{}...", self.peek_text()),
-                context: format!(
-                    "Expected `]`, only the default [] is supported for field '{}'",
-                    field.name.as_deref().unwrap_or("<unknown>")
-                ),
+        let attributes = self.metadata()?;
+        self.symbol(b'{')?;
+        let mut values = Vec::new();
+        // Like upstream, an enum always has a value.
+        if is_union || self.lexer.is(b'}') {
+            values.push(schema::EnumVal {
+                name: Some("NONE".to_string()),
+                ..Default::default()
             });
         }
-
-        // Check for object default `{}`
-        if self.peek_kind() == TokenKind::LBrace {
-            // Skip to matching `}`
-            self.advance(); // {
-            let mut depth = 1;
-            while depth > 0 && !self.at_eof() {
-                match self.peek_kind() {
-                    TokenKind::LBrace => {
-                        depth += 1;
-                        self.advance();
-                    }
-                    TokenKind::RBrace => {
-                        depth -= 1;
-                        self.advance();
-                    }
-                    _ => {
-                        self.advance();
-                    }
+        while !self.lexer.is(b'}') {
+            match self.enum_value(is_union) {
+                Ok(value) => values.push(value),
+                // Like upstream's `ParseEnum`, a bad underlying type fails before the values.
+                Err(ParseError::SyntaxError { .. })
+                    if is_non_integral_builtin(&underlying_type) =>
+                {
+                    let kind = if is_union { "union" } else { "enum" };
+                    return Err(self.error(format!("underlying {kind} type must be integral")));
                 }
+                Err(error) => return Err(error),
             }
-            return Err(ParseError::UnexpectedContent {
-                found: "{...}".to_string(),
-                context: format!(
-                    "non-empty array/object default values are not supported for field '{}'",
-                    field.name.as_deref().unwrap_or("<unknown>")
-                ),
-            });
-        }
-
-        // Sign prefix
-        let sign = match self.peek_kind() {
-            TokenKind::Plus => {
-                self.advance();
-                "+"
-            }
-            TokenKind::Minus => {
-                self.advance();
-                "-"
-            }
-            _ => "",
-        };
-
-        // String default
-        if self.peek_kind() == TokenKind::StringLit {
-            let tok = self.advance();
-            let text = unescape_string(&tok.text)?;
-            // A builtin scalar may be written as a string, such as "5". The
-            // default of an enum is a name, which is resolved later.
-            let builtin_scalar =
-                base_type.filter(|bt| bt.is_scalar() && !names_user_type(field.type_.as_ref()));
-            if let Some(bt) = builtin_scalar {
-                return set_scalar_default(field, bt, text.trim());
-            }
-            field.default_string = Some(text);
-            return Ok(());
-        }
-
-        // Integer literal
-        if self.peek_kind() == TokenKind::IntLit {
-            let tok = self.advance();
-            let text = format!("{}{}", sign, tok.text);
-            return set_integer_default(field, &text);
-        }
-
-        // Float literal
-        if self.peek_kind() == TokenKind::FloatLit {
-            let tok = self.advance();
-            let text = format!("{}{}", sign, tok.text);
-            if let Ok(f) = parse_float(&text) {
-                set_float_default(field, f, &text);
-                return Ok(());
+            if !self.skip(b',')? {
+                break;
             }
         }
-
-        // Identifier: true, false, nan, inf, infinity, enum value, null
-        if self.peek_kind() == TokenKind::Ident {
-            let tok = self.advance();
-            let text = format!("{}{}", sign, tok.text);
-
-            // The value of an enum may be called `false` or `nan`.
-            if !names_user_type(field.type_.as_ref()) {
-                if let "true" | "false" = text.as_str() {
-                    field.default_integer = Some(i64::from(text == "true"));
-                    return Ok(());
-                }
-                if let Ok(f) = parse_float(&text) {
-                    set_float_default(field, f, &text);
-                    return Ok(());
-                }
-            }
-
-            // null
-            if text == "null" {
-                field.is_optional = true;
-                return Ok(());
-            }
-
-            // Enum value reference (possibly dotted)
-            let mut ident = text;
-            while self.peek_kind() == TokenKind::Dot {
-                self.advance(); // .
-                let next = self.expect_ident_any()?;
-                ident.push('.');
-                ident.push_str(&next.text);
-            }
-            field.default_string = Some(ident);
-            return Ok(());
-        }
-
-        Ok(())
+        self.symbol(b'}')?;
+        Ok((underlying_type, attributes, values))
     }
 
-    // -----------------------------------------------------------------------
-    // Enum declaration
-    // -----------------------------------------------------------------------
-
-    #[allow(clippy::field_reassign_with_default)]
-    fn parse_enum_decl(&mut self, doc: Vec<Token<'src>>, span_token: &Token<'src>) -> Result<()> {
-        let mut enum_decl = schema::Enum::default();
-        enum_decl.span = Some(self.get_span(span_token));
-        enum_decl.documentation = Self::make_documentation(&doc);
-
-        self.expect_ident("enum")?;
-
-        let name = self.expect_ident_any()?.clone();
-        self.declare_type(&name, true)?;
-        enum_decl.name = Some(name.text.into_owned());
-
-        self.set_namespace(&mut enum_decl);
-
-        // Underlying type: `enum Foo : byte`
-        self.expect_kind(TokenKind::Colon)?;
-        let type_tok = self.expect_ident_any()?.clone();
-        let bt = lookup_base_type(&type_tok.text)
-            .ok_or_else(|| ParseError::UnknownBaseType(type_tok.text.to_string()))?;
-        if !bt.is_scalar()
-            || matches!(
-                bt,
-                BaseType::BASE_TYPE_BOOL | BaseType::BASE_TYPE_FLOAT | BaseType::BASE_TYPE_DOUBLE
-            )
+    fn qualified(&self, name: &str) -> String {
+        match self
+            .namespace
+            .as_ref()
+            .and_then(|ns| ns.namespace.as_deref())
         {
-            let context = "underlying enum type must be integral".to_string();
-            return Err(syntax_error(&type_tok, context));
+            Some(ns) if !ns.is_empty() => format!("{ns}.{name}"),
+            _ => name.to_string(),
         }
-        let mut underlying = schema::Type::default();
-        underlying.base_type = Some(bt);
-        enum_decl.underlying_type = Some(underlying);
-
-        // Optional metadata
-        enum_decl.attributes = self.parse_optional_metadata()?;
-
-        self.expect_kind(TokenKind::LBrace)?;
-
-        // Enum values: comma-separated
-        let mut first = true;
-        while self.peek_kind() != TokenKind::RBrace && !self.at_eof() {
-            if !first {
-                self.expect_kind(TokenKind::Comma)?;
-                // Allow trailing comma
-                if self.peek_kind() == TokenKind::RBrace {
-                    break;
-                }
-            }
-            first = false;
-
-            // Doc comments for value
-            let val_docs = self.doc_comments();
-            let val_span_token = if !val_docs.is_empty() {
-                val_docs[0].clone()
-            } else {
-                self.peek().clone()
-            };
-
-            let mut eval = schema::EnumVal::default();
-            eval.span = Some(self.get_span(&val_span_token));
-            eval.documentation = Self::make_documentation(&val_docs);
-
-            let key_tok = self.expect_ident_any()?;
-            eval.name = Some(key_tok.text.to_string());
-
-            // Optional value: `= N`
-            if self.peek_kind() == TokenKind::Eq {
-                self.advance(); // =
-                                // Handle sign
-                let sign = match self.peek_kind() {
-                    TokenKind::Minus => {
-                        self.advance();
-                        "-"
-                    }
-                    TokenKind::Plus => {
-                        self.advance();
-                        ""
-                    }
-                    _ => "",
-                };
-                let int_tok = self.expect_kind(TokenKind::IntLit)?;
-                let text = format!("{}{}", sign, int_tok.text);
-                let value = if bt == BaseType::BASE_TYPE_U_LONG {
-                    // Stored as the `i64` with the same bits, like a default.
-                    parse_wide_int(&text)
-                        .and_then(|value| u64::try_from(value).map_err(|_| ()))
-                        .map(|value| value as i64)
-                } else {
-                    parse_signed_int(&text)
-                };
-                let value = value.map_err(|()| ParseError::InvalidInteger {
-                    value: text.clone(),
-                    reason: format!("enum value does not fit {}", type_tok.text),
-                })?;
-                eval.value = Some(value);
-            }
-
-            // Optional metadata on enum value
-            eval.attributes = self.parse_optional_metadata()?;
-
-            enum_decl.values.push(eval);
-        }
-
-        self.expect_kind(TokenKind::RBrace)?;
-
-        if enum_decl.values.is_empty() {
-            // Like upstream, an enum always has a value.
-            let mut none = schema::EnumVal::default();
-            none.name = Some("NONE".to_string());
-            enum_decl.values.push(none);
-        }
-
-        self.schema.enums.push(enum_decl);
-        Ok(())
     }
 
-    // -----------------------------------------------------------------------
-    // Union declaration
-    // -----------------------------------------------------------------------
+    fn has_object(&self, name: &str) -> bool {
+        let current = self
+            .namespace
+            .as_ref()
+            .and_then(|ns| ns.namespace.as_deref());
+        self.schema.objects.iter().any(|object| {
+            object
+                .namespace
+                .as_ref()
+                .and_then(|ns| ns.namespace.as_deref())
+                == current
+                && object.name.as_deref() == Some(name)
+        })
+    }
 
-    #[allow(clippy::field_reassign_with_default)]
-    fn parse_union_decl(&mut self, doc: Vec<Token<'src>>, span_token: &Token<'src>) -> Result<()> {
-        let mut union_decl = schema::Enum::default();
-        union_decl.span = Some(self.get_span(span_token));
-        union_decl.is_union = true;
-        union_decl.documentation = Self::make_documentation(&doc);
+    fn has_enum(&self, name: &str) -> bool {
+        let current = self
+            .namespace
+            .as_ref()
+            .and_then(|ns| ns.namespace.as_deref());
+        self.schema.enums.iter().any(|enum_def| {
+            enum_def
+                .namespace
+                .as_ref()
+                .and_then(|ns| ns.namespace.as_deref())
+                == current
+                && enum_def.name.as_deref() == Some(name)
+        })
+    }
 
-        self.expect_ident("union")?;
-
-        let name = self.expect_ident_any()?.clone();
-        self.declare_type(&name, true)?;
-        union_decl.name = Some(name.text.into_owned());
-
-        self.set_namespace(&mut union_decl);
-
-        // Optional explicit underlying type: `union Foo : uint { ... }`
-        if self.peek_kind() == TokenKind::Colon {
-            self.advance(); // :
-            let type_tok = self.expect_ident_any()?;
-            let bt = lookup_base_type(&type_tok.text)
-                .ok_or_else(|| ParseError::UnknownBaseType(type_tok.text.to_string()))?;
-            let mut underlying = schema::Type::default();
-            // `ubyte` is what a union uses anyway.
-            underlying.base_type = Some(match bt {
-                BaseType::BASE_TYPE_U_BYTE => BaseType::BASE_TYPE_U_TYPE,
-                other => other,
-            });
-            union_decl.underlying_type = Some(underlying);
+    fn enum_value(&mut self, is_union: bool) -> Result<schema::EnumVal> {
+        let start = self.start();
+        let (name, union_type) = if is_union {
+            let name = self.full_identifier()?;
+            let union_type = if self.skip(b':')? {
+                self.type_()?
+            } else {
+                named_type(name.clone(), None)
+            };
+            (name, Some(union_type))
         } else {
-            // Default: UType (uint8 discriminator)
-            let mut utype = schema::Type::default();
-            utype.base_type = Some(BaseType::BASE_TYPE_U_TYPE);
-            union_decl.underlying_type = Some(utype);
-        }
-
-        // Optional metadata
-        union_decl.attributes = self.parse_optional_metadata()?;
-
-        self.expect_kind(TokenKind::LBrace)?;
-
-        // Add NONE sentinel at index 0
-        let mut none_val = schema::EnumVal::default();
-        none_val.name = Some("NONE".to_string());
-        none_val.value = Some(0);
-        union_decl.values.push(none_val);
-
-        // Union fields
-        let mut index = 1i64;
-        let mut first = true;
-        while self.peek_kind() != TokenKind::RBrace && !self.at_eof() {
-            if !first {
-                self.expect_kind(TokenKind::Comma)?;
-                if self.peek_kind() == TokenKind::RBrace {
-                    break;
-                }
-            }
-            first = false;
-
-            // Doc comments for variant
-            let var_docs = self.doc_comments();
-            let var_span_token = if !var_docs.is_empty() {
-                var_docs[0].clone()
-            } else {
-                self.peek().clone()
-            };
-
-            let mut eval = schema::EnumVal::default();
-            eval.span = Some(self.get_span(&var_span_token));
-            eval.documentation = Self::make_documentation(&var_docs);
-            eval.value = Some(index);
-
-            // Parse variant key (full_ident)
-            let key_text = self.parse_full_ident()?;
-            eval.name = Some(key_text.clone());
-
-            // Optional explicit type: `: Type`
-            if self.peek_kind() == TokenKind::Colon {
-                self.advance(); // :
-                let variant_type = self.parse_type()?;
-                eval.union_type = Some(variant_type);
-            } else {
-                // Positional: variant name IS the type name (no span)
-                let mut variant_type = schema::Type::default();
-                variant_type.base_type = Some(BaseType::BASE_TYPE_TABLE);
-                variant_type.base_size = Some(4);
-                variant_type.unresolved_name = Some(key_text);
-                eval.union_type = Some(variant_type);
-            }
-
-            // Optional explicit discriminant value: `= N`
-            if self.peek_kind() == TokenKind::Eq {
-                self.advance(); // =
-                let sign = match self.peek_kind() {
-                    TokenKind::Minus => {
-                        self.advance();
-                        "-"
-                    }
-                    TokenKind::Plus => {
-                        self.advance();
-                        ""
-                    }
-                    _ => "",
-                };
-                let int_tok = self.expect_kind(TokenKind::IntLit)?;
-                let text = format!("{}{}", sign, int_tok.text);
-                let value = parse_signed_int(&text).map_err(|_| ParseError::InvalidInteger {
-                    value: text.clone(),
-                    reason: "union discriminant must be an integer".into(),
-                })?;
-                eval.value = Some(value);
-                index = value; // Next auto-value follows this
-            }
-
-            // Optional metadata on union variant
-            eval.attributes = self.parse_optional_metadata()?;
-
-            union_decl.values.push(eval);
-            index = index.saturating_add(1);
-        }
-
-        self.expect_kind(TokenKind::RBrace)?;
-
-        self.schema.enums.push(union_decl);
-        Ok(())
-    }
-
-    // -----------------------------------------------------------------------
-    // Root type, file metadata, attribute declarations
-    // -----------------------------------------------------------------------
-
-    fn parse_root_decl(&mut self) -> Result<()> {
-        let span_token = self.peek().clone();
-        self.expect_ident("root_type")?;
-        self.state.root_type_name = Some(self.parse_full_ident()?);
-        self.state.root_type_span = Some(self.get_span(&span_token));
-        self.state.root_type_namespace =
-            self.namespace.as_ref().and_then(|ns| ns.namespace.clone());
-        self.expect_kind(TokenKind::Semicolon)?;
-        Ok(())
-    }
-
-    fn parse_file_extension(&mut self) -> Result<()> {
-        self.expect_ident("file_extension")?;
-        let tok = self.expect_kind(TokenKind::StringLit)?;
-        self.schema.file_ext = Some(unescape_string(&tok.text)?);
-        self.expect_kind(TokenKind::Semicolon)?;
-        Ok(())
-    }
-
-    fn parse_file_identifier(&mut self) -> Result<()> {
-        let span_token = self.peek().clone();
-        self.expect_ident("file_identifier")?;
-        let tok = self.expect_kind(TokenKind::StringLit)?;
-        self.schema.file_ident = Some(unescape_string(&tok.text)?);
-        self.state.file_ident_span = Some(self.get_span(&span_token));
-        self.expect_kind(TokenKind::Semicolon)?;
-        Ok(())
-    }
-
-    fn parse_attribute_decl(&mut self) -> Result<()> {
-        self.expect_ident("attribute")?;
-        let attr_name = self.parse_attribute_name()?;
-        self.expect_kind(TokenKind::Semicolon)?;
-        self.state.declared_attributes.push(attr_name);
-        Ok(())
-    }
-
-    /// The name of an attribute: an identifier or a string.
-    fn parse_attribute_name(&mut self) -> Result<String> {
-        if self.peek_kind() == TokenKind::StringLit {
-            return unescape_string(&self.advance().text);
-        }
-        Ok(self.expect_ident_any()?.text.to_string())
+            (self.identifier()?, None)
+        };
+        let unresolved_value = if self.skip(b'=')? {
+            let text = self.lexer.text();
+            self.lexer.expect(Token::Integer)?;
+            Some(text)
+        } else {
+            None
+        };
+        Ok(schema::EnumVal {
+            name: Some(name),
+            unresolved_value,
+            union_type,
+            attributes: self.metadata()?,
+            documentation: start.documentation,
+            span: Some(start.span),
+            ..Default::default()
+        })
     }
 
     // -----------------------------------------------------------------------
     // RPC service
     // -----------------------------------------------------------------------
 
-    #[allow(clippy::field_reassign_with_default)]
-    fn parse_rpc_decl(&mut self, doc: Vec<Token<'src>>, span_token: &Token<'src>) -> Result<()> {
-        let mut service = schema::Service::default();
-        service.span = Some(self.get_span(span_token));
-        service.documentation = Self::make_documentation(&doc);
-
-        self.expect_ident("rpc_service")?;
-
-        let name_tok = self.expect_ident_any()?;
-        service.name = Some(name_tok.text.to_string());
-
-        self.set_namespace(&mut service);
-        service.attributes = self.parse_optional_metadata()?;
-
-        self.expect_kind(TokenKind::LBrace)?;
-
-        loop {
-            let method_docs = self.doc_comments();
-            // Upstream requires at least one method.
-            if self.peek_kind() == TokenKind::RBrace && !service.calls.is_empty() {
-                break;
-            }
-            let method_span_token = if !method_docs.is_empty() {
-                method_docs[0].clone()
-            } else {
-                self.peek().clone()
-            };
-            service
-                .calls
-                .push(self.parse_rpc_method(method_docs, &method_span_token)?);
+    fn service(&mut self) -> Result<()> {
+        let start = self.start();
+        self.lexer.next()?;
+        let name = self.identifier()?;
+        let attributes = self.metadata()?;
+        self.symbol(b'{')?;
+        // There has to be at least one method.
+        let mut calls = vec![self.rpc_method()?];
+        while !self.lexer.is(b'}') {
+            calls.push(self.rpc_method()?);
         }
+        self.symbol(b'}')?;
 
-        self.expect_kind(TokenKind::RBrace)?;
-
-        self.schema.services.push(service);
+        let declaration = Declaration::Service(self.schema.services.len());
+        self.state.declarations.push(declaration);
+        self.schema.services.push(schema::Service {
+            name: Some(name),
+            calls,
+            attributes,
+            documentation: start.documentation,
+            namespace: self.namespace.clone(),
+            span: Some(start.span),
+            ..Default::default()
+        });
         Ok(())
     }
 
-    #[allow(clippy::field_reassign_with_default)]
-    fn parse_rpc_method(
-        &mut self,
-        doc: Vec<Token<'src>>,
-        span_token: &Token<'src>,
-    ) -> Result<schema::RpcCall> {
-        let mut call = schema::RpcCall::default();
-        call.span = Some(self.get_span(span_token));
-        call.documentation = Self::make_documentation(&doc);
-
-        let name_tok = self.expect_ident_any()?;
-        call.name = Some(name_tok.text.to_string());
-
-        self.expect_kind(TokenKind::LParen)?;
-        let mut req = schema::Object::default();
-        req.name = Some(self.parse_full_ident()?);
-        call.request = Some(req);
-        self.expect_kind(TokenKind::RParen)?;
-
-        self.expect_kind(TokenKind::Colon)?;
-
-        let mut resp = schema::Object::default();
-        resp.name = Some(self.parse_full_ident()?);
-        call.response = Some(resp);
-
-        call.attributes = self.parse_optional_metadata()?;
-
-        self.expect_kind(TokenKind::Semicolon)?;
-
-        Ok(call)
+    fn rpc_method(&mut self) -> Result<schema::RpcCall> {
+        let start = self.start();
+        let name = self.identifier()?;
+        self.symbol(b'(')?;
+        let request = self.full_identifier()?;
+        self.symbol(b')')?;
+        self.symbol(b':')?;
+        let response = self.full_identifier()?;
+        let attributes = self.metadata()?;
+        self.symbol(b';')?;
+        let table = |name| schema::Object {
+            name: Some(name),
+            ..Default::default()
+        };
+        Ok(schema::RpcCall {
+            name: Some(name),
+            request: Some(table(request)),
+            response: Some(table(response)),
+            attributes,
+            documentation: start.documentation,
+            span: Some(start.span),
+            ..Default::default()
+        })
     }
 
     // -----------------------------------------------------------------------
     // Metadata (attributes in parentheses)
     // -----------------------------------------------------------------------
 
-    #[allow(clippy::field_reassign_with_default)]
-    fn parse_optional_metadata(&mut self) -> Result<Option<schema::Attributes>> {
-        if self.peek_kind() != TokenKind::LParen {
+    fn metadata(&mut self) -> Result<Option<schema::Attributes>> {
+        if !self.skip(b'(')? {
             return Ok(None);
         }
-        self.advance(); // (
-
-        let mut attrs = schema::Attributes::default();
-        let mut first = true;
-        while self.peek_kind() != TokenKind::RParen && !self.at_eof() {
-            if !first {
-                self.expect_kind(TokenKind::Comma)?;
+        let mut attributes = schema::Attributes::default();
+        loop {
+            if !matches!(self.lexer.token, Token::Identifier | Token::String) {
+                return Err(self.error(format!(
+                    "attribute name must be either identifier or string: {}",
+                    self.lexer.borrowed_text()
+                )));
             }
-            first = false;
-
-            let key = self.parse_attribute_name()?;
-
-            let value = if self.peek_kind() == TokenKind::Colon {
-                self.advance(); // :
-                Some(self.parse_single_value_text()?)
+            let key = self.lexer.text();
+            self.lexer.next()?;
+            let value = if self.skip(b':')? {
+                Some(self.attribute_value()?)
             } else {
                 None
             };
-
-            let mut entry = schema::KeyValue::default();
-            entry.key = Some(key);
-            entry.value = value;
-            attrs.entries.push(entry);
+            attributes.entries.push(schema::KeyValue {
+                key: Some(key),
+                value,
+            });
+            if self.skip(b')')? {
+                return Ok(Some(attributes));
+            }
+            self.symbol(b',')?;
         }
-
-        self.expect_kind(TokenKind::RParen)?;
-
-        Ok(Some(attrs))
     }
 
     /// Parse the value of an attribute. A string keeps its quotes, but not its
     /// escapes; see [`schema::unquoted`].
-    fn parse_single_value_text(&mut self) -> Result<String> {
-        // Sign prefix
-        let sign = match self.peek_kind() {
-            TokenKind::Plus => {
-                self.advance();
-                "+"
+    fn attribute_value(&mut self) -> Result<String> {
+        let value = match self.lexer.token {
+            Token::String => format!("\"{}\"", self.lexer.borrowed_text()),
+            // Like upstream, `0x10` is written as `16`, and `007` as `7`.
+            Token::Integer => integer_of(&self.lexer.borrowed_text(), BaseType::BASE_TYPE_INT)
+                .map_err(|message| self.error(message))?
+                .to_string(),
+            Token::Float | Token::Identifier | Token::Symbol(_) | Token::Eof => {
+                return Err(self.error(format!(
+                    "Cannot assign token starting with '{}' to value of <> type.",
+                    self.lexer.describe()
+                )))
             }
-            TokenKind::Minus => {
-                self.advance();
-                "-"
-            }
-            _ => "",
         };
-
-        match self.peek_kind() {
-            TokenKind::IntLit => {
-                // Like upstream, `0x10` is written as `16`, and `007` as `7`.
-                let value = parse_int_literal(&self.advance().text)?;
-                let value = if sign == "-" { -value } else { value };
-                Ok(value.to_string())
-            }
-            TokenKind::FloatLit => Ok(format!("{sign}{}", self.advance().text)),
-            TokenKind::StringLit => {
-                let tok = self.advance();
-                Ok(format!("\"{}\"", unescape_string(&tok.text)?))
-            }
-            TokenKind::Ident => {
-                let tok = self.advance();
-                let mut text = format!("{}{}", sign, tok.text);
-                // Handle dotted identifiers
-                while self.peek_kind() == TokenKind::Dot {
-                    self.advance(); // .
-                    let next = self.expect_ident_any()?;
-                    text.push('.');
-                    text.push_str(&next.text);
-                }
-                Ok(text)
-            }
-            _ => {
-                let tok = self.peek();
-                Err(syntax_error(
-                    tok,
-                    format!("expected value, found '{}'", tok.text),
-                ))
-            }
-        }
+        self.lexer.next()?;
+        Ok(value)
     }
 }
 
-// ---------------------------------------------------------------------------
-// Trait for setting namespace on different schema types
-// ---------------------------------------------------------------------------
-
-trait HasNamespace {
-    fn set_namespace(&mut self, ns: schema::Namespace);
+/// Whether a resolved builtin type cannot underlie an enum or union.
+fn is_non_integral_builtin(ty: &schema::Type) -> bool {
+    if ty.unresolved_name.is_some() {
+        return false;
+    }
+    let base_type = ty.base_type.unwrap_or(BaseType::BASE_TYPE_NONE);
+    !base_type.is_scalar()
+        || matches!(
+            base_type,
+            BaseType::BASE_TYPE_BOOL | BaseType::BASE_TYPE_FLOAT | BaseType::BASE_TYPE_DOUBLE
+        )
 }
 
-impl HasNamespace for schema::Object {
-    fn set_namespace(&mut self, ns: schema::Namespace) {
-        self.namespace = Some(ns);
+/// The type called `name`, which counts as a table until it is resolved.
+fn named_type(name: String, span: Option<schema::Span>) -> schema::Type {
+    schema::Type {
+        base_type: Some(BaseType::BASE_TYPE_TABLE),
+        base_size: Some(4),
+        unresolved_name: Some(name),
+        span,
+        ..Default::default()
     }
 }
-
-impl HasNamespace for schema::Enum {
-    fn set_namespace(&mut self, ns: schema::Namespace) {
-        self.namespace = Some(ns);
-    }
-}
-
-impl HasNamespace for schema::Service {
-    fn set_namespace(&mut self, ns: schema::Namespace) {
-        self.namespace = Some(ns);
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Free functions: numeric parsing, string unescaping
-// ---------------------------------------------------------------------------
-
-/// Parse an integer literal (decimal or hex), unsigned.
-fn parse_int_literal(s: &str) -> Result<i64> {
-    let s = s.trim();
-    if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
-        i64::from_str_radix(hex, 16).map_err(|e| ParseError::InvalidInteger {
-            value: s.into(),
-            reason: e.to_string(),
-        })
-    } else {
-        s.parse::<i64>().map_err(|e| ParseError::InvalidInteger {
-            value: s.into(),
-            reason: e.to_string(),
-        })
-    }
-}
-
-/// Parse an optionally signed decimal or hexadecimal integer that fits `i64`.
-fn parse_signed_int(s: &str) -> std::result::Result<i64, ()> {
-    i64::try_from(parse_wide_int(s)?).map_err(|_| ())
-}
-
-/// Like [`parse_signed_int`], but also covers the whole `u64` range.
-fn parse_wide_int(s: &str) -> std::result::Result<i128, ()> {
-    let s = s.trim();
-    let (negative, digits) = match s.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, s.strip_prefix('+').unwrap_or(s)),
-    };
-    let magnitude = match digits
-        .strip_prefix("0x")
-        .or_else(|| digits.strip_prefix("0X"))
-    {
-        Some(hex) => u64::from_str_radix(hex, 16),
-        None => digits.parse::<u64>(),
-    }
-    .map_err(|_| ())?;
-    let value = i128::from(magnitude);
-    Ok(if negative { -value } else { value })
-}
-
-fn names_user_type(ty: Option<&schema::Type>) -> bool {
-    ty.is_some_and(|t| t.unresolved_name.is_some())
-}
-
-/// Store a bool or a number of type `base_type` as the default of `field`.
-fn set_scalar_default(field: &mut schema::Field, base_type: BaseType, text: &str) -> Result<()> {
-    match (base_type, text) {
-        (BaseType::BASE_TYPE_BOOL, "true") => field.default_integer = Some(1),
-        (BaseType::BASE_TYPE_BOOL, "false") => field.default_integer = Some(0),
-        _ => set_integer_default(field, text)?,
-    }
-    Ok(())
-}
-
-/// Store the default of a float field, together with its text in the schema.
-/// A text without a fraction or exponent gets `.0`, as in upstream `flatc`.
-fn set_float_default(field: &mut schema::Field, value: f64, text: &str) {
-    let is_number = !text
-        .trim_start_matches([' ', '+', '-'])
-        .starts_with(|c: char| c.is_ascii_alphabetic() || c == '_');
-    let suffix = if is_number && !text.contains(['.', 'e', 'E', 'p', 'P']) {
-        ".0"
-    } else {
-        ""
-    };
-    field.default_real = Some(value);
-    field.default_float_text = Some(format!("{text}{suffix}"));
-}
-
-/// Store an integer literal as the default of `field`.
-fn set_integer_default(field: &mut schema::Field, text: &str) -> Result<()> {
-    let base_type = field.type_.as_ref().and_then(|t| t.base_type);
-    let invalid = |reason: &str| ParseError::InvalidInteger {
-        value: text.to_string(),
-        reason: format!(
-            "default of field '{}' {reason}",
-            field.name.as_deref().unwrap_or("<unknown>")
-        ),
-    };
-    match base_type {
-        Some(BaseType::BASE_TYPE_FLOAT | BaseType::BASE_TYPE_DOUBLE) => {
-            // `f64` does not parse hexadecimal; those go through the integer.
-            let value = parse_float(text)
-                .or_else(|()| parse_wide_int(text).map(|value| value as f64))
-                .map_err(|()| invalid("is not a number"))?;
-            set_float_default(field, value, text);
-        }
-        Some(BaseType::BASE_TYPE_U_LONG) => {
-            let value = parse_wide_int(text)
-                .ok()
-                .and_then(|value| u64::try_from(value).ok())
-                .ok_or_else(|| invalid("does not fit a ulong"))?;
-            field.default_integer = Some(value as i64);
-        }
-        _ => {
-            let value = parse_signed_int(text).map_err(|_| invalid("does not fit a long"))?;
-            field.default_integer = Some(value);
-        }
-    }
-    Ok(())
-}
-
-/// Parse a float literal including special values (nan, inf, infinity).
-fn parse_float(s: &str) -> std::result::Result<f64, ()> {
-    let s = s.trim();
-    match s {
-        "nan" => Ok(f64::NAN),
-        "inf" | "infinity" => Ok(f64::INFINITY),
-        "-inf" | "-infinity" => Ok(f64::NEG_INFINITY),
-        "+inf" | "+infinity" => Ok(f64::INFINITY),
-        _ => s.parse::<f64>().map_err(|_| ()),
-    }
-}
-
-/// Unescape a string literal's contents (between the quotes).
-fn unescape_string(s: &str) -> Result<String> {
-    // `\x` gives a byte, so that the characters are only known at the end.
-    let mut result = Vec::with_capacity(s.len());
-    let mut chars = s.chars();
-
-    while let Some(c) = chars.next() {
-        if c != '\\' {
-            push_char(&mut result, c);
-            continue;
-        }
-
-        match chars.next() {
-            Some('n') => result.push(b'\n'),
-            Some('t') => result.push(b'\t'),
-            Some('r') => result.push(b'\r'),
-            Some('b') => result.push(0x08),
-            Some('f') => result.push(0x0c),
-            Some(c @ ('\\' | '"' | '\'' | '/')) => push_char(&mut result, c),
-            Some(d @ '0'..='7') => {
-                // Octal escape: 1-3 octal digits
-                let mut octal = String::from(d);
-                while octal.len() < 3 {
-                    match chars.clone().next() {
-                        Some(c @ '0'..='7') => {
-                            octal.push(c);
-                            chars.next();
-                        }
-                        _ => break,
-                    }
-                }
-                let code = u32::from_str_radix(&octal, 8)
-                    .map_err(|_| ParseError::InvalidEscape(format!("\\{octal}")))?;
-                push_code_point(&mut result, code, "\\", &octal)?;
-            }
-            Some('x') => {
-                let (code, _) = hex_escape(&mut chars, 'x', 2)?;
-                // Two digits are at most 0xff.
-                result.push(code as u8);
-            }
-            Some('u') => {
-                let (code, hex) = hex_escape(&mut chars, 'u', 4)?;
-                if !(0xd800..0xdc00).contains(&code) {
-                    push_code_point(&mut result, code, "\\u", &hex)?;
-                    continue;
-                }
-                // The first half of a surrogate pair.
-                let unpaired = || ParseError::InvalidEscape(format!("\\u{hex} is unpaired"));
-                if (chars.next(), chars.next()) != (Some('\\'), Some('u')) {
-                    return Err(unpaired());
-                }
-                let (low, _) = hex_escape(&mut chars, 'u', 4)?;
-                if !(0xdc00..0xe000).contains(&low) {
-                    return Err(unpaired());
-                }
-                let code = 0x10000 + ((code & 0x3ff) << 10) + (low & 0x3ff);
-                push_code_point(&mut result, code, "\\u", &hex)?;
-            }
-            Some('U') => {
-                let (code, hex) = hex_escape(&mut chars, 'U', 8)?;
-                push_code_point(&mut result, code, "\\U", &hex)?;
-            }
-            Some(other) => {
-                return Err(ParseError::InvalidEscape(format!("\\{other}")));
-            }
-            None => {
-                return Err(ParseError::InvalidEscape("trailing backslash".into()));
-            }
-        }
-    }
-
-    String::from_utf8(result).map_err(|_| ParseError::InvalidEscape(format!("no UTF-8 in \"{s}\"")))
-}
-
-fn push_char(result: &mut Vec<u8>, c: char) {
-    result.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
-}
-
-fn push_code_point(result: &mut Vec<u8>, code: u32, prefix: &str, digits: &str) -> Result<()> {
-    let c = char::from_u32(code)
-        .ok_or_else(|| ParseError::InvalidEscape(format!("{prefix}{digits}")))?;
-    push_char(result, c);
-    Ok(())
-}
-
-/// The number after `\x`, `\u` or `\U`, and its text.
-fn hex_escape(chars: &mut std::str::Chars<'_>, kind: char, digits: usize) -> Result<(u32, String)> {
-    let hex: String = chars.by_ref().take(digits).collect();
-    if hex.len() != digits || !hex.bytes().all(|digit| digit.is_ascii_hexdigit()) {
-        return Err(ParseError::InvalidEscape(format!("\\{kind}{hex}")));
-    }
-    let code = u32::from_str_radix(&hex, 16)
-        .map_err(|_| ParseError::InvalidEscape(format!("\\{kind}{hex}")))?;
-    Ok((code, hex))
-}
-
-// ---------------------------------------------------------------------------
-// Unit tests
-// ---------------------------------------------------------------------------
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn test_parse_int_literal_decimal() {
-        assert_eq!(parse_int_literal("42").unwrap(), 42);
-        assert_eq!(parse_int_literal("0").unwrap(), 0);
-        assert_eq!(parse_int_literal("123456").unwrap(), 123456);
+    fn error(source: &str) -> String {
+        let result = FbsParser::new(source).parse();
+        result.err().map_or_else(String::new, |e| e.to_string())
     }
 
     #[test]
-    fn test_parse_int_literal_hex() {
-        assert_eq!(parse_int_literal("0xFF").unwrap(), 255);
-        assert_eq!(parse_int_literal("0XFF").unwrap(), 255);
-        assert_eq!(parse_int_literal("0xF").unwrap(), 15);
-        assert_eq!(parse_int_literal("0x0").unwrap(), 0);
-    }
-
-    #[test]
-    fn test_parse_signed_int() {
-        assert_eq!(parse_signed_int("42"), Ok(42));
-        assert_eq!(parse_signed_int("-1"), Ok(-1));
-        assert_eq!(parse_signed_int("+5"), Ok(5));
-        assert_eq!(parse_signed_int("-0xFF"), Ok(-255));
-        assert!(parse_signed_int("abc").is_err());
-    }
-
-    #[test]
-    #[allow(clippy::approx_constant)]
-    fn test_parse_float() {
-        assert_eq!(parse_float("3.14"), Ok(3.14_f64));
-        assert_eq!(parse_float("1e10"), Ok(1e10));
-        assert!(parse_float("nan").unwrap().is_nan());
-        assert_eq!(parse_float("inf"), Ok(f64::INFINITY));
-        assert_eq!(parse_float("-inf"), Ok(f64::NEG_INFINITY));
-        assert_eq!(parse_float("infinity"), Ok(f64::INFINITY));
-        assert_eq!(parse_float("+inf"), Ok(f64::INFINITY));
-    }
-
-    #[test]
-    fn test_unescape_string_basic() {
-        assert_eq!(unescape_string("hello").unwrap(), "hello");
-        assert_eq!(unescape_string("").unwrap(), "");
-    }
-
-    #[test]
-    fn test_unescape_string_escapes() {
-        assert_eq!(unescape_string("a\\nb").unwrap(), "a\nb");
-        assert_eq!(unescape_string("a\\tb").unwrap(), "a\tb");
-        assert_eq!(unescape_string("a\\rb").unwrap(), "a\rb");
-        assert_eq!(unescape_string("a\\\\b").unwrap(), "a\\b");
-        assert_eq!(unescape_string("a\\\"b").unwrap(), "a\"b");
-        assert_eq!(unescape_string("a\\0b").unwrap(), "a\0b");
-    }
-
-    #[test]
-    fn every_escape_of_upstream_is_known() {
+    fn malformed_declarations_are_errors() {
         // Arrange
-        let text = r#"\b\f\'\/\xC3\xA9\u00e9\ud83d\ude00"#;
-
-        // Act
-        let result = unescape_string(text);
-
-        // Assert
-        assert_eq!(result.unwrap(), "\u{8}\u{c}'/\u{e9}\u{e9}\u{1f600}");
-    }
-
-    #[test]
-    fn halves_of_characters_are_an_error() {
-        // Arrange
-        let texts = [
-            r"\ud83d",
-            r"\ud83dx",
-            r"\ud83d\n",
-            r"\ud83d\ud83d",
-            r"\ude00",
-            r"\xC3",
-            r"\x4",
-            r"\u12",
+        let cases = [
+            ("", "input file is empty"),
+            ("// nothing", "input file is empty"),
+            (
+                "table T { a:int; } include \"b.fbs\";",
+                "includes must come",
+            ),
+            (
+                "attribute a; native_include \"b.h\";",
+                "declaration expected",
+            ),
+            ("table T { a:int (); }", "attribute name must be"),
+            ("table T { a:int (id:0,); }", "attribute name must be"),
+            (
+                "table T { a:int (id:x); }",
+                "Cannot assign token starting with 'x'",
+            ),
+            ("table T { a:int (id:1.5); }", "Cannot assign token"),
+            ("table T { a:int (id:2147483648); }", "does not fit"),
+            ("table T { a:[[int]]; }", "nested vector types"),
+            ("struct T { a:[int:0]; }", "must be positive"),
+            ("struct T { a:[int:65536]; }", "must be positive"),
+            ("struct T { a:[int:N]; }", "must be an integer value"),
+            (
+                "table T { a:int = {}; }",
+                "Cannot assign token starting with '{'",
+            ),
+            ("table T { a:[int] = [1]; }", "Expected `]`"),
+            ("table T { a:int = - 1; }", "invalid number"),
+            (
+                "table T { a:int; /// late\n b:int; }",
+                "on a line on its own",
+            ),
+            ("enum E { A }", "must specify the underlying integer type"),
+            ("enum X:byte { Y } enum X {", "enum already exists: X"),
+            (
+                "enum X:bool { Y = true }",
+                "underlying enum type must be integral",
+            ),
+            ("table X { Y:int; } table X {", "datatype already exists: X"),
+            ("enum E:byte { A = B }", "expecting: integer constant"),
+            ("rpc_service S { }", "expecting: identifier"),
+            ("file_identifier \"ABC\";", "must be exactly 4"),
+            ("namespace a.;", "expecting: identifier"),
+            ("table T { a:string = \"\\0\"; }", "unknown escape code"),
         ];
 
-        for text in texts {
+        for (source, expected) in cases {
             // Act
-            let result = unescape_string(text);
+            let error = error(source);
 
             // Assert
-            assert!(result.is_err(), "{text}");
+            assert!(error.contains(expected), "{source}: {error}");
         }
+    }
+
+    #[test]
+    fn calls_can_only_be_nested_so_deep() {
+        // Arrange
+        let nested = |depth| {
+            let (open, close) = ("sin(".repeat(depth), ")".repeat(depth));
+            format!("table T {{ a:float = {open}1{close}; }}")
+        };
+
+        // Act
+        let errors = [error(&nested(MAX_DEPTH)), error(&nested(MAX_DEPTH + 1))];
+
+        // Assert
+        assert_eq!(errors[0], "");
+        assert!(errors[1].contains("maximum parsing depth"), "{}", errors[1]);
     }
 
     #[test]
@@ -1564,36 +933,22 @@ mod tests {
 
         // Assert
         let schema = output.unwrap().schema;
-        let defaults: Vec<_> = schema.objects[0]
-            .fields
-            .iter()
-            .map(|field| field.default_string.as_deref())
-            .collect();
-        assert_eq!(defaults, [Some("it's \"a\""), Some("it's \"a\"")]);
+        let fields = schema.objects[0].fields.iter();
+        let defaults = fields.filter_map(|field| field.unresolved_default.as_ref());
+        let texts: Vec<_> = defaults.map(|default| default.text.as_str()).collect();
+        assert_eq!(texts, ["it's \"a\"", "it's \"a\""]);
     }
 
     #[test]
-    fn test_unescape_string_hex() {
-        assert_eq!(unescape_string("\\x41").unwrap(), "A");
-        assert_eq!(unescape_string("\\x61").unwrap(), "a");
-    }
+    fn json_can_follow_the_declarations() {
+        // Arrange
+        let source = "table A { x:int; } root_type A; { x: 1 }";
 
-    #[test]
-    fn test_unescape_string_unicode() {
-        assert_eq!(unescape_string("\\u0041").unwrap(), "A");
-        assert_eq!(unescape_string("\\U00000041").unwrap(), "A");
-    }
+        // Act
+        let output = FbsParser::new(source).parse().unwrap();
 
-    #[test]
-    fn test_unescape_string_octal() {
-        assert_eq!(unescape_string("\\0").unwrap(), "\0");
-        assert_eq!(unescape_string("\\101").unwrap(), "A");
-        assert_eq!(unescape_string("\\077").unwrap(), "?");
-        assert_eq!(unescape_string("\\0x").unwrap(), "\0x");
-    }
-
-    #[test]
-    fn test_unescape_string_invalid() {
-        assert!(unescape_string("\\q").is_err());
+        // Assert
+        assert_eq!(output.state.json_start, Some(32));
+        assert_eq!(output.schema.objects.len(), 1);
     }
 }

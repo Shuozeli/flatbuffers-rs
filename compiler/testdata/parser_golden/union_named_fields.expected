@@ -54,12 +54,10 @@
       "name": "Character",
       "values": [
         {
-          "name": "NONE",
-          "value": 0
+          "name": "NONE"
         },
         {
           "name": "MuLan",
-          "value": 1,
           "union_type": {
             "base_type": "BASE_TYPE_TABLE",
             "base_size": 4,
@@ -76,7 +74,6 @@
         },
         {
           "name": "Belle",
-          "value": 2,
           "union_type": {
             "base_type": "BASE_TYPE_TABLE",
             "base_size": 4,

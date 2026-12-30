@@ -14,7 +14,8 @@ pub fn json_to_flexbuffer(
     strict: bool,
     allow_non_utf8: bool,
 ) -> Result<Vec<u8>, FlexBufferError> {
-    let mut lexer = Lexer::new(source, allow_non_utf8).map_err(FlexBufferError::Json)?;
+    let mut lexer =
+        Lexer::new(source, allow_non_utf8).map_err(|error| FlexBufferError::Json(error.into()))?;
     parse_value(&mut lexer, strict)
 }
 
@@ -39,7 +40,8 @@ pub fn read_json(
     allow_non_utf8: bool,
     builder: &mut impl JsonBuilder,
 ) -> Result<(), FlexBufferError> {
-    let mut lexer = Lexer::new(source, allow_non_utf8).map_err(FlexBufferError::Json)?;
+    let mut lexer =
+        Lexer::new(source, allow_non_utf8).map_err(|error| FlexBufferError::Json(error.into()))?;
     let mut parser = Parser {
         lexer: &mut lexer,
         strict,
@@ -161,7 +163,9 @@ impl<B: JsonBuilder> Parser<'_, '_, B> {
     }
 
     fn next(&mut self) -> Result<(), FlexBufferError> {
-        self.lexer.next().map_err(FlexBufferError::Json)
+        self.lexer
+            .next()
+            .map_err(|error| FlexBufferError::Json(error.into()))
     }
 
     fn word(&mut self, add: impl FnOnce(&mut B)) -> Result<(), FlexBufferError> {
@@ -196,7 +200,9 @@ impl<B: JsonBuilder> Parser<'_, '_, B> {
     }
 
     fn expect(&mut self, token: Token) -> Result<(), FlexBufferError> {
-        self.lexer.expect(token).map_err(FlexBufferError::Json)
+        self.lexer
+            .expect(token)
+            .map_err(|error| FlexBufferError::Json(error.into()))
     }
 
     /// Read elements that are separated by commas, from the opening symbol up

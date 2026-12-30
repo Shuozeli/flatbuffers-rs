@@ -90,7 +90,7 @@ fn mark_source<'s>(source: &'s [u8], options: &JsonTextOptions) -> Result<Cow<'s
             let mut value = lexer.clone();
             let converted = value
                 .next()
-                .map_err(FlexBufferError::Json)
+                .map_err(|error| FlexBufferError::Json(error.into()))
                 .and_then(|()| parse_value(&mut value, options.strict));
             let converted = match converted {
                 Ok(buffer) => mark_bytes(&buffer),

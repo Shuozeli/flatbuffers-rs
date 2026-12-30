@@ -13,7 +13,6 @@
               "col": 20
             }
           },
-          "deprecated": true,
           "attributes": {
             "entries": [
               {
@@ -36,7 +35,6 @@
               "col": 18
             }
           },
-          "required": true,
           "attributes": {
             "entries": [
               {
@@ -59,7 +57,6 @@
               "col": 13
             }
           },
-          "key": true,
           "attributes": {
             "entries": [
               {
@@ -82,7 +79,6 @@
               "col": 18
             }
           },
-          "optional": true,
           "attributes": {
             "entries": [
               {
@@ -105,7 +101,6 @@
               "col": 12
             }
           },
-          "id": 1,
           "attributes": {
             "entries": [
               {
@@ -129,10 +124,6 @@
               "col": 9
             }
           },
-          "id": 3,
-          "deprecated": true,
-          "required": true,
-          "key": true,
           "attributes": {
             "entries": [
               {

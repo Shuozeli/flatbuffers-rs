@@ -5,7 +5,7 @@
       "values": [
         {
           "name": "Active",
-          "value": 0,
+          "unresolved_value": "0",
           "attributes": {
             "entries": [
               {
@@ -43,7 +43,12 @@
         }
       ],
       "underlying_type": {
-        "base_type": "BASE_TYPE_BYTE"
+        "base_type": "BASE_TYPE_BYTE",
+        "base_size": 1,
+        "span": {
+          "line": 3,
+          "col": 15
+        }
       },
       "span": {
         "line": 3,

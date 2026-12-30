@@ -1,4 +1,4 @@
-<!-- agent-updated: 2026-12-30T05:40:00Z -->
+<!-- agent-updated: 2026-12-30T09:12:44Z -->
 # flatbuffers-rs
 
 A pure Rust implementation of the [FlatBuffers](https://flatbuffers.dev/) compiler (`flatc`).
@@ -70,7 +70,7 @@ rewrite an output whose contents are unchanged.
 
 ```toml
 [build-dependencies]
-flatc-rs-compiler = "0.2"
+flatc-rs-compiler = "0.3"
 ```
 
 ```rust

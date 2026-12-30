@@ -325,6 +325,7 @@ fn assert_modules_compile(schemas: &[&str], opts: &IdlOptions, test_name: &str) 
     let files: Vec<PathBuf> = schemas.iter().map(|name| upstream.join(name)).collect();
     let options = CompilerOptions {
         include_paths: vec![upstream.join("include_test")],
+        ignore_root_type: false,
     };
     let results = compile_inputs(&files, &options).unwrap();
     let inputs: Vec<_> = results.iter().map(|input| (&input.schema, opts)).collect();

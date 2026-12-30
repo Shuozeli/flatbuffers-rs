@@ -34,6 +34,8 @@ pub mod flexbuffers;
 #[cfg(feature = "compiler")]
 mod idl_lexer;
 #[cfg(feature = "compiler")]
+mod idl_number;
+#[cfg(feature = "compiler")]
 pub mod json;
 #[cfg(feature = "compiler")]
 pub mod lint;
@@ -64,6 +66,8 @@ pub mod proto;
     clippy::wrong_self_convention
 )]
 pub mod reflection;
+#[cfg(feature = "compiler")]
+mod resolver;
 #[cfg(feature = "runtime")]
 pub mod runtime;
 #[cfg(feature = "compiler")]
@@ -72,8 +76,6 @@ pub mod schema;
 pub mod session;
 #[cfg(feature = "compiler")]
 pub mod struct_layout;
-#[cfg(feature = "compiler")]
-pub mod type_index;
 
 #[cfg(feature = "compiler")]
 pub use analyzer::{analyze, check_private_leak};

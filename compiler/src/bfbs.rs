@@ -331,6 +331,7 @@ fn restore_union_types(objects: &mut [schema::Object], enums: &[schema::Enum]) {
         let Some(underlying) = underlying.and_then(|underlying| underlying.base_type) else {
             continue;
         };
+        let underlying = underlying.of_union_type_field();
         let size = underlying.scalar_byte_size() as u32;
         if is_union_type(ty.base_type) {
             ty.base_type = Some(underlying);
@@ -453,6 +454,7 @@ fn read_field(
 
     Ok(schema::Field {
         name: Some(field.name().to_string()),
+        unresolved_default: None,
         type_: Some(ty),
         id: Some(id as u32),
         offset: if parent_is_struct || offset != 0 {
@@ -485,6 +487,7 @@ fn read_field(
             None
         },
         is_offset_64: field.offset64(),
+        nested_table: None,
         span: None,
     })
 }
@@ -551,6 +554,7 @@ fn read_enum_val(
     Ok(schema::EnumVal {
         name: Some(ev.name().to_string()),
         value: Some(ev.value()),
+        unresolved_value: None,
         union_type,
         documentation: read_documentation(ev.documentation()),
         attributes: read_attributes(ev.attributes()),
@@ -767,6 +771,7 @@ mod tests {
                 documentation: None,
                 padding: None,
                 is_offset_64: false,
+                nested_table: None,
                 span: None,
             }],
             is_struct: false,

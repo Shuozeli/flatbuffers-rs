@@ -1,1 +1,1 @@
-ANALYZE ERROR: None: unresolved type 'Missing' in union Stuff variant Missing
+ANALYZE ERROR: testdata/golden/error_unresolved_union_variant.fbs:2:22: type referenced but not defined (check namespace): Missing

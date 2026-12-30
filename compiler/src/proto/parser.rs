@@ -368,7 +368,7 @@ impl<'s, 'a> FileParser<'s, 'a> {
         if self.lexer.token == Token::Eof {
             return self.error("unexpected end of file");
         }
-        self.lexer.next()
+        Ok(self.lexer.next()?)
     }
 
     fn accept(&mut self, symbol: u8) -> Parsed<bool> {
@@ -460,11 +460,11 @@ impl<'s, 'a> FileParser<'s, 'a> {
                 self.lexer.next()?;
                 self.lexer.expect_symbol(b'=')?;
                 self.lexer.expect(Token::String)?;
-                self.lexer.expect_symbol(b';')
+                Ok(self.lexer.expect_symbol(b';')?)
             }
             "option" => {
                 self.option()?;
-                self.lexer.expect_symbol(b';')
+                Ok(self.lexer.expect_symbol(b';')?)
             }
             "service" => {
                 self.lexer.next()?;
@@ -490,7 +490,7 @@ impl<'s, 'a> FileParser<'s, 'a> {
             namespace.components = name.split('.').map(str::to_string).collect();
         }
         self.state.enter_namespace(namespace);
-        self.lexer.expect_symbol(b';')
+        Ok(self.lexer.expect_symbol(b';')?)
     }
 
     fn message(&mut self) -> Parsed<()> {
@@ -565,7 +565,7 @@ impl<'s, 'a> FileParser<'s, 'a> {
             }
         }
         self.depth -= 1;
-        self.lexer.next()
+        Ok(self.lexer.next()?)
     }
 
     fn reserved_ids(&mut self, table: TableId) -> Parsed<()> {
@@ -586,7 +586,7 @@ impl<'s, 'a> FileParser<'s, 'a> {
             is_range |= self.lexer.text == b"to";
             self.skip()?;
         }
-        self.lexer.next()
+        Ok(self.lexer.next()?)
     }
 
     fn field(&mut self, table: TableId, is_extension: bool, in_oneof: bool) -> Parsed<()> {
@@ -661,7 +661,7 @@ impl<'s, 'a> FileParser<'s, 'a> {
             self.union_members(union, &name)?;
             self.accept(b';').map(drop)
         } else {
-            self.lexer.expect_symbol(b';')
+            Ok(self.lexer.expect_symbol(b';')?)
         }
     }
 
@@ -922,7 +922,7 @@ impl<'s, 'a> FileParser<'s, 'a> {
     /// Skip `name` or `(a.b).c`.
     fn option_name(&mut self) -> Parsed<()> {
         if !self.accept(b'(')? {
-            return self.lexer.expect(Token::Identifier);
+            return Ok(self.lexer.expect(Token::Identifier)?);
         }
         while self.lexer.is(b'.') || self.lexer.token == Token::Identifier {
             self.lexer.next()?;

@@ -1,1 +1,1 @@
-ANALYZE ERROR: Some(Span { file: Some("testdata/golden/error_duplicate_table_and_enum.fbs"), line: 2, col: 1 }): duplicate type name: Foo
+ANALYZE ERROR: testdata/golden/error_duplicate_table_and_enum.fbs:2:1: datatype already exists: Foo

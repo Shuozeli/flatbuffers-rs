@@ -101,6 +101,8 @@ impl Generator<'_> {
                     let name = member.name;
                     emit!(code, "return {accessor}new {name}())! as {name};\n");
                 }
+                // `NONE`, which is 1 with `bit_flags`.
+                BaseType::None => code.push('\n'),
                 _ => return Err(unexpected_type(&def.def)),
             }
         }

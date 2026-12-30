@@ -73,6 +73,15 @@ impl BaseType {
         )
     }
 
+    /// The type of the field with the member of a union, if this is the
+    /// underlying type of the union.
+    pub(crate) fn of_union_type_field(self) -> Self {
+        match self {
+            Self::BASE_TYPE_U_BYTE => Self::BASE_TYPE_U_TYPE,
+            underlying => underlying,
+        }
+    }
+
     /// Returns the wire-format byte size for every base type whose size is
     /// statically known.  Returns `None` for `TABLE` and `ARRAY` whose sizes
     /// depend on context.
@@ -293,6 +302,10 @@ pub struct EnumVal {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<i64>,
 
+    /// The value as written, until the analyzer has checked it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unresolved_value: Option<String>,
+
     #[serde(skip_serializing_if = "Option::is_none")]
     pub union_type: Option<Type>,
 
@@ -344,6 +357,30 @@ pub struct Enum {
 // Field
 // ---------------------------------------------------------------------------
 
+/// What the default of a field is written as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DefaultKind {
+    Identifier,
+    String,
+    /// A string of ASCII characters without escapes.
+    PlainString,
+    Integer,
+    Float,
+    /// `[]`
+    EmptyVector,
+}
+
+/// The default of a field as written, such as `sin(rad(30))`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DefaultValue {
+    pub kind: DefaultKind,
+    /// The text of the token, with a sign. A string has no quotes or escapes.
+    pub text: String,
+    /// The functions around it, starting with the outer one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub functions: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Field {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -354,6 +391,10 @@ pub struct Field {
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<u32>,
+
+    /// The default as written, until the analyzer has checked it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unresolved_default: Option<DefaultValue>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub offset: Option<u32>,
@@ -413,6 +454,11 @@ pub struct Field {
         skip_serializing_if = "std::ops::Not::not"
     )]
     pub is_offset_64: bool,
+
+    /// Index into `Schema.objects` for the root type in the attribute
+    /// `nested_flatbuffer`. Set by the analyzer.
+    #[serde(skip)]
+    pub nested_table: Option<usize>,
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub span: Option<Span>,

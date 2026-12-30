@@ -1,1 +1,1 @@
-ERROR: invalid escape sequence: \q
+ERROR: syntax error at line 2, column 18: unknown escape code in string constant

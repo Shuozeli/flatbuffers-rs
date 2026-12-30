@@ -23,7 +23,7 @@ pub struct BfbsOptions {
 }
 
 /// The attributes of `known_attributes_` in upstream's `idl.h`.
-const BUILTIN_ATTRIBUTES: [&str; 27] = [
+pub(crate) const BUILTIN_ATTRIBUTES: [&str; 27] = [
     "deprecated",
     "required",
     "key",

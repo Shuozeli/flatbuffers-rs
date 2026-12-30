@@ -1047,6 +1047,12 @@ pub(super) fn nested_table_index(
     obj: &ResolvedObject,
     field: &ResolvedField,
 ) -> Result<Option<usize>, JsonError> {
+    if let Some(index) = field
+        .nested_table
+        .filter(|index| *index < schema.objects.len())
+    {
+        return Ok(Some(index));
+    }
     let attribute = field
         .attributes
         .as_ref()

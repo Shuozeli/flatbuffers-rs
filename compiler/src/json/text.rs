@@ -98,8 +98,6 @@ pub fn format_json_text(value: &Value, strict: bool) -> Result<String, String> {
 pub struct JsonLayout {
     /// The number of spaces per level; without it everything is on one line.
     pub indent: Option<usize>,
-    /// Also break the line inside of brackets without content, as upstream does.
-    pub break_empty: bool,
     /// Without commas, and without the colon of the fields that are groups
     /// because of [`super::JsonOptions::mark_groups`].
     pub protobuf_ascii: bool,
@@ -109,7 +107,6 @@ impl Default for JsonLayout {
     fn default() -> Self {
         Self {
             indent: Some(2),
-            break_empty: false,
             protobuf_ascii: false,
         }
     }
@@ -400,7 +397,7 @@ impl Writer<'_> {
         match value {
             Value::Object(object) => {
                 self.output.push('{');
-                if object.is_empty() && self.layout.break_empty {
+                if object.is_empty() {
                     self.line_break(level);
                 }
                 for (position, (key, value)) in object.iter().enumerate() {
@@ -427,7 +424,7 @@ impl Writer<'_> {
             }
             Value::Array(values) => {
                 self.output.push('[');
-                if values.is_empty() && self.layout.break_empty {
+                if values.is_empty() {
                     self.line_break(0);
                     self.line_break(level);
                 }

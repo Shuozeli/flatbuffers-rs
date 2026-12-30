@@ -148,6 +148,7 @@ fn compile_request(request: VirtualSchemaRequest) -> Result<CompilationResult, A
             .into_iter()
             .map(PathBuf::from)
             .collect(),
+        ignore_root_type: false,
     };
 
     flatc_rs_compiler::compile_virtual(

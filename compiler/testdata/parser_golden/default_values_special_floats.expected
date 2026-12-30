@@ -13,7 +13,10 @@
               "col": 12
             }
           },
-          "default_real": null,
+          "unresolved_default": {
+            "kind": "Identifier",
+            "text": "nan"
+          },
           "span": {
             "line": 2,
             "col": 3
@@ -29,7 +32,10 @@
               "col": 12
             }
           },
-          "default_real": null,
+          "unresolved_default": {
+            "kind": "Identifier",
+            "text": "inf"
+          },
           "span": {
             "line": 3,
             "col": 3
@@ -45,7 +51,10 @@
               "col": 16
             }
           },
-          "default_real": null,
+          "unresolved_default": {
+            "kind": "Float",
+            "text": "-inf"
+          },
           "span": {
             "line": 4,
             "col": 3

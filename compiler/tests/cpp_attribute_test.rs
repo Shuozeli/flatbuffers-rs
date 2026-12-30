@@ -30,7 +30,7 @@ fn an_unknown_flag_in_a_default_is_an_error() {
     let result = compile(source);
 
     // Assert
-    assert!(result.unwrap_err().contains("a z"));
+    assert!(result.unwrap_err().contains("unknown enum value: z"));
 }
 
 #[test]
@@ -62,12 +62,12 @@ fn a_cpp_type_is_held_by_a_plain_pointer_by_default() {
 fn misplaced_attributes_are_errors() {
     // Arrange
     let fields = [
-        ("v:[string] (shared)", "`shared`"),
-        ("t:T (native_inline)", "`native_inline`"),
-        ("i:uint (cpp_type:\"X\")", "`cpp_type`"),
+        ("v:[string] (shared)", "shared can only"),
+        ("t:T (native_inline)", "'native_inline' can only"),
+        ("i:uint (cpp_type:\"X\")", "cpp_type can only"),
         (
             "i:uint (native_custom_alloc:\"X\")",
-            "`native_custom_alloc`",
+            "native_custom_alloc can only",
         ),
     ];
 

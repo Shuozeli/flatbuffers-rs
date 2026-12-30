@@ -13,7 +13,10 @@
               "col": 9
             }
           },
-          "default_string": "",
+          "unresolved_default": {
+            "kind": "PlainString",
+            "text": ""
+          },
           "span": {
             "line": 2,
             "col": 3

@@ -1,1 +1,1 @@
-ANALYZE ERROR: circular struct dependency: A -> B -> A
+ANALYZE ERROR: testdata/golden/error_circular_struct.fbs:2:3: Incomplete type in struct is not allowed, type name: B

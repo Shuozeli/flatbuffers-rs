@@ -2,6 +2,7 @@ use std::fmt::Write as FmtWrite;
 
 use crate::builder::SchemaBuilder;
 use crate::chooser::Chooser;
+use crate::types::TableInfo;
 
 impl<C: Chooser> SchemaBuilder<C> {
     /// Emit root_type, file_identifier, file_extension, and rpc_service.
@@ -12,21 +13,15 @@ impl<C: Chooser> SchemaBuilder<C> {
                 .tables
                 .iter()
                 .enumerate()
-                .filter(|(_, t)| match &self.current_namespace {
-                    Some(ns) => {
-                        t.qualified_name.starts_with(ns)
-                            && t.qualified_name[ns.len()..].starts_with('.')
-                    }
-                    None => !t.qualified_name.contains('.'),
-                })
+                .filter(|(_, t)| self.is_in_current_namespace(t))
                 .map(|(i, _)| i)
                 .collect();
-            let idx = if candidates.is_empty() {
-                self.chooser.pick(0, self.tables.len() - 1)
+            // A table of another namespace needs its full name.
+            let root = if candidates.is_empty() {
+                &self.tables[self.chooser.pick(0, self.tables.len() - 1)].qualified_name
             } else {
-                candidates[self.chooser.pick(0, candidates.len() - 1)]
+                &self.tables[candidates[self.chooser.pick(0, candidates.len() - 1)]].name
             };
-            let root = &self.tables[idx].name;
             writeln!(self.output, "root_type {root};").unwrap();
         }
 
@@ -51,6 +46,13 @@ impl<C: Chooser> SchemaBuilder<C> {
         }
     }
 
+    fn is_in_current_namespace(&self, table: &TableInfo) -> bool {
+        match &self.current_namespace {
+            Some(namespace) => table.qualified_name == format!("{namespace}.{}", table.name),
+            None => table.qualified_name == table.name,
+        }
+    }
+
     pub(crate) fn gen_and_emit_rpc_service(&mut self) {
         let name = self.fresh_name("Service");
         let num_methods = self.chooser.pick(1, self.config.max_rpc_methods);
@@ -64,18 +66,15 @@ impl<C: Chooser> SchemaBuilder<C> {
         let current_ns_tables: Vec<String> = self
             .tables
             .iter()
-            .filter(|t| match &self.current_namespace {
-                Some(ns) => {
-                    t.qualified_name.starts_with(ns)
-                        && t.qualified_name[ns.len()..].starts_with('.')
-                }
-                None => !t.qualified_name.contains('.'),
-            })
+            .filter(|t| self.is_in_current_namespace(t))
             .map(|t| t.name.clone())
             .collect();
 
         let table_pool: Vec<String> = if current_ns_tables.is_empty() {
-            self.tables.iter().map(|t| t.name.clone()).collect()
+            self.tables
+                .iter()
+                .map(|t| t.qualified_name.clone())
+                .collect()
         } else {
             current_ns_tables
         };

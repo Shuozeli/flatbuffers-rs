@@ -1,1 +1,1 @@
-ANALYZE ERROR: Some(Span { file: Some("testdata/golden/error_enum_force_align.fbs"), line: 1, col: 1 }): force_align may only be applied to structs, not 'X'
+ANALYZE ERROR: testdata/golden/error_enum_force_align.fbs:1:1: `force_align` is not a valid attribute for Enums. 

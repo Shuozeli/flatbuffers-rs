@@ -314,7 +314,8 @@ inline bool operator!=(const {{NAME}}Union &lhs, const {{NAME}}Union &rhs) {
             if let Some(element) = element.filter(|element| element.fixed) {
                 self.code.set("ALIGN", element.minalign.to_string());
                 self.code.add("      return verifier.template VerifyField<{{TYPE}}>(static_cast<const uint8_t *>(obj), 0, {{ALIGN}});");
-            } else {
+            } else if val.union_type.base_type != BaseType::None {
+                // Nothing for `NONE`, which is 1 with `bit_flags`.
                 let function = if element.is_some() { "Table" } else { "String" };
                 self.code
                     .add("      auto ptr = reinterpret_cast<const {{TYPE}} *>(obj);");
@@ -363,9 +364,11 @@ inline bool operator!=(const {{NAME}}Union &lhs, const {{NAME}}Union &rhs) {
                     self.code.add(format!("      return new {element}(*ptr);"));
                 }
                 Some(_) => self.code.add("      return ptr->UnPack(resolver);"),
-                None => self
+                None if val.union_type.is_string() => self
                     .code
                     .add("      return new std::string(ptr->c_str(), ptr->size());"),
+                // Nothing for `NONE`, which is 1 with `bit_flags`.
+                None => {}
             }
             self.code.add("    }");
         }
@@ -394,9 +397,10 @@ inline bool operator!=(const {{NAME}}Union &lhs, const {{NAME}}Union &rhs) {
                     self.code
                         .add("      return Create{{NAME}}(_fbb, ptr, _rehasher).Union();");
                 }
-                None => self
+                None if val.union_type.is_string() => self
                     .code
                     .add("      return _fbb.CreateString(*ptr).Union();"),
+                None => {}
             }
             self.code.add("    }");
         }

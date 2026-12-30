@@ -16,6 +16,7 @@ use super::decoder::{is_flexbuffer, nested_table_index};
 use super::source::{flexbuffer_key, mark_bytes};
 use crate::flexbuffers::{parse_value, FlexBufferError};
 use crate::idl_lexer::{float_constant, Lexer, Token};
+use crate::idl_number::{call, float_of, integer_of, is_float, type_name};
 
 const MAX_DEPTH: usize = 64;
 
@@ -95,12 +96,12 @@ impl<'a> Reader<'a> {
 
     fn next(&mut self) -> Parsed<()> {
         self.length = self.lexer.end();
-        self.lexer.next()
+        Ok(self.lexer.next()?)
     }
 
     fn expect(&mut self, token: Token) -> Parsed<()> {
         self.length = self.lexer.end();
-        self.lexer.expect(token)
+        Ok(self.lexer.expect(token)?)
     }
 
     fn check_depth(&self, depth: usize) -> Parsed<()> {
@@ -587,31 +588,16 @@ impl<'a> Reader<'a> {
 
     /// Upstream's `atot`.
     fn number(&self, text: &str, base_type: BaseType) -> Parsed<Value> {
-        let invalid = || self.error(format!("invalid number: \"{text}\""));
         if is_float(base_type) {
-            return float_value(text, base_type).ok_or_else(|| {
-                let digits = text.trim_start().trim_start_matches(['+', '-']);
-                if digits.starts_with("0x") || digits.starts_with("0X") {
-                    return self.error(format!(
-                        "invalid number, the exponent suffix of hexadecimal floating-point \
-                         literals is mandatory: \"{text}\""
-                    ));
-                }
-                invalid()
-            });
+            let value = float_of(text, base_type).map_err(|error| self.error(error))?;
+            return Ok(float_value(value));
         }
-        let value = integer(text).ok_or_else(invalid)?;
-        let (low, high) = limits(base_type);
-        if !(low..=high).contains(&value) {
-            return Err(self.error(format!(
-                "invalid number: \"{text}\", constant does not fit [{low}; {high}]"
-            )));
-        }
+        let value = integer_of(text, base_type).map_err(|error| self.error(error))?;
         Ok(match (i64::try_from(value), u64::try_from(value)) {
             (Ok(value), _) if base_type == BaseType::BASE_TYPE_BOOL => (value != 0).into(),
             (Ok(value), _) => value.into(),
             (_, Ok(value)) => value.into(),
-            _ => return Err(invalid()),
+            _ => return Err(self.error(format!("invalid number: \"{text}\""))),
         })
     }
 
@@ -638,23 +624,12 @@ impl<'a> Reader<'a> {
             Value::String(text) => float_constant(text).unwrap_or(f64::NAN),
             value => value.as_f64().unwrap_or(f64::NAN),
         };
-        let result = match function {
-            "deg" => x.to_degrees(),
-            "rad" => x.to_radians(),
-            "sin" => x.sin(),
-            "cos" => x.cos(),
-            "tan" => x.tan(),
-            "asin" => x.asin(),
-            "acos" => x.acos(),
-            "atan" => x.atan(),
-            _ => {
-                return Err(self.error(format!(
-                    "Unknown conversion function: {function}, field name: {name}"
-                )))
-            }
-        };
-        // Upstream writes the result with 12 digits and reads that again.
-        self.number(&format!("{result:.12}"), ty.base_type)
+        let result = call(function, x).ok_or_else(|| {
+            self.error(format!(
+                "Unknown conversion function: {function}, field name: {name}"
+            ))
+        })?;
+        self.number(&result, ty.base_type)
     }
 }
 
@@ -693,91 +668,13 @@ fn string_value(text: &[u8]) -> Value {
     })
 }
 
-fn is_float(base_type: BaseType) -> bool {
-    matches!(
-        base_type,
-        BaseType::BASE_TYPE_FLOAT | BaseType::BASE_TYPE_DOUBLE
-    )
-}
-
-/// An integer as `strtoll` reads it: with leading spaces, a sign and `0x`. One
-/// that is too large for any type is still out of range.
-fn integer(text: &str) -> Option<i128> {
-    let text = text.trim_start_matches([' ', '\t', '\n', '\r', '\x0B', '\x0C']);
-    let (is_negative, digits) = match text.strip_prefix('-') {
-        Some(digits) => (true, digits),
-        None => (false, text.strip_prefix('+').unwrap_or(text)),
-    };
-    let hex = digits.strip_prefix("0x").or(digits.strip_prefix("0X"));
-    let (digits, radix) = hex.map_or((digits, 10), |hex| (hex, 16));
-    if digits.is_empty() || !digits.chars().all(|digit| digit.is_digit(radix)) {
-        return None;
-    }
-    let magnitude = i128::from_str_radix(digits, radix).unwrap_or(i128::MAX);
-    Some(if is_negative { -magnitude } else { magnitude })
-}
-
-/// A float as `strtod` reads it, but a hexadecimal one needs an exponent.
-fn float_value(text: &str, base_type: BaseType) -> Option<Value> {
-    let text = text.trim_start_matches([' ', '\t', '\n', '\r', '\x0B', '\x0C']);
-    let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
-    if digits.starts_with(['+', '-']) {
-        return None;
-    }
-    let is_hex = digits.starts_with("0x") || digits.starts_with("0X");
-    let value = if is_hex {
-        let (mantissa, exponent) = digits[2..].split_once(['p', 'P'])?;
-        let power = exponent.strip_prefix(['+', '-']).unwrap_or(exponent);
-        let is_mantissa = |byte: u8| byte.is_ascii_hexdigit() || byte == b'.';
-        let has_digit = mantissa.bytes().any(|byte| byte.is_ascii_hexdigit());
-        if !has_digit || !mantissa.bytes().all(is_mantissa) || power.is_empty() {
-            return None;
-        }
-        float_constant(text)?
-    } else if base_type == BaseType::BASE_TYPE_FLOAT {
-        // Not by way of a double, which would round twice.
-        f64::from(text.parse::<f32>().ok()?)
-    } else {
-        text.parse().ok()?
-    };
-    Some(if value.is_nan() {
+fn float_value(value: f64) -> Value {
+    if value.is_nan() {
         "nan".into()
     } else if value.is_infinite() {
         if value > 0.0 { "inf" } else { "-inf" }.into()
     } else {
         value.into()
-    })
-}
-
-fn limits(base_type: BaseType) -> (i128, i128) {
-    match base_type {
-        BaseType::BASE_TYPE_BYTE => (i8::MIN.into(), i8::MAX.into()),
-        BaseType::BASE_TYPE_SHORT => (i16::MIN.into(), i16::MAX.into()),
-        BaseType::BASE_TYPE_U_SHORT => (0, u16::MAX.into()),
-        BaseType::BASE_TYPE_INT => (i32::MIN.into(), i32::MAX.into()),
-        BaseType::BASE_TYPE_U_INT => (0, u32::MAX.into()),
-        BaseType::BASE_TYPE_LONG => (i64::MIN.into(), i64::MAX.into()),
-        BaseType::BASE_TYPE_U_LONG => (0, u64::MAX.into()),
-        _ => (0, u8::MAX.into()),
-    }
-}
-
-/// The name of a type in a schema.
-fn type_name(base_type: BaseType) -> &'static str {
-    match base_type {
-        BaseType::BASE_TYPE_BOOL => "bool",
-        BaseType::BASE_TYPE_BYTE => "byte",
-        BaseType::BASE_TYPE_U_BYTE => "ubyte",
-        BaseType::BASE_TYPE_SHORT => "short",
-        BaseType::BASE_TYPE_U_SHORT => "ushort",
-        BaseType::BASE_TYPE_INT => "int",
-        BaseType::BASE_TYPE_U_INT => "uint",
-        BaseType::BASE_TYPE_LONG => "long",
-        BaseType::BASE_TYPE_U_LONG => "ulong",
-        BaseType::BASE_TYPE_FLOAT => "float",
-        BaseType::BASE_TYPE_DOUBLE => "double",
-        BaseType::BASE_TYPE_STRING => "string",
-        _ => "",
     }
 }
 

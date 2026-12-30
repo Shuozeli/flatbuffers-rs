@@ -190,10 +190,13 @@ fn invalid_services_are_rejected() {
     let table = "table T { x:int; }";
     let cases = [
         ("rpc_service Api { }", "expecting: identifier"),
-        ("rpc_service Api { Get(T):T; Get(T):T; }", "'Get' already"),
+        (
+            "rpc_service Api { Get(T):T; Get(T):T; }",
+            "rpc already exists: Get",
+        ),
         (
             "rpc_service Api { A(T):T; } rpc_service Api { B(T):T; }",
-            "'Api' already",
+            "service already exists: Api",
         ),
     ];
 

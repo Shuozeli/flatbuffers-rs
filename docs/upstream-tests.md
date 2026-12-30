@@ -1,4 +1,4 @@
-<!-- agent-updated: 2026-12-30T05:40:00Z -->
+<!-- agent-updated: 2026-12-30T09:12:44Z -->
 # Tests from Upstream FlatBuffers
 
 The tests of google/flatbuffers v26.12.11 that apply to this compiler run here
@@ -11,6 +11,7 @@ too. Their data is in [testdata/upstream](../testdata/upstream/README.md).
 | `tests/rust_usage_test/tests/`, allocation check, zeroed vtables and `serialize` feature | `upstream-tests/tests/{integration,arrays,more_defaults,optional_scalars,include,alloc_check,serialize,vtable_zeroed}_test.rs` |
 | Parser, JSON, evolution, conform, reflection and default tests of `tests/*.cpp` | `upstream-tests/tests/{parser,schema_and_json}_test.rs` |
 | Schema, JSON and evolution cases of `tests/64bit/offset64_test.cpp`; `union_underlying_type_test.fbs` | `upstream-tests/tests/offset64_test.rs`, `typescript-tests/upstream/` |
+| Not from upstream: 3,000 small schemas with what the official compiler says about them | `upstream-tests/tests/schema_verdict_test.rs` |
 | `tests/proto_test.cpp`, `tests/prototest/` | `compiler/tests/proto_test.rs` |
 | `tests/flexbuffers_test.cpp` | `compiler/src/flexbuffers/tests.rs` |
 | `tests/annotated_binary/` and the `.afb` files | `upstream-tests/tests/annotated_binary_test.rs` |
@@ -47,10 +48,11 @@ ignored, since the tests run in release mode.
 ## Deliberate differences
 
 - JSON output: `nan` and `inf` are written with quotes, so that it is valid JSON.
-- JSON input: some values that upstream rejects are accepted: `null` as absent
-  for any scalar, the floats `0x0` and `0Xe`, and `1.0` for an integer or bool.
-  A union needs its type field (`test_type` next to `test`). The C++ library
-  has upstream's rules instead, see [cpp-api.md](cpp-api.md).
+- JSON input: the command line tool, `json::read_typed_json` and the C++ library
+  have the rules of upstream. The Rust functions `parse_json_text` and
+  `json_to_binary` also accept `null` as absent for any scalar, the floats `0x0`
+  and `0Xe`, and `1.0` for an integer or bool, and need the type field of a union
+  (`test_type` next to `test`).
 - 64-bit vectors: upstream's JSON parser can write a gap between the length and
   the elements, writes a 32-bit length for a nested buffer, and can't print
   these fields. Here they are written and read as the generated C++ code does.
@@ -62,20 +64,19 @@ ignored, since the tests run in release mode.
 - `--proto`: nesting is limited to 64 levels. The file must be UTF-8.
 - Annotated binaries: invalid UTF-8 is shown as U+FFFD. After an invalid vtable
   entry, upstream lists the last entries twice.
-- Strings in a schema may also have the escapes `\101` (octal) and `\U0001F600`.
+- Schemas: this compiler accepts and rejects the same ones as upstream, and finds
+  the same type for a name. `schema_verdict_test.rs` has recorded cases. The
+  exceptions:
+  - A struct that is used before its declaration as the type of an RPC method or
+    of a field and then as `root_type` is an error, since these must be tables.
+    Upstream does not look again and accepts it.
+  - `--kotlin` also accepts fixed-length arrays, which upstream does not have there.
+  - The WASM API rejects includes with an absolute path or that leave the
+    directories of the including file and of the include paths.
 - Schemas with bytes that are not UTF-8 in a comment are read, as upstream does.
   In a doc comment these bytes become U+FFFD in the output.
-- `include "/absolute/path.fbs"` is an error. The WASM API also rejects includes
-  that leave the directories of the including file and of the include paths.
-- Names in a schema are looked up from the innermost namespace outwards, wherever
-  the type is declared. Upstream can find another type of that name if the right
-  one is declared later or in a file of a circular include.
 - A string field with the default `"0"` has this default in Rust and
   TypeScript, and is not optional in a `.bfbs`. Upstream takes it for no default.
-- These are accepted, and errors upstream: attributes that no schema declares
-  or whose value is a float or a name, a documentation comment behind a
-  declaration on the same line, an empty file, and the default `0.0`, not only
-  `0`, for a field of a struct.
 - Two names for one number in an enum are accepted, except for the lowest number,
   as upstream does. What upstream then writes does not compile in C++ and Go, and
   gives wrong names in Java and Kotlin; here only one of the names is used. It is

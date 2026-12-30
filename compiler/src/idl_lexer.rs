@@ -1,5 +1,5 @@
 //! The lexer of upstream's `idl_parser.cpp` (`Parser::Next`, Apache-2.0). It
-//! reads `.proto` files and the JSON of FlexBuffers.
+//! reads schemas, `.proto` files and JSON.
 
 use std::borrow::Cow;
 
@@ -21,6 +21,8 @@ pub(crate) struct Lexer<'a> {
     source: &'a [u8],
     cursor: usize,
     pub line: usize,
+    /// Where the current line starts in the source.
+    line_start: usize,
     /// Where the token starts in the source.
     pub start: usize,
     allow_non_utf8: bool,
@@ -29,40 +31,72 @@ pub(crate) struct Lexer<'a> {
     pub text: Vec<u8>,
     /// The `///` comments in front of the token, without the slashes.
     pub doc_comment: Vec<Vec<u8>>,
+    /// The line and column of the first of them.
+    pub doc_position: Option<(usize, usize)>,
 }
 
-type LexResult = Result<(), String>;
+/// What is wrong, and where.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LexError {
+    pub line: usize,
+    pub column: usize,
+    pub message: String,
+}
+
+impl From<LexError> for String {
+    fn from(error: LexError) -> Self {
+        format!("line {}: {}", error.line, error.message)
+    }
+}
+
+type LexResult = Result<(), LexError>;
 
 impl<'a> Lexer<'a> {
     /// Start at the first token of `source`.
-    pub fn new(source: &'a [u8], allow_non_utf8: bool) -> Result<Self, String> {
+    pub fn new(source: &'a [u8], allow_non_utf8: bool) -> Result<Self, LexError> {
         // Upstream reads C strings, which end at a zero byte.
         let end = source.iter().position(|&byte| byte == 0);
         let mut lexer = Self {
             source: &source[..end.unwrap_or(source.len())],
             cursor: 0,
             line: 1,
+            line_start: 0,
             start: 0,
             allow_non_utf8,
             token: Token::Eof,
             text: Vec::new(),
             doc_comment: Vec::new(),
+            doc_position: None,
         };
         if lexer.source.starts_with(b"\xEF\xBB\xBF") {
             lexer.cursor = 3;
         } else if lexer.peek(0) == 0xEF {
-            return Err(lexer.error("invalid utf-8 byte order mark"));
+            return Err(lexer.fail("invalid utf-8 byte order mark"));
         }
         lexer.next()?;
         if lexer.token == Token::Eof {
-            return Err(lexer.error("input file is empty"));
+            return Err(lexer.fail("input file is empty"));
         }
         Ok(lexer)
     }
 
     /// `message` with the current line.
     pub fn error(&self, message: impl std::fmt::Display) -> String {
-        format!("line {}: {message}", self.line)
+        self.fail(message).into()
+    }
+
+    /// An error at the current token.
+    pub fn fail(&self, message: impl std::fmt::Display) -> LexError {
+        LexError {
+            line: self.line,
+            column: self.column(),
+            message: message.to_string(),
+        }
+    }
+
+    /// The column of the token, from 1. It counts bytes.
+    pub fn column(&self) -> usize {
+        self.start.saturating_sub(self.line_start) + 1
     }
 
     pub fn is(&self, symbol: u8) -> bool {
@@ -106,7 +140,7 @@ impl<'a> Lexer<'a> {
                 Token::Eof => "end of file".to_string(),
             };
             let message = format!("expecting: {expected} instead got: {}", self.describe());
-            return Err(self.error(message));
+            return Err(self.fail(message));
         }
         self.next()
     }
@@ -147,9 +181,15 @@ impl<'a> Lexer<'a> {
         }
     }
 
+    fn new_line(&mut self, start: usize) {
+        self.line += 1;
+        self.line_start = start;
+    }
+
     /// Read the next token.
     pub fn next(&mut self) -> LexResult {
         self.doc_comment.clear();
+        self.doc_position = None;
         self.text.clear();
         let mut seen_newline = self.cursor == 0;
         loop {
@@ -164,7 +204,7 @@ impl<'a> Lexer<'a> {
             match byte {
                 b' ' | b'\r' | b'\t' => {}
                 b'\n' => {
-                    self.line += 1;
+                    self.new_line(self.cursor);
                     seen_newline = true;
                 }
                 b'{' | b'}' | b'(' | b')' | b'[' | b']' | b'<' | b'>' | b',' | b':' | b';'
@@ -179,21 +219,23 @@ impl<'a> Lexer<'a> {
                     self.skip_while(|byte| byte != b'\n' && byte != b'\r');
                     if self.source.get(start) == Some(&b'/') {
                         if !seen_newline {
-                            return Err(self
-                                .error("a documentation comment should be on a line on its own"));
+                            return Err(
+                                self.fail("a documentation comment should be on a line on its own")
+                            );
                         }
                         let comment = self.source[start + 1..self.cursor].to_vec();
                         self.doc_comment.push(comment);
+                        self.doc_position.get_or_insert((self.line, self.column()));
                     }
                 }
                 b'/' if self.peek(0) == b'*' => {
                     self.cursor += 1;
                     while !self.rest().starts_with(b"*/") {
                         if self.cursor >= self.source.len() {
-                            return Err(self.error("end of file in comment"));
+                            return Err(self.fail("end of file in comment"));
                         }
                         if self.peek(0) == b'\n' {
-                            self.line += 1;
+                            self.new_line(self.cursor + 1);
                         }
                         self.cursor += 1;
                     }
@@ -236,7 +278,7 @@ impl<'a> Lexer<'a> {
                 b' '..=b'~' => char::from(first).to_string(),
                 _ => format!("code: {}", first as i8),
             };
-            return Err(self.error(format!("illegal character: {name}")));
+            return Err(self.fail(format!("illegal character: {name}")));
         }
         self.number(start, first)
     }
@@ -298,7 +340,7 @@ impl<'a> Lexer<'a> {
         let text = &self.source[start..self.cursor];
         if points < 0 || self.cursor <= digits_from {
             let message = format!("invalid number: {}", String::from_utf8_lossy(text));
-            return Err(self.error(message));
+            return Err(self.fail(message));
         }
         self.text.extend(text);
         self.token = if points == 0 {
@@ -319,12 +361,12 @@ impl<'a> Lexer<'a> {
             }
             // Also the end of the input.
             if byte < b' ' {
-                return Err(self.error("illegal character in string constant"));
+                return Err(self.fail("illegal character in string constant"));
             }
             self.cursor += 1;
             let is_unicode = byte == b'\\' && self.peek(0) == b'u';
             if high_surrogate.is_some() && !is_unicode {
-                return Err(self.error("illegal Unicode sequence (unpaired high surrogate)"));
+                return Err(self.fail("illegal Unicode sequence (unpaired high surrogate)"));
             }
             if byte != b'\\' {
                 is_plain_ascii &= byte <= b'~';
@@ -347,15 +389,15 @@ impl<'a> Lexer<'a> {
                     self.text.push(byte);
                 }
                 b'u' => self.unicode_escape(&mut high_surrogate)?,
-                _ => return Err(self.error("unknown escape code in string constant")),
+                _ => return Err(self.fail("unknown escape code in string constant")),
             }
         }
         if high_surrogate.is_some() {
-            return Err(self.error("illegal Unicode sequence (unpaired high surrogate)"));
+            return Err(self.fail("illegal Unicode sequence (unpaired high surrogate)"));
         }
         self.cursor += 1;
         if !is_plain_ascii && !self.allow_non_utf8 && std::str::from_utf8(&self.text).is_err() {
-            return Err(self.error("illegal UTF-8 sequence"));
+            return Err(self.fail("illegal UTF-8 sequence"));
         }
         self.token = Token::String;
         Ok(())
@@ -369,25 +411,25 @@ impl<'a> Lexer<'a> {
                 return Ok(());
             }
             (0xD800..=0xDBFF, Some(_)) => {
-                return Err(self.error("illegal Unicode sequence (multiple high surrogates)"));
+                return Err(self.fail("illegal Unicode sequence (multiple high surrogates)"));
             }
             (0xDC00..=0xDFFF, Some(high)) => 0x10000 + ((high & 0x3FF) << 10) + (value & 0x3FF),
             (0xDC00..=0xDFFF, None) => {
-                return Err(self.error("illegal Unicode sequence (unpaired low surrogate)"));
+                return Err(self.fail("illegal Unicode sequence (unpaired low surrogate)"));
             }
             (_, Some(_)) => {
-                return Err(self.error("illegal Unicode sequence (unpaired high surrogate)"));
+                return Err(self.fail("illegal Unicode sequence (unpaired high surrogate)"));
             }
             (_, None) => value,
         };
         let character = char::from_u32(code_point)
-            .ok_or_else(|| self.error("illegal Unicode sequence (not a character)"))?;
+            .ok_or_else(|| self.fail("illegal Unicode sequence (not a character)"))?;
         self.text
             .extend(character.encode_utf8(&mut [0; 4]).as_bytes());
         Ok(())
     }
 
-    fn hex_digits(&mut self, count: usize) -> Result<u32, String> {
+    fn hex_digits(&mut self, count: usize) -> Result<u32, LexError> {
         let digits = self.rest().get(..count).unwrap_or_default();
         let value = std::str::from_utf8(digits)
             .ok()
@@ -396,7 +438,7 @@ impl<'a> Lexer<'a> {
             .and_then(|digits| u32::from_str_radix(digits, 16).ok());
         self.cursor += count;
         value.ok_or_else(|| {
-            self.error(format!(
+            self.fail(format!(
                 "escape code must be followed by {count} hex digits"
             ))
         })

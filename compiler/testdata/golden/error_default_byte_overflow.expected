@@ -1,1 +1,1 @@
-ANALYZE ERROR: Some(Span { file: Some("testdata/golden/error_default_byte_overflow.fbs"), line: 2, col: 3 }): default value 128 does not fit in byte for field 'Y' in table 'X'
+ANALYZE ERROR: testdata/golden/error_default_byte_overflow.fbs:2:3: invalid number: "128", constant does not fit [-128; 127]

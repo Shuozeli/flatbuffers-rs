@@ -33,6 +33,7 @@
 use crate::schema::{self as schema, BaseType};
 
 use crate::error::{AnalyzeError, Result};
+use crate::idl_number::integer_of;
 
 /// Compute byte_size, min_align, field offsets, and padding for all structs.
 ///
@@ -110,7 +111,8 @@ fn get_force_align(obj: &schema::Object) -> Option<u32> {
     obj.attributes
         .as_ref()
         .and_then(|attrs| attrs.get("force_align"))
-        .and_then(|v| v.parse::<u32>().ok())
+        .and_then(|value| integer_of(schema::unquoted(value), BaseType::BASE_TYPE_U_BYTE).ok())
+        .and_then(|value| u32::try_from(value).ok())
 }
 
 /// Validate and convert a type index to `usize`, returning an error if out of range.

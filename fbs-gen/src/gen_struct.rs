@@ -18,10 +18,20 @@ impl<C: Chooser> SchemaBuilder<C> {
         }
 
         self.maybe_emit_doc_comment(&format!("Struct {name}."));
+        let mut max_alignment = self
+            .structs
+            .iter()
+            .map(|s| s.max_alignment)
+            .fold(8, usize::max);
         let force_align = if self.chooser.flip(self.config.prob_force_align) {
-            let alignments = [2, 4, 8, 16];
-            let align = alignments[self.chooser.pick(0, alignments.len() - 1)];
-            format!(" (force_align: {align})")
+            // No smaller than that of any field, and no larger than upstream allows.
+            // Any earlier struct can be a field.
+            let alignments: Vec<usize> = [8, 16, 32]
+                .into_iter()
+                .filter(|align| *align >= max_alignment)
+                .collect();
+            max_alignment = alignments[self.chooser.pick(0, alignments.len() - 1)];
+            format!(" (force_align: {max_alignment})")
         } else {
             String::new()
         };
@@ -35,6 +45,7 @@ impl<C: Chooser> SchemaBuilder<C> {
         self.structs.push(StructInfo {
             name,
             qualified_name,
+            max_alignment,
         });
     }
 

@@ -190,6 +190,7 @@ fn compile_with_include_search_path() {
     // With include path pointing to sub/, should succeed
     let options = CompilerOptions {
         include_paths: vec![sub.clone()],
+        ignore_root_type: false,
     };
     let result = compile(&[dir.path().join("main.fbs")], &options).unwrap();
     let schema = &result.schema;
@@ -272,6 +273,7 @@ fn compile_virtual_nested_includes() {
     ];
     let options = CompilerOptions {
         include_paths: vec![PathBuf::from("shared")],
+        ignore_root_type: false,
     };
 
     let result = compile_virtual(

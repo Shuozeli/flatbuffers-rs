@@ -709,6 +709,7 @@ fn decode_cpp_monsterdata() {
             schema_file.parent().unwrap().to_path_buf(),
             std::path::PathBuf::from(include_dir),
         ],
+        ignore_root_type: false,
     };
     let result = flatc_rs_compiler::compile(&[schema_file], &opts).unwrap();
 
@@ -983,7 +984,7 @@ fn namespaced_roots_require_an_fqn_when_the_short_name_is_ambiguous() {
 }
 
 #[test]
-fn cli_uses_declared_root_fqn_but_rejects_an_explicit_ambiguous_short_name() {
+fn cli_looks_for_the_short_name_of_a_root_type_in_the_last_namespace() {
     let tmp = tempfile::tempdir().unwrap();
     let schema = tmp.path().join("namespaced.fbs");
     let input_a = tmp.path().join("a.json");
@@ -1005,12 +1006,12 @@ fn cli_uses_declared_root_fqn_but_rejects_an_explicit_ambiguous_short_name() {
         .arg(&input_a)
         .output()
         .unwrap();
-    let ambiguous = Command::new(env!("CARGO_BIN_EXE_flatc"))
+    let short = Command::new(env!("CARGO_BIN_EXE_flatc"))
         .arg("-b")
         .arg("--root-type")
         .arg("Root")
         .arg("-o")
-        .arg(tmp.path().join("ambiguous"))
+        .arg(tmp.path().join("short"))
         .arg(&schema)
         .arg("--")
         .arg(&input_a)
@@ -1033,11 +1034,10 @@ fn cli_uses_declared_root_fqn_but_rejects_an_explicit_ambiguous_short_name() {
         "stderr: {}",
         String::from_utf8_lossy(&declared.stderr)
     );
-    assert!(!ambiguous.status.success());
-    let stderr = String::from_utf8_lossy(&ambiguous.stderr);
-    assert!(stderr.contains("ambiguous"), "stderr: {stderr}");
-    assert!(stderr.contains("A.Root"), "stderr: {stderr}");
-    assert!(stderr.contains("B.Root"), "stderr: {stderr}");
+    // `B.Root` has no field `a`.
+    assert!(!short.status.success());
+    let stderr = String::from_utf8_lossy(&short.stderr);
+    assert!(stderr.contains("unknown field: a"), "stderr: {stderr}");
     assert!(
         explicit.status.success(),
         "stderr: {}",
@@ -1321,7 +1321,7 @@ fn numeric_union_discriminants_are_checked() {
 }
 
 #[test]
-fn cli_reports_the_out_of_range_field_and_value() {
+fn cli_reports_the_out_of_range_value() {
     // Arrange
     let tmp = tempfile::tempdir().unwrap();
     let schema = tmp.path().join("scalars.fbs");
@@ -1343,8 +1343,8 @@ fn cli_reports_the_out_of_range_field_and_value() {
     // Assert
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("field 'b'"), "stderr: {stderr}");
-    assert!(stderr.contains("128"), "stderr: {stderr}");
+    let expected = "invalid number: \"128\", constant does not fit [-128; 127]";
+    assert!(stderr.contains(expected), "stderr: {stderr}");
 }
 
 // ---------------------------------------------------------------------------
@@ -1612,19 +1612,6 @@ fn an_absent_enum_field_decodes_to_its_named_default() {
     };
     let back = binary_to_json(&bin, &schema, "Root", &opts).unwrap();
     assert_eq!(back["k"], json!("Three"));
-}
-
-#[test]
-fn a_qualified_enum_default_resolves_like_the_bare_name() {
-    let schema = compile_single(
-        "enum Kind : ubyte { Zero = 0, Three = 3 }\ntable Root { k: Kind = Kind.Three; }\nroot_type Root;",
-    )
-    .unwrap()
-    .schema;
-    let parsed = parse_json_text(r#"{"k":"Zero"}"#, false).unwrap();
-    let bin = json_to_binary(&parsed, &schema, "Root").unwrap();
-    let back = binary_to_json(&bin, &schema, "Root", &default_opts()).unwrap();
-    assert_eq!(back["k"], json!("Zero"));
 }
 
 /// A default naming an enumerator that does not exist is an error, not a

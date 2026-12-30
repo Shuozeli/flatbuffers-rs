@@ -63,6 +63,7 @@ fn bytes(name: &str) -> Vec<u8> {
 fn try_load(name: &str) -> Result<ResolvedSchema, String> {
     let options = CompilerOptions {
         include_paths: vec![data(), data().join("include_test")],
+        ignore_root_type: false,
     };
     compile(&[data().join(name)], &options)
         .map(|result| result.schema)

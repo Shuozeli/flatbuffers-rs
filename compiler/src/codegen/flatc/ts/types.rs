@@ -35,6 +35,10 @@ pub(super) fn has_string_member(union: &EnumDef) -> bool {
     members.any(|val| val.union_type.is_string())
 }
 
+/// The type of the members of a union without any. Upstream leaves it out, which
+/// is a syntax error.
+const NO_MEMBERS: &str = "never";
+
 impl Generator<'_> {
     /// The integer that a union discriminator is stored as, upstream
     /// `GetUnionUnderlyingType` and `GetUnderlyingVectorType`.
@@ -220,11 +224,12 @@ impl Generator<'_> {
         for val in union.vals.iter().filter(|val| val.is_non_zero()) {
             types.insert(self.union_member_type(imports, dependent, union, val, object_api)?);
         }
-        if types.is_empty() {
-            // Upstream leaves it out, which is a syntax error.
-            return Ok("never".to_string());
-        }
-        Ok(types.into_iter().collect::<Vec<_>>().join("|"))
+        let types = types.into_iter().collect::<Vec<_>>().join("|");
+        Ok(if types.is_empty() {
+            NO_MEMBERS.to_string()
+        } else {
+            types
+        })
     }
 
     fn union_member_type(
@@ -245,6 +250,8 @@ impl Generator<'_> {
                     import.name
                 })
             }
+            // `NONE`, which is 1 with `bit_flags`. A leading `|` is allowed.
+            BaseType::None => Ok(String::new()),
             _ => Err(unexpected_type(&union.def)),
         }
     }

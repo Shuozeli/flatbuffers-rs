@@ -4,8 +4,7 @@
       "name": "EmptyUnion",
       "values": [
         {
-          "name": "NONE",
-          "value": 0
+          "name": "NONE"
         }
       ],
       "is_union": true,

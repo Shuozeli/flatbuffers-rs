@@ -1,1 +1,1 @@
-ERROR: unexpected content '{...}': non-empty array/object default values are not supported for field 'inner'
+ERROR: syntax error at line 3, column 18: Cannot assign token starting with '{'

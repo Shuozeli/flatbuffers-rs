@@ -1,1 +1,1 @@
-PARSE ERROR: syntax error at line 2, column 7: datatype already exists: Monster
+ANALYZE ERROR: testdata/golden/error_duplicate_name.fbs:2:1: datatype already exists: Monster

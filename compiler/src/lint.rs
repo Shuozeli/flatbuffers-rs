@@ -1,26 +1,40 @@
 //! Checks of a valid schema that are not part of the language: the warnings
 //! of upstream's parser, and `--require-explicit-ids`.
 
+use std::collections::HashSet;
+
 use crate::schema::resolved::{ResolvedField, ResolvedObject, ResolvedSchema};
-use crate::schema::{BaseType, Schema};
+use crate::schema::{Attributes, BaseType, Schema};
 
 /// What upstream warns about in `schema`.
 pub fn schema_warnings(schema: &ResolvedSchema) -> Vec<String> {
     let mut warnings = Vec::new();
     for enum_def in &schema.enums {
-        let is_bit_flags = enum_def
-            .attributes
-            .as_ref()
-            .is_some_and(|attributes| attributes.has("bit_flags"));
-        if is_bit_flags && !is_unsigned(enum_def.underlying_type.base_type) {
-            warnings.push(signed_bit_flags(&enum_def.name));
+        add_repeated(&mut warnings, enum_def.attributes.as_ref());
+        for value in &enum_def.values {
+            add_repeated(&mut warnings, value.attributes.as_ref());
         }
+        let base_type = Some(enum_def.underlying_type.base_type);
+        add_bit_flags(
+            &mut warnings,
+            &enum_def.name,
+            enum_def.attributes.as_ref(),
+            base_type,
+        );
     }
     for object in &schema.objects {
+        add_repeated(&mut warnings, object.attributes.as_ref());
         for field in &object.fields {
-            if !is_companion(object, field) && !is_lower_snake_case(&field.name) {
-                warnings.push(name_style(&object.name, &field.name));
+            if !is_companion(object, field) {
+                add_name(&mut warnings, &object.name, &field.name);
+                add_field(&mut warnings, field.attributes.as_ref());
             }
+        }
+    }
+    for service in &schema.services {
+        add_repeated(&mut warnings, service.attributes.as_ref());
+        for call in &service.calls {
+            add_repeated(&mut warnings, call.attributes.as_ref());
         }
     }
     warnings
@@ -31,33 +45,76 @@ pub fn declaration_warnings(schema: &Schema) -> Vec<String> {
     let mut warnings = Vec::new();
     for enum_def in &schema.enums {
         let attributes = enum_def.attributes.as_ref();
-        let is_bit_flags = attributes.is_some_and(|attributes| attributes.has("bit_flags"));
-        let base_type = enum_def
-            .underlying_type
-            .as_ref()
-            .and_then(|ty| ty.base_type);
-        if is_bit_flags && !base_type.is_some_and(is_unsigned) {
-            warnings.push(signed_bit_flags(enum_def.name.as_deref().unwrap_or("")));
+        add_repeated(&mut warnings, attributes);
+        for value in &enum_def.values {
+            add_repeated(&mut warnings, value.attributes.as_ref());
         }
+        let ty = enum_def.underlying_type.as_ref();
+        let name = enum_def.name.as_deref().unwrap_or_default();
+        add_bit_flags(
+            &mut warnings,
+            name,
+            attributes,
+            ty.and_then(|ty| ty.base_type),
+        );
     }
     for object in &schema.objects {
-        let names = object
-            .fields
-            .iter()
-            .filter_map(|field| field.name.as_deref());
-        for name in names.filter(|name| !is_lower_snake_case(name)) {
-            warnings.push(name_style(object.name.as_deref().unwrap_or(""), name));
+        add_repeated(&mut warnings, object.attributes.as_ref());
+        let object_name = object.name.as_deref().unwrap_or_default();
+        for field in &object.fields {
+            let name = field.name.as_deref().unwrap_or_default();
+            add_name(&mut warnings, object_name, name);
+            add_field(&mut warnings, field.attributes.as_ref());
+        }
+    }
+    for service in &schema.services {
+        add_repeated(&mut warnings, service.attributes.as_ref());
+        for call in &service.calls {
+            add_repeated(&mut warnings, call.attributes.as_ref());
         }
     }
     warnings
 }
 
-fn signed_bit_flags(name: &str) -> String {
-    format!("{name}: underlying type of bit_flags enum must be unsigned")
+/// An attribute that is there twice. Only the first one counts.
+fn add_repeated(warnings: &mut Vec<String>, attributes: Option<&Attributes>) {
+    let mut seen = HashSet::new();
+    let entries = attributes.into_iter().flat_map(|a| &a.entries);
+    for name in entries.filter_map(|entry| entry.key.as_deref()) {
+        if !seen.insert(name) {
+            warnings.push(format!("attribute already found: {name}"));
+        }
+    }
 }
 
-fn name_style(object: &str, field: &str) -> String {
-    format!("{object}: field names should be lowercase snake_case, got: {field}")
+fn add_field(warnings: &mut Vec<String>, attributes: Option<&Attributes>) {
+    add_repeated(warnings, attributes);
+    if attributes.is_some_and(|a| a.has("vector64") && a.has("offset64")) {
+        let warning = "attribute `vector64` implies `offset64` and isn't required.";
+        warnings.push(warning.to_string());
+    }
+}
+
+fn add_name(warnings: &mut Vec<String>, object: &str, field: &str) {
+    if !is_lower_snake_case(field) {
+        warnings.push(format!(
+            "{object}: field names should be lowercase snake_case, got: {field}"
+        ));
+    }
+}
+
+fn add_bit_flags(
+    warnings: &mut Vec<String>,
+    name: &str,
+    attributes: Option<&Attributes>,
+    base_type: Option<BaseType>,
+) {
+    let is_bit_flags = attributes.is_some_and(|attributes| attributes.has("bit_flags"));
+    if is_bit_flags && !base_type.is_some_and(is_unsigned) {
+        warnings.push(format!(
+            "{name}: underlying type of bit_flags enum must be unsigned"
+        ));
+    }
 }
 
 /// The first field without an `id` attribute, as `Table.field`.
@@ -88,7 +145,8 @@ fn is_companion(object: &ResolvedObject, field: &ResolvedField) -> bool {
 }
 
 fn is_lower_snake_case(name: &str) -> bool {
-    !name.bytes().any(|byte| byte.is_ascii_uppercase())
+    name.bytes()
+        .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'_'))
 }
 
 fn is_unsigned(base_type: BaseType) -> bool {
@@ -142,6 +200,26 @@ mod tests {
             [
                 "E: underlying type of bit_flags enum must be unsigned",
                 "T: field names should be lowercase snake_case, got: okName",
+            ]
+        );
+    }
+
+    #[test]
+    fn warns_about_attributes_without_an_effect() {
+        // Arrange
+        let schema =
+            schema("table T (private, private) { a:[int] (vector64, offset64, id:0, id:1); }");
+
+        // Act
+        let warnings = schema_warnings(&schema);
+
+        // Assert
+        assert_eq!(
+            warnings,
+            [
+                "attribute already found: private",
+                "attribute already found: id",
+                "attribute `vector64` implies `offset64` and isn't required.",
             ]
         );
     }

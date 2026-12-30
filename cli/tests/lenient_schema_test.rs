@@ -118,11 +118,14 @@ fn the_lowest_enum_number_cannot_be_repeated() {
     let message = error("enum E:byte { A = -1, B, C = -1 }");
 
     // Assert
-    assert!(message.contains("duplicate enum value -1"), "{message}");
+    assert!(
+        message.contains("all enum values must be unique: A and C are both -1"),
+        "{message}"
+    );
 }
 
 #[test]
-fn a_struct_field_can_only_have_the_default_zero() {
+fn a_struct_field_can_only_have_a_default_of_zero() {
     // Arrange
     let sources = [
         "struct S { a:int = 1; }",
@@ -136,7 +139,7 @@ fn a_struct_field_can_only_have_the_default_zero() {
 
         // Assert
         assert!(
-            message.contains("default values are not allowed"),
+            message.contains("default values are not supported for struct fields"),
             "{message}"
         );
     }
@@ -146,20 +149,26 @@ fn a_struct_field_can_only_have_the_default_zero() {
 fn defaults_and_required_are_errors_where_they_have_no_meaning() {
     // Arrange
     let cases = [
-        ("table T { a:float = hello; }", "which is not a number"),
+        ("table T { a:float = hello; }", "invalid number: \"hello\""),
         (
-            "enum E:byte { A, B } table T { a:int = E.B; }",
-            "which is not a number",
+            "enum E:byte { A, B } table T { a:int = \"E.C\"; }",
+            "unknown enum value: E.C",
         ),
         (
             "struct S { x:int; } table T { a:S = 0; }",
-            "cannot have a default value",
+            "type mismatch: expecting: , found: int, name: a, value: 0",
         ),
-        ("table T { a:int (required); }", "since it is a scalar"),
-        ("struct S { a:int (required); }", "since it is a scalar"),
+        (
+            "table T { a:int (required); }",
+            "only non-scalar fields in tables may be 'required'",
+        ),
+        (
+            "struct S { a:int (required); }",
+            "struct fields are always required",
+        ),
         (
             "table T { a:string = null (required); }",
-            "both optional and required",
+            "Cannot assign token starting with 'null' to value of <string> type.",
         ),
     ];
 

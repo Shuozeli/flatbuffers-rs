@@ -1,1 +1,1 @@
-ANALYZE ERROR: bit_flags value 8 out of range in enum 'Flags': must be 0..8 for ubyte
+ANALYZE ERROR: testdata/golden/error_bitflags_out_of_range.fbs:1:56: bit flag out of range of underlying integral type

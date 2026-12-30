@@ -30,6 +30,8 @@ pub(crate) struct EnumInfo {
 pub(crate) struct StructInfo {
     pub name: String,
     pub qualified_name: String,
+    /// At least the alignment of this struct and of all earlier ones.
+    pub max_alignment: usize,
 }
 
 pub(crate) struct TableInfo {
