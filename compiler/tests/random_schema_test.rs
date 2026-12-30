@@ -50,7 +50,7 @@ fn random_schema_compiles_typescript() {
             gen_mutable: false,
             ..Default::default()
         };
-        generate_typescript(&result.schema, &opts).unwrap_or_else(|e| {
+        generate_typescript(&result.schema, &opts, "test").unwrap_or_else(|e| {
             panic!("seed {seed} failed TS codegen:\n---\n{fbs_text}---\nerror: {e}");
         });
     }

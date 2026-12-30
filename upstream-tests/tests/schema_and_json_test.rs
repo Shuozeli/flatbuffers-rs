@@ -589,16 +589,16 @@ fn type_aliases_hold_the_limits_of_their_types() {
     // Arrange
     let mut builder = flatbuffers::FlatBufferBuilder::new();
     let args = example::TypeAliasesArgs {
-        i8: i8::MIN,
-        u8: u8::MAX,
-        i16: i16::MIN,
-        u16: u16::MAX,
-        i32: i32::MIN,
-        u32: u32::MAX,
-        i64: i64::MIN,
-        u64: u64::MAX,
-        f32: 2.3,
-        f64: 2.3,
+        i8_: i8::MIN,
+        u8_: u8::MAX,
+        i16_: i16::MIN,
+        u16_: u16::MAX,
+        i32_: i32::MIN,
+        u32_: u32::MAX,
+        i64_: i64::MIN,
+        u64_: u64::MAX,
+        f32_: 2.3,
+        f64_: 2.3,
         ..Default::default()
     };
     let aliases = example::TypeAliases::create(&mut builder, &args);
@@ -608,11 +608,11 @@ fn type_aliases_hold_the_limits_of_their_types() {
     let read = flatbuffers::root::<example::TypeAliases>(builder.finished_data()).unwrap();
 
     // Assert
-    assert_eq!((read.i8(), read.u8()), (i8::MIN, u8::MAX));
-    assert_eq!((read.i16(), read.u16()), (i16::MIN, u16::MAX));
-    assert_eq!((read.i32(), read.u32()), (i32::MIN, u32::MAX));
-    assert_eq!((read.i64(), read.u64()), (i64::MIN, u64::MAX));
-    assert_eq!((read.f32(), read.f64()), (2.3, 2.3));
+    assert_eq!((read.i8_(), read.u8_()), (i8::MIN, u8::MAX));
+    assert_eq!((read.i16_(), read.u16_()), (i16::MIN, u16::MAX));
+    assert_eq!((read.i32_(), read.u32_()), (i32::MIN, u32::MAX));
+    assert_eq!((read.i64_(), read.u64_()), (i64::MIN, u64::MAX));
+    assert_eq!((read.f32_(), read.f64_()), (2.3, 2.3));
 }
 
 // ---------------------------------------------------------------------------

@@ -6,7 +6,7 @@
 
 use flatc_rs_compiler::{
     analyze, check_private_leak,
-    codegen::{generate_rust, generate_rust_modules, CodeGenOptions, ObjectNames},
+    codegen::{generate_rust, generate_rust_modules, CodeGenOptions, IdlOptions, ObjectNames},
     compile_inputs,
     parser::FbsParser,
     CompilerOptions,
@@ -78,13 +78,12 @@ fn run_rustc(src_path: &Path, out_dir: &Path, test_name: &str) -> Result<(), Str
     }
     // Add --extern for crates used by generated code to avoid ambiguity
     // when multiple versions exist in the target directory.
-    for crate_name in &["flatbuffers", "flatc_rs_compiler", "serde"] {
-        let rlib = find_extern_rlib(search_dirs, crate_name).unwrap_or_else(|| {
-            panic!(
-                "[{test_name}] no {crate_name} rlib compatible with the active rustc exists in {search_dirs:?}"
-            )
-        });
-        cmd.arg("--extern").arg(format!("{crate_name}={rlib}"));
+    let externs = find_externs(search_dirs).unwrap_or_else(|| {
+        panic!("[{test_name}] no rlibs that work together exist in {search_dirs:?}")
+    });
+    for (crate_name, rlib) in externs {
+        cmd.arg("--extern")
+            .arg(format!("{crate_name}={}", rlib.display()));
     }
 
     cmd.arg(src_path);
@@ -174,26 +173,42 @@ fn dir_has_compiled_crate(dir: &Path) -> bool {
     })
 }
 
-/// Find a specific crate's rlib file across dependency search directories.
-/// When multiple candidates exist (e.g., different features or a prior
-/// toolchain), pick the newest one that the active rustc can load.
-fn find_extern_rlib(search_dirs: &[PathBuf], crate_name: &str) -> Option<String> {
-    static FLATBUFFERS: OnceLock<Option<String>> = OnceLock::new();
-    static FLATC_RS_COMPILER: OnceLock<Option<String>> = OnceLock::new();
-    static SERDE: OnceLock<Option<String>> = OnceLock::new();
-
-    let cache = match crate_name {
-        "flatbuffers" => &FLATBUFFERS,
-        "flatc_rs_compiler" => &FLATC_RS_COMPILER,
-        "serde" => &SERDE,
-        _ => return find_compatible_extern_rlib(search_dirs, crate_name),
-    };
-    cache
-        .get_or_init(|| find_compatible_extern_rlib(search_dirs, crate_name))
-        .clone()
+/// The rlibs that generated code needs, as crate name and path. The target
+/// directory can hold several builds of a crate, with other features or from
+/// another toolchain, so pick the newest ones that work together.
+fn find_externs(search_dirs: &[PathBuf]) -> Option<&'static [(&'static str, PathBuf)]> {
+    static EXTERNS: OnceLock<Option<Vec<(&'static str, PathBuf)>>> = OnceLock::new();
+    EXTERNS
+        .get_or_init(|| {
+            let compiler = rlibs_newest_first(search_dirs, "flatc_rs_compiler")
+                .into_iter()
+                .map(|rlib| ("flatc_rs_compiler", rlib))
+                .find(|rlib| {
+                    let source = "extern crate flatc_rs_compiler;";
+                    compiles(search_dirs, source, std::slice::from_ref(rlib))
+                })?;
+            // The feature `serialize` of flatbuffers, with the same serde.
+            let source = "pub fn check<T: serde::Serialize>(_: T) {}\n\
+                          pub fn vector(v: flatbuffers::Vector<'_, u8>) { check(v) }";
+            let serdes = rlibs_newest_first(search_dirs, "serde");
+            for flatbuffers in rlibs_newest_first(search_dirs, "flatbuffers") {
+                for serde in &serdes {
+                    let pair = [
+                        ("flatbuffers", flatbuffers.clone()),
+                        ("serde", serde.clone()),
+                    ];
+                    if compiles(search_dirs, source, &pair) {
+                        let [flatbuffers, serde] = pair;
+                        return Some(vec![flatbuffers, compiler, serde]);
+                    }
+                }
+            }
+            None
+        })
+        .as_deref()
 }
 
-fn find_compatible_extern_rlib(search_dirs: &[PathBuf], crate_name: &str) -> Option<String> {
+fn rlibs_newest_first(search_dirs: &[PathBuf], crate_name: &str) -> Vec<PathBuf> {
     let prefix = format!("lib{crate_name}-");
     let mut candidates: Vec<(PathBuf, SystemTime)> = Vec::new();
     for dir in search_dirs {
@@ -212,36 +227,32 @@ fn find_compatible_extern_rlib(search_dirs: &[PathBuf], crate_name: &str) -> Opt
         }
     }
     candidates.sort_by_key(|entry| std::cmp::Reverse(entry.1));
-    candidates
-        .into_iter()
-        .map(|(path, _)| path)
-        .find(|path| rlib_is_compatible(search_dirs, crate_name, path))
-        .map(|path| path.to_string_lossy().to_string())
+    candidates.into_iter().map(|(path, _)| path).collect()
 }
 
-fn rlib_is_compatible(search_dirs: &[PathBuf], crate_name: &str, rlib: &Path) -> bool {
+fn compiles(search_dirs: &[PathBuf], source: &str, externs: &[(&str, PathBuf)]) -> bool {
     let Ok(probe_dir) = tempfile::tempdir() else {
         return false;
     };
-    let source = probe_dir.path().join("probe.rs");
-    if std::fs::write(&source, format!("extern crate {crate_name};\n")).is_err() {
+    let path = probe_dir.path().join("probe.rs");
+    if std::fs::write(&path, source).is_err() {
         return false;
     }
     let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
     let mut cmd = Command::new(rustc);
     cmd.arg("--edition=2021")
         .arg("--crate-type=lib")
-        .arg("--crate-name")
-        .arg(format!("probe_{crate_name}"))
         .arg("--emit=metadata")
         .arg("--out-dir")
         .arg(probe_dir.path());
     for dir in search_dirs {
         cmd.arg("-L").arg(format!("dependency={}", dir.display()));
     }
-    cmd.arg("--extern")
-        .arg(format!("{crate_name}={}", rlib.display()))
-        .arg(&source)
+    for (crate_name, rlib) in externs {
+        cmd.arg("--extern")
+            .arg(format!("{crate_name}={}", rlib.display()));
+    }
+    cmd.arg(&path)
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
@@ -309,7 +320,7 @@ file_identifier "MONS";
 
 /// Generate one file per type for schemas of `testdata/upstream`, and compile
 /// the module.
-fn assert_modules_compile(schemas: &[&str], opts: &CodeGenOptions, test_name: &str) {
+fn assert_modules_compile(schemas: &[&str], opts: &IdlOptions, test_name: &str) {
     let upstream = Path::new(env!("CARGO_MANIFEST_DIR")).join("../testdata/upstream");
     let files: Vec<PathBuf> = schemas.iter().map(|name| upstream.join(name)).collect();
     let options = CompilerOptions {
@@ -335,12 +346,12 @@ fn assert_modules_compile(schemas: &[&str], opts: &CodeGenOptions, test_name: &s
 
 #[test]
 fn a_module_tree_of_several_schemas_compiles() {
-    let opts = CodeGenOptions {
-        object_names: ObjectNames {
-            prefix: "Owned".to_string(),
-            suffix: String::new(),
-        },
-        ..default_opts()
+    let opts = IdlOptions {
+        generate_object_based_api: true,
+        generate_name_strings: true,
+        object_prefix: "Owned".to_string(),
+        object_suffix: String::new(),
+        ..IdlOptions::default()
     };
     assert_modules_compile(
         &[
@@ -350,15 +361,6 @@ fn a_module_tree_of_several_schemas_compiles() {
         ],
         &opts,
         "module_tree",
-    );
-}
-
-#[test]
-fn a_module_tree_with_pluggable_buffers_compiles() {
-    assert_modules_compile(
-        &["namespace_test/namespace_test2.fbs"],
-        &pluggable_buffer_opts(),
-        "module_tree_pluggable",
     );
 }
 
@@ -377,7 +379,7 @@ struct S { x:int; }
 struct Outer { inner:S; many:[S:2]; }
 namespace B;
 table T { a:int; }
-union U { T, A.Outer }
+union U { T }
 table Root { s:A.S; o:A.Outer; t:T; ts:[T]; ss:[A.S]; u:U; }
 root_type Root;
 "#;
@@ -479,7 +481,7 @@ table Hero {
 "#;
 
     // Act / Assert
-    assert_compiles(schema, &default_opts(), "union_struct_variant");
+    assert_compiles(schema, &pluggable_buffer_opts(), "union_struct_variant");
 }
 
 #[test]

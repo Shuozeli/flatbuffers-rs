@@ -100,7 +100,7 @@ fn cli_nodejs_alias_generates_typescript() {
     run_flatc(
         "nodejs_alias",
         &["--nodejs"],
-        &["monster.ts", "cli.ts", "cli/test.ts", "cli/test/monster.ts"],
+        &["cli/test.ts", "cli/test/monster.ts"],
     );
 }
 
@@ -110,22 +110,11 @@ fn cli_ts_generates_one_module_per_type_with_namespace_barrels() {
         "ts_modules",
         &["--ts"],
         &[
-            "monster.ts",
-            "cli.ts",
             "cli/test.ts",
             "cli/test/monster.ts",
             "cli/test/vec3.ts",
             "cli/test/color.ts",
         ],
-    );
-}
-
-#[test]
-fn cli_ts_flat_files_keeps_the_single_file_layout() {
-    run_flatc(
-        "ts_flat_files",
-        &["--ts", "--ts-flat-files"],
-        &["monster_generated.ts"],
     );
 }
 
@@ -174,7 +163,7 @@ fn cli_ts_module_barrels_export_only_their_own_input() {
 }
 
 #[test]
-fn cli_multi_input_codegen_isolates_each_output_for_every_language() {
+fn cli_multi_input_codegen_isolates_each_output() {
     // Arrange
     let tmp = tempfile::tempdir().unwrap();
     let schema_a = tmp.path().join("a.fbs");
@@ -190,11 +179,7 @@ fn cli_multi_input_codegen_isolates_each_output_for_every_language() {
     )
     .unwrap();
 
-    for (flag, extension, extra) in [
-        ("--rust", "rs", None),
-        ("--ts", "ts", Some("--ts-flat-files")),
-        ("--python-models", "py", None),
-    ] {
+    for (flag, extension) in [("--rust", "rs"), ("--python-models", "py")] {
         let out_dir = tmp.path().join(extension);
 
         // Act
@@ -202,7 +187,6 @@ fn cli_multi_input_codegen_isolates_each_output_for_every_language() {
             .arg("-o")
             .arg(&out_dir)
             .arg(flag)
-            .args(extra)
             .arg(&schema_a)
             .arg(&schema_b)
             .output()

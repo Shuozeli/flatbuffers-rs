@@ -191,6 +191,31 @@ pub(super) fn parse_float(text: &str) -> Option<f64> {
     Some(if negative { -value } else { value })
 }
 
+/// Upstream `EscapeString` with text outside of ASCII as `\u00E9`.
+pub(super) fn escape_string(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            '\r' => out.push_str("\\r"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            ' '..='~' => out.push(c),
+            _ => {
+                let mut units = [0; 2];
+                for unit in c.encode_utf16(&mut units) {
+                    out.push_str(&format!("\\u{unit:04X}"));
+                }
+            }
+        }
+    }
+    out.push('"');
+    out
+}
+
 /// The error for a schema feature that a language cannot represent.
 pub(super) fn unsupported(def: &Definition, reason: &str) -> CodeGenError {
     CodeGenError::Unsupported(format!("'{}': {reason}", def.fully_qualified_name()))
@@ -199,6 +224,18 @@ pub(super) fn unsupported(def: &Definition, reason: &str) -> CodeGenError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn escapes_strings_like_json() {
+        // Arrange
+        let text = "a\"b\\\n\u{1}\u{e9}\u{1f600}";
+
+        // Act
+        let literal = escape_string(text);
+
+        // Assert
+        assert_eq!(literal, r#""a\"b\\\n\u0001\u00E9\uD83D\uDE00""#);
+    }
 
     #[test]
     fn parses_hexadecimal_floats() {

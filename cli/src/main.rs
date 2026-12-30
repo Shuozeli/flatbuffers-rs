@@ -15,11 +15,10 @@ use flatc_rs_compiler::{
     check_private_leak,
     codegen::{
         generate_flatc, generate_grpc, generate_java, generate_kotlin, generate_python,
-        generate_rust, generate_rust_modules, generate_swift, generate_typescript,
-        generate_typescript_modules, runtime_language_warnings, service_warnings,
-        swift_grpc_warnings, swift_option_warnings, CodeGenOptions, GeneratedFile, GrpcLanguage,
-        IdlOptions, JavaCodeGenOptions, KotlinCodeGenOptions, Language, PythonCodeGenOptions,
-        RuntimeLanguage, SwiftCodeGenOptions, TsCodeGenOptions,
+        generate_rust, generate_rust_modules, generate_swift, runtime_language_warnings,
+        service_warnings, swift_grpc_warnings, swift_option_warnings, CodeGenOptions,
+        GeneratedFile, GrpcLanguage, IdlOptions, JavaCodeGenOptions, KotlinCodeGenOptions,
+        Language, PythonCodeGenOptions, RuntimeLanguage, SwiftCodeGenOptions,
     },
     compile_inputs,
     conform::check_conform,
@@ -114,7 +113,7 @@ struct Cli {
     rust_module_root_file: bool,
 
     /// Generate Rust readers over a pluggable byte-buffer abstraction.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "rust_module_root_file")]
     rust_pluggable_buffer: bool,
 
     // -- File handling --
@@ -212,10 +211,8 @@ struct Cli {
     #[arg(long)]
     reflect_names: bool,
 
-    /// TypeScript: write one `<schema>_generated.ts` file of nested
-    /// `export namespace` blocks instead of the default one ES module per
-    /// type (plus per-namespace barrel modules and `<schema>.ts`).
-    #[arg(long)]
+    /// Deprecated alias of --gen-all.
+    #[arg(long, hide = true)]
     ts_flat_files: bool,
 
     /// Deprecated alias of --gen-all.
@@ -583,9 +580,14 @@ fn main() {
     if cli.gen_includes {
         warn("--gen-includes is deprecated, it is the default", &cli);
     }
-    if cli.ts_entry_points {
-        warn("--ts-entry-points is deprecated, use --gen-all", &cli);
-        cli.gen_all = true;
+    for (selected, flag) in [
+        (cli.ts_flat_files, "--ts-flat-files"),
+        (cli.ts_entry_points, "--ts-entry-points"),
+    ] {
+        if selected {
+            warn(&format!("{flag} is deprecated, use --gen-all"), &cli);
+            cli.gen_all = true;
+        }
     }
 
     // Warn about language-specific flags without the language.
@@ -851,12 +853,14 @@ fn main() {
         reflect_names: cli.reflect_names,
         no_includes: cli.no_includes,
         no_leak_private_annotation: cli.no_leak_private_annotation,
+        rust_serialize: cli.rust_serialize,
+        rust_module_root_file: cli.rust_module_root_file,
         filename_suffix: &cli.filename_suffix,
         filename_ext: cli.filename_ext.as_deref(),
         bfbs_filenames: cli.bfbs_filenames.as_deref(),
     });
 
-    // Options of each input; the modules of all inputs share one root file.
+    // Options of each input; the Rust modules of all inputs share one root file.
     let mut rust_module_options = Vec::new();
 
     for (index, input_result) in input_results.iter().enumerate() {
@@ -870,7 +874,7 @@ fn main() {
         });
 
         let sources = &input_result.source_files;
-        if cli.rust {
+        if cli.rust_pluggable_buffer && cli.rust {
             let rust_opts = CodeGenOptions {
                 gen_name_constants: cli.gen_name_strings,
                 gen_object_api: cli.gen_object_api,
@@ -879,85 +883,13 @@ fn main() {
                 gen_only_files: gen_only_files.clone(),
                 no_includes: cli.no_includes,
                 no_leak_private: cli.no_leak_private_annotation,
-                rust_pluggable_buffer: cli.rust_pluggable_buffer,
+                rust_pluggable_buffer: true,
             };
-            if cli.rust_module_root_file {
-                rust_module_options.push(rust_opts);
-            } else {
-                let ext = cli.filename_ext.as_deref().unwrap_or("rs");
-                let code = match generate_rust(schema, &rust_opts) {
-                    Ok(code) => code,
-                    Err(e) => {
-                        eprintln!("error: {e}");
-                        process::exit(1);
-                    }
-                };
-                let out_path =
-                    match output_file_path(input_file, &cli.filename_suffix, ext, output_dir) {
-                        Ok(p) => p,
-                        Err(e) => {
-                            eprintln!("error: {e}");
-                            process::exit(1);
-                        }
-                    };
-
-                output.emit(&out_path, &code);
-            }
-        }
-        output.finish_rule(sources);
-
-        if cli.ts || cli.nodejs {
-            let ts_opts = TsCodeGenOptions {
-                gen_object_api: cli.gen_object_api,
-                object_names: cli.flatc.object_names(),
-                no_import_ext: flatc_options.ts_no_import_ext,
-                omit_entrypoint: flatc_options.ts_omit_entrypoint,
-                undefined_for_optionals: cli.flatc.ts_undefined_for_optionals,
-                gen_only_files: gen_only_files.clone(),
-                gen_mutable: cli.gen_mutable,
-            };
-            if cli.ts_flat_files {
-                let ext = cli.filename_ext.as_deref().unwrap_or("ts");
-                let code = match generate_typescript(schema, &ts_opts) {
-                    Ok(code) => code,
-                    Err(e) => {
-                        eprintln!("error: {e}");
-                        process::exit(1);
-                    }
-                };
-                let out_path =
-                    match output_file_path(input_file, &cli.filename_suffix, ext, output_dir) {
-                        Ok(p) => p,
-                        Err(e) => {
-                            eprintln!("error: {e}");
-                            process::exit(1);
-                        }
-                    };
-
-                output.emit(&out_path, &code);
-            } else {
-                let root_name = match input_file.file_stem() {
-                    Some(stem) => stem.to_string_lossy().to_string(),
-                    None => {
-                        eprintln!(
-                            "error: input path has no file name: {}",
-                            input_file.display()
-                        );
-                        process::exit(1);
-                    }
-                };
-                let files = match generate_typescript_modules(schema, &ts_opts, &root_name) {
-                    Ok(files) => files,
-                    Err(e) => {
-                        eprintln!("error: {e}");
-                        process::exit(1);
-                    }
-                };
-                for file in files {
-                    let out_path = output_dir.join(&file.path);
-                    output.emit(&out_path, &file.code);
-                }
-            }
+            let ext = cli.filename_ext.as_deref().unwrap_or("rs");
+            let code = generate_rust(schema, &rust_opts).unwrap_or_else(|e| exit_with_error(&e));
+            let out_path = output_file_path(input_file, &cli.filename_suffix, ext, output_dir)
+                .unwrap_or_else(|e| exit_with_error(&e));
+            output.emit(&out_path, &code);
         }
         output.finish_rule(sources);
 
@@ -1000,7 +932,16 @@ fn main() {
             with_binary_schema_file: cli.schema,
             ..flatc_options.clone()
         };
-        for language in cli.flatc.languages() {
+        let mut languages = cli.flatc.languages();
+        if cli.rust && cli.rust_module_root_file {
+            rust_module_options.push(options.clone());
+        } else if cli.rust && !cli.rust_pluggable_buffer {
+            languages.push(Language::Rust);
+        }
+        if cli.ts || cli.nodejs {
+            languages.push(Language::TypeScript);
+        }
+        for language in languages {
             let files = if matches!(language, Language::Lua | Language::Nim) {
                 let schema = schema_with_project_paths(&cli, index, schema);
                 let options = IdlOptions {

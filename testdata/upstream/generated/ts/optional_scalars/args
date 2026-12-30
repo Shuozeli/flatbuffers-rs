@@ -1,0 +1,4 @@
+--ts
+--gen-object-api
+--ts-undefined-for-optionals
+optional_scalars.fbs

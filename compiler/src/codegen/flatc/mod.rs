@@ -26,8 +26,10 @@ mod nim;
 mod options;
 mod php;
 mod python;
+mod rust;
 pub(crate) mod swift;
 mod text;
+mod ts;
 mod writer;
 
 use crate::schema::resolved::ResolvedSchema;
@@ -56,6 +58,8 @@ pub enum Language {
     Nim,
     Php,
     Python,
+    Rust,
+    TypeScript,
 }
 
 /// Languages for which `rpc_service` declarations can be turned into gRPC code.
@@ -78,8 +82,11 @@ pub fn generate_flatc(
     options: &IdlOptions,
 ) -> Result<Vec<GeneratedFile>, CodeGenError> {
     schema.validate()?;
-    let idl = Idl::new(schema, options, file_name)?;
+    let mut idl = Idl::new(schema, options, file_name)?;
     idl.check_language(language)?;
+    if matches!(language, Language::Rust | Language::TypeScript) {
+        idl.keep_zero_strings();
+    }
     match language {
         Language::Cpp => cpp::generate(&idl),
         Language::CSharp => csharp::generate(&idl),
@@ -94,7 +101,26 @@ pub fn generate_flatc(
         Language::Nim => nim::generate(&idl),
         Language::Php => php::generate(&idl),
         Language::Python => python::generate(&idl),
+        Language::Rust => rust::generate(&idl),
+        Language::TypeScript => ts::generate(&idl),
     }
+}
+
+/// Generate Rust as one file per type and a `mod.rs` that contains them all
+/// (`--rust-module-root-file`). Paths are relative to the directory that
+/// becomes the module. Types of several schemas share the tree.
+pub fn generate_rust_modules(
+    schemas: &[(&ResolvedSchema, &IdlOptions)],
+) -> Result<Vec<GeneratedFile>, CodeGenError> {
+    let idls = schemas.iter().map(|(schema, options)| {
+        schema.validate()?;
+        let mut idl = Idl::new(schema, options, "")?;
+        idl.check_language(Language::Rust)?;
+        idl.keep_zero_strings();
+        Ok(idl)
+    });
+    let idls = idls.collect::<Result<Vec<_>, CodeGenError>>()?;
+    rust::generate_modules(&idls.iter().collect::<Vec<_>>())
 }
 
 /// Generate the gRPC code of the services in `schema`. There is no file when

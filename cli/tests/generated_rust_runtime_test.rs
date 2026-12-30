@@ -268,7 +268,7 @@ fn the_object_api_has_a_default_for_large_arrays() {
 }
 
 #[test]
-fn serde_reads_the_large_arrays_that_it_writes() {
+fn serde_writes_readers_and_reads_enums() {
     // Arrange
     let generated = Crate::new(ARRAYS, &["--gen-object-api", "--rust-serialize"]);
 
@@ -277,14 +277,15 @@ fn serde_reads_the_large_arrays_that_it_writes() {
         ONE_FILE,
         "    let mut arrays = ArraysT { kinds: [Kind::Other; 40], ..Default::default() };
     arrays.numbers[32] = 7;
-    arrays.points[49].y = 9;
-    let json = serde_json::to_value(&arrays).unwrap();
-    assert_eq!(json[\"numbers\"].as_array().unwrap().len(), 33);
-    assert_eq!(serde_json::from_value::<ArraysT>(json.clone()).unwrap(), arrays);
-    let mut short = json;
-    short[\"numbers\"].as_array_mut().unwrap().pop();
-    let error = serde_json::from_value::<ArraysT>(short).unwrap_err();
-    assert!(error.to_string().contains(\"invalid length 32\"), \"{error}\");",
+    let texts = TextsT { arrays: Some(arrays), ..Default::default() };
+    let mut builder = flatbuffers::FlatBufferBuilder::new();
+    let offset = texts.pack(&mut builder);
+    builder.finish(offset, None);
+    let read = flatbuffers::root::<Texts>(builder.finished_data()).unwrap();
+    let json = serde_json::to_value(&read).unwrap();
+    assert_eq!(json[\"arrays\"][\"numbers\"][32], 7);
+    let kind = json[\"arrays\"][\"kinds\"][0].to_string();
+    assert_eq!(serde_json::from_str::<Kind>(&kind).unwrap(), Kind::Other);",
     );
 }
 

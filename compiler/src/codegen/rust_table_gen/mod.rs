@@ -24,16 +24,16 @@ pub fn generate(
     reader::gen_offset_marker(w, name, vis);
     w.blank();
     type_map::gen_rust_doc_comment(w, obj.documentation.as_ref());
-    reader::gen_reader_struct(w, name, vis, opts);
+    reader::gen_reader_struct(w, name, vis);
     w.blank();
-    reader::gen_follow_impl(w, name, opts);
+    reader::gen_follow_impl(w, name);
     w.blank();
     reader::gen_impl_block(w, schema, obj, name, current_ns, opts)?;
     w.blank();
     reader::gen_verifiable_impl(w, schema, obj, name, current_ns)?;
     builder::gen_args_struct(w, schema, obj, name, current_ns)?;
     w.blank();
-    builder::gen_builder(w, schema, obj, name, current_ns, opts)?;
+    builder::gen_builder(w, schema, obj, name, current_ns)?;
     w.blank();
     reader::gen_debug_impl(w, schema, obj, name, current_ns, opts)?;
 

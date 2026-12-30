@@ -272,4 +272,26 @@ impl IdlNamer {
         let name = convert_snake(&self.escape_keyword(name.schema_name()), Case::UpperCamel);
         format!("{prefix}{name}{suffix}")
     }
+
+    /// Upstream `LegacyRustNativeVariant`.
+    pub fn legacy_rust_native_variant(&self, val: &EnumVal) -> String {
+        convert_snake(&self.escape_keyword(&val.name), Case::UpperCamel)
+    }
+
+    /// Upstream `LegacyRustFieldOffsetName`.
+    pub fn legacy_rust_field_offset_name(&self, field: &FieldDef) -> String {
+        format!("VT_{}", self.escape_keyword(field.name())).to_ascii_uppercase()
+    }
+
+    /// Upstream `LegacyRustUnionTypeOffsetName`.
+    pub fn legacy_rust_union_type_offset_name(&self, field: &FieldDef) -> String {
+        let name = format!("{}_type", field.name());
+        format!("VT_{}", self.escape_keyword(&name)).to_ascii_uppercase()
+    }
+
+    /// Upstream `LegacyRustUnionTypeMethod`, which does not escape keywords.
+    pub fn legacy_rust_union_type_method(&self, field: &FieldDef) -> String {
+        let name = convert_case(field.name(), self.config.fields, Case::LowerCamel);
+        format!("{name}_type")
+    }
 }

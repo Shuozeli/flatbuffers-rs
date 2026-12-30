@@ -4,342 +4,356 @@ extern crate alloc;
 
 #[allow(unused_imports, dead_code)]
 pub mod my_game {
-  extern crate alloc;
-
-  #[allow(unused_imports, dead_code)]
-  pub mod example {
     extern crate alloc;
 
-    #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
-    pub const ENUM_MIN_COLOR: i8 = 1;
-    #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
-    pub const ENUM_MAX_COLOR: i8 = 8;
-    #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
-    #[allow(non_camel_case_types)]
-    pub const ENUM_VALUES_COLOR: [Color; 3] = [
-      Color::Red,
-      Color::Green,
-      Color::Blue,
-    ];
+    #[allow(unused_imports, dead_code)]
+    pub mod example {
+        extern crate alloc;
 
-    #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
-    #[repr(transparent)]
-    pub struct Color(pub i8);
-    #[allow(non_upper_case_globals)]
-    impl Color {
-      pub const Red: Self = Self(1);
-      pub const Green: Self = Self(2);
-      pub const Blue: Self = Self(8);
+        #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
+        pub const ENUM_MIN_COLOR: i8 = 1;
 
-      pub const ENUM_MIN: i8 = 1;
-      pub const ENUM_MAX: i8 = 8;
-      pub const ENUM_VALUES: &'static [Self] = &[
-        Self::Red,
-        Self::Green,
-        Self::Blue,
-      ];
-      /// Returns the variant's name or "" if unknown.
-      pub fn variant_name(self) -> Option<&'static str> {
-        match self {
-          Self::Red => Some("Red"),
-          Self::Green => Some("Green"),
-          Self::Blue => Some("Blue"),
-          _ => None,
+        #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
+        pub const ENUM_MAX_COLOR: i8 = 8;
+
+        #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
+        #[allow(non_camel_case_types)]
+        pub const ENUM_VALUES_COLOR: [Color; 3] = [
+            Color::Red,
+            Color::Green,
+            Color::Blue,
+        ];
+
+        #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+        #[repr(transparent)]
+        pub struct Color(pub i8);
+
+        #[allow(non_upper_case_globals)]
+        impl Color {
+            pub const Red: Self = Self(1);
+            pub const Green: Self = Self(2);
+            pub const Blue: Self = Self(8);
+
+            pub const ENUM_MIN: i8 = 1;
+            pub const ENUM_MAX: i8 = 8;
+            pub const ENUM_VALUES: &'static [Self] = &[
+                Self::Red,
+                Self::Green,
+                Self::Blue,
+            ];
+
+            /// Returns the variant's name or "" if unknown.
+            pub fn variant_name(self) -> Option<&'static str> {
+                match self {
+                    Self::Red => Some("Red"),
+                    Self::Green => Some("Green"),
+                    Self::Blue => Some("Blue"),
+                    _ => None,
+                }
+            }
         }
-      }
-    }
-    impl ::core::fmt::Debug for Color {
-      fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
-        if let Some(name) = self.variant_name() {
-          f.write_str(name)
-        } else {
-          f.write_fmt(format_args!("<UNKNOWN {:?}>", self.0))
+
+        impl ::core::fmt::Debug for Color {
+            fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+                if let Some(name) = self.variant_name() {
+                    f.write_str(name)
+                } else {
+                    f.write_fmt(format_args!("<UNKNOWN {:?}>", self.0))
+                }
+            }
         }
-      }
-    }
-    impl<'a> ::flatbuffers::Follow<'a> for Color {
-      type Inner = Self;
-      #[inline]
-      unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        let b = unsafe { ::flatbuffers::read_scalar_at::<i8>(buf, loc) };
-        Self(b)
-      }
-    }
 
-    impl ::flatbuffers::Push for Color {
-      type Output = Color;
-      #[inline]
-      unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-        unsafe { ::flatbuffers::emplace_scalar::<i8>(dst, self.0) };
-      }
-    }
+        impl<'a> ::flatbuffers::Follow<'a> for Color {
+            type Inner = Self;
 
-    impl ::flatbuffers::EndianScalar for Color {
-      type Scalar = i8;
-      #[inline]
-      fn to_little_endian(self) -> i8 {
-        self.0.to_le()
-      }
-      #[inline]
-      #[allow(clippy::wrong_self_convention)]
-      fn from_little_endian(v: i8) -> Self {
-        let b = i8::from_le(v);
-        Self(b)
-      }
-    }
-
-    impl<'a> ::flatbuffers::Verifiable for Color {
-      #[inline]
-      fn run_verifier(
-    v: &mut ::flatbuffers::Verifier, pos: usize
-  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
-        i8::run_verifier(v, pos)
-      }
-    }
-
-    impl ::flatbuffers::SimpleToVerifyInSlice for Color {}
-
-    pub enum MonsterOffset {}
-
-    #[derive(Copy, Clone, PartialEq)]
-    pub struct Monster<'a> {
-      pub _tab: ::flatbuffers::Table<'a>,
-    }
-
-    impl<'a> ::flatbuffers::Follow<'a> for Monster<'a> {
-      type Inner = Monster<'a>;
-      #[inline]
-      unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
-      }
-    }
-
-    impl<'a> Monster<'a> {
-      pub const VT_HP: ::flatbuffers::VOffsetT = 4;
-      pub const VT_COLOR: ::flatbuffers::VOffsetT = 6;
-
-      pub const fn get_fully_qualified_name() -> &'static str {
-        "MyGame.Example.Monster"
-      }
-
-      #[inline]
-      pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
-        Monster { _tab: table }
-      }
-      #[allow(unused_mut)]
-      pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
-        _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
-        args: &'args MonsterArgs
-      ) -> ::flatbuffers::WIPOffset<Monster<'bldr>> {
-        let mut builder = MonsterBuilder::new(_fbb);
-        builder.add_hp(args.hp);
-        builder.add_color(args.color);
-        builder.finish()
-      }
-
-
-      #[inline]
-      pub fn hp(&self) -> i32 {
-        // Safety:
-        // Created from valid Table for this object
-        // which contains a valid value in this slot
-        unsafe { self._tab.get::<i32>(Monster::VT_HP, Some(100)).unwrap()}
-      }
-      #[inline]
-      pub fn color(&self) -> Color {
-        // Safety:
-        // Created from valid Table for this object
-        // which contains a valid value in this slot
-        unsafe { self._tab.get::<Color>(Monster::VT_COLOR, Some(Color::Blue)).unwrap()}
-      }
-    }
-
-    impl ::flatbuffers::Verifiable for Monster<'_> {
-      #[inline]
-      fn run_verifier(
-        v: &mut ::flatbuffers::Verifier, pos: usize
-      ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
-        v.visit_table(pos)?
-         .visit_field::<i32>("hp", Self::VT_HP, false)?
-         .visit_field::<Color>("color", Self::VT_COLOR, false)?
-         .finish();
-        Ok(())
-      }
-    }
-    pub struct MonsterArgs {
-        pub hp: i32,
-        pub color: Color,
-    }
-    impl<'a> Default for MonsterArgs {
-      #[inline]
-      fn default() -> Self {
-        MonsterArgs {
-          hp: 100,
-          color: Color::Blue,
+            #[inline]
+            unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+                let b = unsafe { ::flatbuffers::read_scalar_at::<i8>(buf, loc) };
+                Self(b)
+            }
         }
-      }
-    }
 
-    pub struct MonsterBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
-      fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
-      start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
-    }
-    impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> MonsterBuilder<'a, 'b, A> {
-      #[inline]
-      pub fn add_hp(&mut self, hp: i32) {
-        self.fbb_.push_slot::<i32>(Monster::VT_HP, hp, 100);
-      }
-      #[inline]
-      pub fn add_color(&mut self, color: Color) {
-        self.fbb_.push_slot::<Color>(Monster::VT_COLOR, color, Color::Blue);
-      }
-      #[inline]
-      pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> MonsterBuilder<'a, 'b, A> {
-        let start = _fbb.start_table();
-        MonsterBuilder {
-          fbb_: _fbb,
-          start_: start,
+        impl ::flatbuffers::Push for Color {
+            type Output = Color;
+
+            #[inline]
+            unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
+                unsafe { ::flatbuffers::emplace_scalar::<i8>(dst, self.0) };
+            }
         }
-      }
-      #[inline]
-      pub fn finish(self) -> ::flatbuffers::WIPOffset<Monster<'a>> {
-        let o = self.fbb_.end_table(self.start_);
-        ::flatbuffers::WIPOffset::new(o.value())
-      }
-    }
 
-    impl ::core::fmt::Debug for Monster<'_> {
-      fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-        let mut ds = f.debug_struct("Monster");
-        ds.field("hp", &self.hp());
-        ds.field("color", &self.color());
-        ds.finish()
-      }
-    }
+        impl ::flatbuffers::EndianScalar for Color {
+            type Scalar = i8;
 
-    #[non_exhaustive]
-    #[derive(Debug, Clone, PartialEq)]
-    pub struct MonsterT {
-      pub hp: i32,
-      pub color: Color,
-    }
+            #[inline]
+            fn to_little_endian(self) -> i8 {
+                self.0.to_le()
+            }
 
-    impl Default for MonsterT {
-      fn default() -> Self {
-        Self {
-          hp: 100,
-          color: Color::Blue,
+            #[inline]
+            #[allow(clippy::wrong_self_convention)]
+            fn from_little_endian(v: i8) -> Self {
+                let b = i8::from_le(v);
+                Self(b)
+            }
         }
-      }
-    }
 
-    impl MonsterT {
-      pub fn pack<'b, A: ::flatbuffers::Allocator + 'b>(
-    &self,
-    _fbb: &mut ::flatbuffers::FlatBufferBuilder<'b, A>,
-  ) -> ::flatbuffers::WIPOffset<Monster<'b>> {
-        let hp = self.hp;
-        let color = self.color;
-        Monster::create(_fbb, &MonsterArgs {
-          hp,
-          color,
-        })
-      }
-    }
-
-    impl Monster<'_> {
-      pub fn unpack(&self) -> MonsterT {
-        let hp = self.hp();
-        let color = self.color();
-        MonsterT {
-          hp,
-          color,
+        impl<'a> ::flatbuffers::Verifiable for Color {
+            #[inline]
+            fn run_verifier(
+                v: &mut ::flatbuffers::Verifier, pos: usize
+            ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+                i8::run_verifier(v, pos)
+            }
         }
-      }
-    }
 
+        impl ::flatbuffers::SimpleToVerifyInSlice for Color {}
 
-    /// Verifies that a buffer of bytes contains a `Monster`
-    /// and returns it.
-    /// Note that verification is still experimental and may not
-    /// catch every error, or be maximally performant. For the
-    /// previous, unchecked, behavior use
-    /// `root_as_monster_unchecked`.
-    #[inline]
-    pub fn root_as_monster(buf: &[u8]) -> Result<Monster<'_>, ::flatbuffers::InvalidFlatbuffer> {
-      ::flatbuffers::root::<Monster>(buf)
-    }
+        pub enum MonsterOffset {}
 
-    /// Verifies that a buffer of bytes contains a size prefixed
-    /// `Monster` and returns it.
-    /// Note that verification is still experimental and may not
-    /// catch every error, or be maximally performant. For the
-    /// previous, unchecked, behavior use
-    /// `size_prefixed_root_as_monster_unchecked`.
-    #[inline]
-    pub fn size_prefixed_root_as_monster(buf: &[u8]) -> Result<Monster<'_>, ::flatbuffers::InvalidFlatbuffer> {
-      ::flatbuffers::size_prefixed_root::<Monster>(buf)
-    }
+        #[derive(Copy, Clone, PartialEq)]
+        pub struct Monster<'a> {
+            pub _tab: ::flatbuffers::Table<'a>,
+        }
 
-    /// Verifies, with the given options, that a buffer of bytes
-    /// contains a `Monster` and returns it.
-    /// Note that verification is still experimental and may not
-    /// catch every error, or be maximally performant. For the
-    /// previous, unchecked, behavior use
-    /// `root_as_monster_unchecked`.
-    #[inline]
-    pub fn root_as_monster_with_opts<'b, 'o>(
-      opts: &'o ::flatbuffers::VerifierOptions,
-      buf: &'b [u8],
-    ) -> Result<Monster<'b>, ::flatbuffers::InvalidFlatbuffer> {
-      ::flatbuffers::root_with_opts::<Monster<'b>>(opts, buf)
-    }
+        impl<'a> ::flatbuffers::Follow<'a> for Monster<'a> {
+            type Inner = Monster<'a>;
 
-    /// Verifies, with the given verifier options, that a buffer of
-    /// bytes contains a size prefixed `Monster` and returns
-    /// it. Note that verification is still experimental and may not
-    /// catch every error, or be maximally performant. For the
-    /// previous, unchecked, behavior use
-    /// `root_as_monster_unchecked`.
-    #[inline]
-    pub fn size_prefixed_root_as_monster_with_opts<'b, 'o>(
-      opts: &'o ::flatbuffers::VerifierOptions,
-      buf: &'b [u8],
-    ) -> Result<Monster<'b>, ::flatbuffers::InvalidFlatbuffer> {
-      ::flatbuffers::size_prefixed_root_with_opts::<Monster<'b>>(opts, buf)
-    }
+            #[inline]
+            unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+                Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+            }
+        }
 
-    /// Assumes, without verification, that a buffer of bytes contains a Monster and returns it.
-    /// # Safety
-    /// Callers must trust the given bytes do indeed contain a valid `Monster`.
-    #[inline]
-    pub unsafe fn root_as_monster_unchecked(buf: &[u8]) -> Monster<'_> {
-      unsafe { ::flatbuffers::root_unchecked::<Monster>(buf) }
-    }
+        impl<'a> Monster<'a> {
+            pub const VT_HP: ::flatbuffers::VOffsetT = 4;
+            pub const VT_COLOR: ::flatbuffers::VOffsetT = 6;
 
-    /// Assumes, without verification, that a buffer of bytes contains a size prefixed Monster and returns it.
-    /// # Safety
-    /// Callers must trust the given bytes do indeed contain a valid size prefixed `Monster`.
-    #[inline]
-    pub unsafe fn size_prefixed_root_as_monster_unchecked(buf: &[u8]) -> Monster<'_> {
-      unsafe { ::flatbuffers::size_prefixed_root_unchecked::<Monster>(buf) }
-    }
+            pub const fn get_fully_qualified_name() -> &'static str {
+                "MyGame.Example.Monster"
+            }
 
-    #[inline]
-    pub fn finish_monster_buffer<'a, 'b, A: ::flatbuffers::Allocator + 'a>(
-      fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
-      root: ::flatbuffers::WIPOffset<Monster<'a>>
-    ) {
-      fbb.finish(root, None);
-    }
+            #[inline]
+            pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+                Monster { _tab: table }
+            }
 
-    #[inline]
-    pub fn finish_size_prefixed_monster_buffer<'a, 'b, A: ::flatbuffers::Allocator + 'a>(
-      fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
-      root: ::flatbuffers::WIPOffset<Monster<'a>>
-    ) {
-      fbb.finish_size_prefixed(root, None);
-    }
+            #[allow(unused_mut)]
+            pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+                _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+                args: &'args MonsterArgs
+            ) -> ::flatbuffers::WIPOffset<Monster<'bldr>> {
+                let mut builder = MonsterBuilder::new(_fbb);
+                builder.add_hp(args.hp);
+                builder.add_color(args.color);
+                builder.finish()
+            }
 
-  } // pub mod Example
+            pub fn unpack(&self) -> MonsterT {
+                let hp = self.hp();
+                let color = self.color();
+                MonsterT {
+                    hp,
+                    color,
+                }
+            }
+
+            #[inline]
+            pub fn hp(&self) -> i32 {
+                // Safety:
+                // Created from valid Table for this object
+                // which contains a valid value in this slot
+                unsafe { self._tab.get::<i32>(Monster::VT_HP, Some(100)).unwrap()}
+            }
+
+            #[inline]
+            pub fn color(&self) -> Color {
+                // Safety:
+                // Created from valid Table for this object
+                // which contains a valid value in this slot
+                unsafe { self._tab.get::<Color>(Monster::VT_COLOR, Some(Color::Blue)).unwrap()}
+            }
+        }
+
+        impl ::flatbuffers::Verifiable for Monster<'_> {
+            #[inline]
+            fn run_verifier(
+                v: &mut ::flatbuffers::Verifier, pos: usize
+            ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+                v.visit_table(pos)?
+                    .visit_field::<i32>("hp", Self::VT_HP, false)?
+                    .visit_field::<Color>("color", Self::VT_COLOR, false)?
+                    .finish();
+                Ok(())
+            }
+        }
+
+        pub struct MonsterArgs {
+            pub hp: i32,
+            pub color: Color,
+        }
+
+        impl<'a> Default for MonsterArgs {
+            #[inline]
+            fn default() -> Self {
+                MonsterArgs {
+                    hp: 100,
+                    color: Color::Blue,
+                }
+            }
+        }
+
+        pub struct MonsterBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+            fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+            start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+        }
+
+        impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> MonsterBuilder<'a, 'b, A> {
+            #[inline]
+            pub fn add_hp(&mut self, hp: i32) {
+                self.fbb_.push_slot::<i32>(Monster::VT_HP, hp, 100);
+            }
+
+            #[inline]
+            pub fn add_color(&mut self, color: Color) {
+                self.fbb_.push_slot::<Color>(Monster::VT_COLOR, color, Color::Blue);
+            }
+
+            #[inline]
+            pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> MonsterBuilder<'a, 'b, A> {
+                let start = _fbb.start_table();
+                MonsterBuilder {
+                    fbb_: _fbb,
+                    start_: start,
+                }
+            }
+
+            #[inline]
+            pub fn finish(self) -> ::flatbuffers::WIPOffset<Monster<'a>> {
+                let o = self.fbb_.end_table(self.start_);
+                ::flatbuffers::WIPOffset::new(o.value())
+            }
+        }
+
+        impl ::core::fmt::Debug for Monster<'_> {
+            fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                let mut ds = f.debug_struct("Monster");
+                ds.field("hp", &self.hp());
+                ds.field("color", &self.color());
+                ds.finish()
+            }
+        }
+
+        #[non_exhaustive]
+        #[derive(Debug, Clone, PartialEq)]
+        pub struct MonsterT {
+            pub hp: i32,
+            pub color: Color,
+        }
+
+        impl Default for MonsterT {
+            fn default() -> Self {
+                Self {
+                    hp: 100,
+                    color: Color::Blue,
+                }
+            }
+        }
+
+        impl MonsterT {
+            pub fn pack<'b, A: ::flatbuffers::Allocator + 'b>(
+                &self,
+                _fbb: &mut ::flatbuffers::FlatBufferBuilder<'b, A>
+            ) -> ::flatbuffers::WIPOffset<Monster<'b>> {
+                let hp = self.hp;
+                let color = self.color;
+                Monster::create(_fbb, &MonsterArgs{
+                    hp,
+                    color,
+                })
+            }
+        }
+
+        /// Verifies that a buffer of bytes contains a `Monster`
+        /// and returns it.
+        /// Note that verification is still experimental and may not
+        /// catch every error, or be maximally performant. For the
+        /// previous, unchecked, behavior use
+        /// `root_as_monster_unchecked`.
+        #[inline]
+        pub fn root_as_monster(buf: &[u8]) -> Result<Monster<'_>, ::flatbuffers::InvalidFlatbuffer> {
+            ::flatbuffers::root::<Monster>(buf)
+        }
+
+        /// Verifies that a buffer of bytes contains a size prefixed
+        /// `Monster` and returns it.
+        /// Note that verification is still experimental and may not
+        /// catch every error, or be maximally performant. For the
+        /// previous, unchecked, behavior use
+        /// `size_prefixed_root_as_monster_unchecked`.
+        #[inline]
+        pub fn size_prefixed_root_as_monster(buf: &[u8]) -> Result<Monster<'_>, ::flatbuffers::InvalidFlatbuffer> {
+            ::flatbuffers::size_prefixed_root::<Monster>(buf)
+        }
+
+        /// Verifies, with the given options, that a buffer of bytes
+        /// contains a `Monster` and returns it.
+        /// Note that verification is still experimental and may not
+        /// catch every error, or be maximally performant. For the
+        /// previous, unchecked, behavior use
+        /// `root_as_monster_unchecked`.
+        #[inline]
+        pub fn root_as_monster_with_opts<'b, 'o>(
+            opts: &'o ::flatbuffers::VerifierOptions,
+            buf: &'b [u8],
+        ) -> Result<Monster<'b>, ::flatbuffers::InvalidFlatbuffer> {
+            ::flatbuffers::root_with_opts::<Monster<'b>>(opts, buf)
+        }
+
+        /// Verifies, with the given verifier options, that a buffer of
+        /// bytes contains a size prefixed `Monster` and returns
+        /// it. Note that verification is still experimental and may not
+        /// catch every error, or be maximally performant. For the
+        /// previous, unchecked, behavior use
+        /// `root_as_monster_unchecked`.
+        #[inline]
+        pub fn size_prefixed_root_as_monster_with_opts<'b, 'o>(
+            opts: &'o ::flatbuffers::VerifierOptions,
+            buf: &'b [u8],
+        ) -> Result<Monster<'b>, ::flatbuffers::InvalidFlatbuffer> {
+            ::flatbuffers::size_prefixed_root_with_opts::<Monster<'b>>(opts, buf)
+        }
+
+        /// Assumes, without verification, that a buffer of bytes contains a Monster and returns it.
+        /// # Safety
+        /// Callers must trust the given bytes do indeed contain a valid `Monster`.
+        #[inline]
+        pub unsafe fn root_as_monster_unchecked(buf: &[u8]) -> Monster<'_> {
+            unsafe { ::flatbuffers::root_unchecked::<Monster>(buf) }
+        }
+
+        /// Assumes, without verification, that a buffer of bytes contains a size prefixed Monster and returns it.
+        /// # Safety
+        /// Callers must trust the given bytes do indeed contain a valid size prefixed `Monster`.
+        #[inline]
+        pub unsafe fn size_prefixed_root_as_monster_unchecked(buf: &[u8]) -> Monster<'_> {
+            unsafe { ::flatbuffers::size_prefixed_root_unchecked::<Monster>(buf) }
+        }
+
+        #[inline]
+        pub fn finish_monster_buffer<'a, 'b, A: ::flatbuffers::Allocator + 'a>(
+            fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+            root: ::flatbuffers::WIPOffset<Monster<'a>>
+        ) {
+            fbb.finish(root, None);
+        }
+
+        #[inline]
+        pub fn finish_size_prefixed_monster_buffer<'a, 'b, A: ::flatbuffers::Allocator + 'a>(
+            fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+            root: ::flatbuffers::WIPOffset<Monster<'a>>
+        ) {
+            fbb.finish_size_prefixed(root, None);
+        }
+    } // pub mod Example
 } // pub mod MyGame

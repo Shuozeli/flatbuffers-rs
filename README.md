@@ -1,4 +1,4 @@
-<!-- agent-updated: 2026-12-26T00:39:34Z -->
+<!-- agent-updated: 2026-12-30T05:40:00Z -->
 # flatbuffers-rs
 
 A pure Rust implementation of the [FlatBuffers](https://flatbuffers.dev/) compiler (`flatc`).
@@ -16,7 +16,7 @@ Drop-in replacement: same `.fbs` input, same generated code output, same binary 
 - C++, C#, Dart, Go, Java, Kotlin (JVM and Multiplatform), Lobster, Lua, Nim, PHP, Python and Swift code generation for the official runtimes, and JSON Schema; see [docs/languages.md](docs/languages.md)
 - gRPC service code (`--grpc`) for C++, Go, Java, Python, Swift and TypeScript
 - `.proto` import (`--proto`) and FlexBuffers (`--flexbuffers`)
-- Serde Serialize/Deserialize support (`--rust-serialize`)
+- Serde support (`--rust-serialize`)
 - Binary schema (.bfbs) output and JSON/binary conversion
 - Schema backwards-compatibility checking (`--conform`)
 - Binary annotation (`--annotate`) for debugging FlatBuffer data
@@ -70,7 +70,7 @@ rewrite an output whose contents are unchanged.
 
 ```toml
 [build-dependencies]
-flatc-rs-compiler = "0.1"
+flatc-rs-compiler = "0.2"
 ```
 
 ```rust
@@ -105,7 +105,7 @@ complete option and incremental-rebuild contract.
 | Flag | Output | Runtime dependency | Notes |
 |------|--------|--------------------|-------|
 | `--rust` / `-r` | `schema_generated.rs` | `flatbuffers` crate | Full FlatBuffers readers, builders, verification, optional Object API, and opt-in pluggable buffer readers with `--rust-pluggable-buffer` |
-| `--ts` / `-T` | `schema.ts` + one module per type (`ns/type-name.ts`, namespace barrels) | `flatbuffers` npm package | TypeScript readers, builders, Object API, namespaces, unions, vectors, and mutate methods with `--gen-mutable`; tree-shakeable upstream layout. `--ts-flat-files` writes the single `schema_generated.ts` of `export namespace` blocks instead |
+| `--ts` / `-T` | one module per type (`ns/type-name.ts`) and per namespace; `--gen-all` for all included types | `flatbuffers` npm package | TypeScript readers, builders, Object API, namespaces, unions, vectors, and mutate methods with `--gen-mutable` |
 | `--nodejs` | same as `--ts` | `flatbuffers` npm package | Alias for `--ts`; useful when build scripts name the Node.js target explicitly |
 | `--swift` | `schema_generated.swift` | `FlatBuffers` Swift package | Readers, builders, verification, mutators with `--gen-mutable`, object API with `--gen-object-api`, JSON encoding with `--gen-json-emit` |
 | `--java` / `-j` | one file per type, `My/Namespace/Type.java` | `flatbuffers-java` | Readers, builders, and mutators with `--gen-mutable` |
@@ -118,18 +118,9 @@ See [docs/swift-java-kotlin.md](docs/swift-java-kotlin.md) for what the Swift, J
 
 Rust generated code is slice-backed by default for compatibility with upstream `flatbuffers` APIs. Add `--rust-pluggable-buffer` to generate readers over the `flatc_rs_compiler::runtime::FlatBufferRead` abstraction, including `root_as_<name>_in(&buffer)` helpers for custom byte providers such as mmap or arena-backed buffers that expose one stable immutable byte sequence through `all_bytes()` and `range()`. A program with such code needs `flatc-rs-compiler` with only the feature `runtime`, which does not build the compiler. Builders still use the upstream `flatbuffers::Allocator` path.
 
-Generated Rust tables use the upstream-style associated constructor
-`Type::create(&mut builder, &TypeArgs { ... })`; the former standalone
-camel-case `createType(...)` helper is not emitted. Deprecated fields retain
-their reader accessors for old-data compatibility, but builders, Args, Object
-API, `Debug`, and serde traversal omit them. Together, these rules make
-deprecated fields read-only and keep normal public-module consumers
-warning-clean without suppressing Rust lints. The coordinated SchemaHub
-integration passes its 591-test release workspace with generated-code crates
-using `#![deny(warnings)]`, plus all seven real-world usage codelabs.
-Union accessors for struct variants also compile without importing
-`flatbuffers::Follow`: generated code uses the fully qualified trait and the
-public `Table::buf()`/`Table::loc()` API.
+The Rust and TypeScript output is that of the official `flatc`, byte for byte.
+It differs only where the official code does not compile or gives wrong values;
+[docs/languages.md](docs/languages.md#rust) lists every case.
 
 The program and the library are separate crates, so that users of the library
 do not build command line dependencies:
@@ -153,7 +144,6 @@ Output names follow C++ `flatc` conventions: `{input_stem}{suffix}.{ext}`. The d
 | `--rust` / `-r` | Generate Rust code |
 | `--ts` / `-T` | Generate TypeScript code |
 | `--nodejs` | Generate TypeScript code for Node.js projects (alias for `--ts`) |
-| `--ts-flat-files` | TypeScript: one `schema_generated.ts` file of nested namespaces instead of one ES module per type |
 | `--swift` | Generate Swift code |
 | `--java` / `-j` | Generate Java code |
 | `--kotlin` | Generate Kotlin code |
@@ -169,7 +159,7 @@ Output names follow C++ `flatc` conventions: `{input_stem}{suffix}.{ext}`. The d
 | `--gen-name-strings` | Generate type name constants |
 | `--gen-all` | Generate code for all included schemas |
 | `--gen-mutable` | Generate mutators (C++, C#, Java, Kotlin, Swift, TypeScript) |
-| `--rust-serialize` | Add serde Serialize/Deserialize derives |
+| `--rust-serialize` | Implement serde's `Serialize` for readers, and `Deserialize` for enums |
 | `--rust-pluggable-buffer` | Generate Rust readers over a replaceable `FlatBufferRead` byte-buffer abstraction |
 | `--rust-module-root-file` | Generate one file per type and a `mod.rs` that contains them |
 | `--no-includes` | Don't generate include statements |
@@ -230,8 +220,8 @@ bytes must be readable by both sides.
 
 | Check | What it shows | In CI |
 |---|---|---|
-| Recorded output of the official `flatc` | Generated files are the same, byte for byte, except for documented differences. For Rust this is one schema, compared without white space | yes |
-| All of upstream's test schemas, with several sets of flags, through both compilers | The same, for all languages but Rust and TypeScript, whose output is our own | no |
+| Recorded output of the official `flatc` | Generated files are the same, byte for byte, except for documented differences | yes |
+| All of upstream's test schemas, with several sets of flags, through both compilers | The same, except for documented differences | no |
 | Rust data exchange | Code from the official compiler reads what our code writes, and the other way round, field by field | yes |
 | Swift, Java and Kotlin data exchange | Each language and Rust write the same messages and read each other's; Rust also verifies every buffer | no |
 | Upstream's own tests for Rust, the parser, JSON, `.proto`, FlexBuffers, annotated binaries and TypeScript | Behavior is what upstream expects, also for errors | yes |
@@ -250,7 +240,9 @@ repository:
 - 11,882 different schemas from 1,130 public GitHub repositories, through both
   compilers. Of the 9,978 that both accept, 9,966 give the same `.bfbs`, byte for
   byte. The other 12 are [deliberate differences](docs/upstream-tests.md#deliberate-differences).
-  No schema is accepted only by the official compiler. The Rust and TypeScript code was not compiled.
+  Of the 9,775 for which both write Rust, 9,563 give the same files, and 9,419 of
+  the 9,852 for TypeScript. The others are the
+  [listed differences](docs/languages.md#rust).
 
 What is not covered: big-endian machines, Kotlin Multiplatform on anything but
 the JVM, and the checks done by hand on anything but Linux (arm64).

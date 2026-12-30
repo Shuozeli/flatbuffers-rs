@@ -47,10 +47,11 @@ struct TypeNames {
     net: &'static str,
     python: &'static str,
     kotlin: &'static str,
+    rust: &'static str,
 }
 
 macro_rules! names {
-    ($cpp:literal, $java:literal, $go:literal, $net:literal, $python:literal, $kotlin:literal) => {
+    ($cpp:literal, $java:literal, $go:literal, $net:literal, $python:literal, $kotlin:literal, $rust:literal) => {
         TypeNames {
             cpp: $cpp,
             java: $java,
@@ -58,6 +59,7 @@ macro_rules! names {
             net: $net,
             python: $python,
             kotlin: $kotlin,
+            rust: $rust,
         }
     };
 }
@@ -65,38 +67,62 @@ macro_rules! names {
 impl BaseType {
     fn names(self) -> TypeNames {
         match self {
-            Self::None => names!("uint8_t", "byte", "byte", "byte", "uint8", "UByte"),
-            Self::UType => names!("uint8_t", "byte", "byte", "byte", "uint8", "UByte"),
-            Self::Bool => names!("uint8_t", "boolean", "bool", "bool", "bool", "Boolean"),
-            Self::Char => names!("int8_t", "byte", "int8", "sbyte", "int8", "Byte"),
-            Self::UChar => names!("uint8_t", "byte", "byte", "byte", "uint8", "UByte"),
-            Self::Short => names!("int16_t", "short", "int16", "short", "int16", "Short"),
+            Self::None => names!("uint8_t", "byte", "byte", "byte", "uint8", "UByte", "u8"),
+            Self::UType => names!("uint8_t", "byte", "byte", "byte", "uint8", "UByte", "u8"),
+            Self::Bool => names!("uint8_t", "boolean", "bool", "bool", "bool", "Boolean", "bool"),
+            Self::Char => names!("int8_t", "byte", "int8", "sbyte", "int8", "Byte", "i8"),
+            Self::UChar => names!("uint8_t", "byte", "byte", "byte", "uint8", "UByte", "u8"),
+            Self::Short => names!("int16_t", "short", "int16", "short", "int16", "Short", "i16"),
             Self::UShort => {
-                names!("uint16_t", "short", "uint16", "ushort", "uint16", "UShort")
+                names!("uint16_t", "short", "uint16", "ushort", "uint16", "UShort", "u16")
             }
-            Self::Int => names!("int32_t", "int", "int32", "int", "int32", "Int"),
-            Self::UInt => names!("uint32_t", "int", "uint32", "uint", "uint32", "UInt"),
-            Self::Long => names!("int64_t", "long", "int64", "long", "int64", "Long"),
+            Self::Int => names!("int32_t", "int", "int32", "int", "int32", "Int", "i32"),
+            Self::UInt => names!("uint32_t", "int", "uint32", "uint", "uint32", "UInt", "u32"),
+            Self::Long => names!("int64_t", "long", "int64", "long", "int64", "Long", "i64"),
             Self::ULong => {
-                names!("uint64_t", "long", "uint64", "ulong", "uint64", "ULong")
+                names!("uint64_t", "long", "uint64", "ulong", "uint64", "ULong", "u64")
             }
             Self::Float => {
-                names!("float", "float", "float32", "float", "float32", "Float")
+                names!("float", "float", "float32", "float", "float32", "Float", "f32")
             }
             Self::Double => {
-                names!("double", "double", "float64", "double", "float64", "Double")
+                names!("double", "double", "float64", "double", "float64", "Double", "f64")
             }
             Self::String => {
-                names!("Offset<void>", "int", "int", "StringOffset", "int", "Int")
+                names!(
+                    "Offset<void>",
+                    "int",
+                    "int",
+                    "StringOffset",
+                    "int",
+                    "Int",
+                    "unused"
+                )
             }
-            Self::Vector => names!("Offset<void>", "int", "int", "VectorOffset", "int", "Int"),
+            Self::Vector => names!(
+                "Offset<void>",
+                "int",
+                "int",
+                "VectorOffset",
+                "int",
+                "Int",
+                "unused"
+            ),
             Self::Vector64 => {
-                names!("Offset64<void>", "int", "int", "VectorOffset", "int", "Int")
+                names!(
+                    "Offset64<void>",
+                    "int",
+                    "int",
+                    "VectorOffset",
+                    "int",
+                    "Int",
+                    "unused"
+                )
             }
             Self::Struct | Self::Union => {
-                names!("Offset<void>", "int", "int", "int", "int", "Int")
+                names!("Offset<void>", "int", "int", "int", "int", "Int", "unused")
             }
-            Self::Array => names!("int", "int", "int", "int", "int", "Int"),
+            Self::Array => names!("int", "int", "int", "int", "int", "Int", "unused"),
         }
     }
 
@@ -123,6 +149,10 @@ impl BaseType {
 
     pub fn kotlin_type(self) -> &'static str {
         self.names().kotlin
+    }
+
+    pub fn rust_type(self) -> &'static str {
+        self.names().rust
     }
 
     pub fn is_scalar(self) -> bool {
@@ -425,6 +455,8 @@ pub(super) struct FieldDef {
     /// The default as text: a decimal number, `null` for an optional scalar,
     /// `[]` for an empty vector, the contents of a string, and else `0`.
     pub constant: String,
+    /// A string with a default. `constant` cannot tell, since `0` is one too.
+    pub has_default_string: bool,
     /// Position in the vtable of a table, or in the bytes of a struct.
     pub offset: usize,
     pub deprecated: bool,
@@ -663,6 +695,11 @@ pub(super) struct Idl<'a> {
     pub native_included_files: Vec<String>,
     /// Files that the schema itself includes, sorted by path.
     pub included_files: Vec<IncludedFile>,
+    /// The `include` statements that led to all other files, in upstream's
+    /// order.
+    pub all_includes: &'a [String],
+    /// Every namespace, in the order of the declarations.
+    pub namespaces: Vec<Vec<String>>,
     pub uses_flexbuffers: bool,
 }
 
@@ -715,6 +752,18 @@ impl<'a> Idl<'a> {
                     .collect()
             })
             .unwrap_or_default();
+        // Upstream starts with the root namespace. A schema without files, or from
+        // a binary one, has the namespaces of its types.
+        let mut namespaces = vec![Vec::new()];
+        let declared = schema.fbs_files.iter().flat_map(|file| &file.namespaces);
+        let declared = declared.map(|namespace| namespace.split('.').map(str::to_string).collect());
+        let used = structs.iter().map(|def| &def.def);
+        let used = used.chain(enums.iter().map(|def: &EnumDef| &def.def));
+        for namespace in declared.chain(used.map(|def| def.namespace.clone())) {
+            if !namespaces.contains(&namespace) {
+                namespaces.push(namespace);
+            }
+        }
         let uses_flexbuffers = structs
             .iter()
             .flat_map(|def| &def.fields)
@@ -744,6 +793,8 @@ impl<'a> Idl<'a> {
                 .flat_map(|file| file.native_includes.iter().cloned())
                 .collect(),
             included_files,
+            all_includes: main_file.map_or(&[], |file| &file.all_includes),
+            namespaces,
             uses_flexbuffers,
         })
     }
@@ -817,10 +868,21 @@ impl<'a> Idl<'a> {
         }
     }
 
+    /// Strings with the default `0` are never absent. Upstream takes this
+    /// default for none, and so do the generators that do not call this.
+    pub fn keep_zero_strings(&mut self) {
+        for field in self.structs.iter_mut().flat_map(|def| &mut def.fields) {
+            if field.has_default_string && field.is_optional() {
+                field.presence = Presence::Default;
+            }
+        }
+    }
+
     /// Reject what upstream rejects for `language` while parsing.
     pub fn check_language(&self, language: Language) -> Result<(), CodeGenError> {
         use Language::{
-            CSharp, Cpp, Go, Java, JsonSchema, Kotlin, KotlinKmp, Lobster, Nim, Php, Python,
+            CSharp, Cpp, Go, Java, JsonSchema, Kotlin, KotlinKmp, Lobster, Nim, Php, Python, Rust,
+            TypeScript,
         };
         let unsupported = |field: &FieldDef, def: &StructDef, what: &str| {
             Err(CodeGenError::Unsupported(format!(
@@ -835,14 +897,24 @@ impl<'a> Idl<'a> {
                 if field.is_scalar_optional()
                     && !matches!(
                         language,
-                        Lobster | KotlinKmp | Cpp | CSharp | Go | Python | Nim | Java | Kotlin
+                        Lobster
+                            | KotlinKmp
+                            | Cpp
+                            | CSharp
+                            | Go
+                            | Python
+                            | Nim
+                            | Java
+                            | Kotlin
+                            | Rust
+                            | TypeScript
                     )
                 {
                     return unsupported(field, def, "optional scalars are not supported");
                 }
                 if (ty.is_string() || ty.is_vector())
                     && field.constant != "0"
-                    && !matches!(language, Nim | Cpp)
+                    && !matches!(language, Nim | Cpp | Rust | TypeScript)
                 {
                     return unsupported(
                         field,
@@ -854,14 +926,17 @@ impl<'a> Idl<'a> {
                     && ty.element == BaseType::Union
                     && !matches!(
                         language,
-                        Cpp | Php | CSharp | Nim | KotlinKmp | Java | Kotlin
+                        Cpp | Php | CSharp | Nim | KotlinKmp | Java | Kotlin | TypeScript
                     )
                 {
                     return unsupported(field, def, "vectors of unions are not supported");
                 }
                 // Upstream has no arrays for Kotlin.
                 if ty.is_array()
-                    && !matches!(language, Cpp | Python | CSharp | JsonSchema | Java | Kotlin)
+                    && !matches!(
+                        language,
+                        Cpp | Python | CSharp | JsonSchema | Java | Kotlin | Rust | TypeScript
+                    )
                 {
                     return unsupported(field, def, "fixed-length arrays are not supported");
                 }
@@ -871,7 +946,9 @@ impl<'a> Idl<'a> {
             }
         }
         for def in self.enums.iter().filter(|def| def.is_union) {
-            if def.underlying_type.base_type != BaseType::UType && language != Cpp {
+            if def.underlying_type.base_type != BaseType::UType
+                && !matches!(language, Cpp | TypeScript)
+            {
                 return Err(CodeGenError::Unsupported(format!(
                     "union '{}': an underlying type is not supported for {language:?}",
                     def.def.fully_qualified_name()
@@ -881,7 +958,7 @@ impl<'a> Idl<'a> {
                 |val: &EnumVal| !self.is_struct(&val.union_type) && !val.union_type.is_string();
             if !matches!(
                 language,
-                Cpp | Php | CSharp | Nim | KotlinKmp | Java | Kotlin
+                Cpp | Php | CSharp | Nim | KotlinKmp | Java | Kotlin | TypeScript
             ) && !def.vals.iter().all(only_tables)
             {
                 return Err(CodeGenError::Unsupported(format!(
@@ -960,6 +1037,7 @@ fn field_def(
         opts,
     );
     let constant = constant(field, &ty);
+    let has_default_string = ty.is_string() && field.default_string.is_some();
     let key = idl_model::is_key(field);
     let sibling_union_field = sibling_name
         .and_then(|name| fields.iter().position(|other| other.name == name))
@@ -1003,6 +1081,7 @@ fn field_def(
         def,
         ty,
         constant,
+        has_default_string,
         offset,
         key,
         presence,

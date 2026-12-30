@@ -1,9 +1,13 @@
-<!-- agent-updated: 2026-12-26T00:39:34Z -->
+<!-- agent-updated: 2026-12-30T05:40:00Z -->
 # Rust Pluggable Buffer Design
 
-Last updated: 2026-07-21
+Last updated: 2026-12-29
 
 ## Summary
+
+Since 2026-12-29 the default Rust output is that of the official `flatc`. The
+generator described here is used only with `--rust-pluggable-buffer`, which cannot
+be combined with `--rust-module-root-file`.
 
 Generated Rust FlatBuffers readers currently borrow a contiguous `&[u8]` through
 the upstream `flatbuffers` crate. The write path already has a plug-in point via

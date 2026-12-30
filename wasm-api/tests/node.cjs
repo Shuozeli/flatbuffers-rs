@@ -31,7 +31,12 @@ function captureError(callback) {
 }
 
 assert.match(wasm.compile_fbs_to_rust(singleSchema, true), /Monster/);
-assert.match(wasm.compile_fbs_to_ts(singleSchema, true), /Monster/);
+const singleModules = wasm.compile_fbs_to_ts(singleSchema, true);
+assert.deepEqual(
+  singleModules.map((file) => file.path),
+  ["monster.ts", "schema.ts"],
+);
+assert.match(singleModules[0].code, /export class MonsterT /);
 assert.ok(wasm.compile_fbs_to_bfbs(singleSchema) instanceof Uint8Array);
 assert.throws(
   () => wasm.annotate_flatbuffer(Uint8Array.of(0), singleSchema, "Monster"),
@@ -39,7 +44,10 @@ assert.throws(
 );
 
 assert.match(wasm.compile_fbs_files_to_rust(request, true), /Vec3/);
-assert.match(wasm.compile_fbs_files_to_ts(request, true), /Vec3/);
+assert.deepEqual(
+  wasm.compile_fbs_files_to_ts(request, true).map((file) => file.path),
+  ["vec3.ts", "monster.ts", "main.ts"],
+);
 assert.ok(wasm.compile_fbs_files_to_bfbs(request) instanceof Uint8Array);
 const annotationError = captureError(() =>
   wasm.annotate_flatbuffer_files(Uint8Array.of(0), request, "Monster"),
@@ -71,7 +79,8 @@ const missingError = captureError(() =>
 assert.equal(missingError.code, "include_not_found");
 assert.equal(missingError.details.include, "missing.fbs");
 
-const mutualIncludes = wasm.compile_fbs_files_to_ts(
+const mutualIncludes = wasm
+  .compile_fbs_files_to_ts(
   {
     entryPath: "a.fbs",
     files: [
@@ -80,7 +89,9 @@ const mutualIncludes = wasm.compile_fbs_files_to_ts(
     ],
   },
   false,
-);
+)
+  .map((file) => file.code)
+  .join();
 assert.match(mutualIncludes, /class A/);
 assert.match(mutualIncludes, /class B/);
 

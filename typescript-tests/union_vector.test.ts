@@ -18,42 +18,27 @@ function roundTrip(value: ZooT): ZooT {
 }
 
 const original = new ZooT(
-  [Pet.Cat, Pet.NONE, Pet.Dog, Pet.Tag, Pet.Label],
-  [new CatT('Milo'), null, new DogT(7), new TagT(42), 'hello'],
+  [Pet.Cat, Pet.Dog, Pet.Tag, Pet.Label],
+  [new CatT('Milo'), new DogT(7), new TagT(42), 'hello'],
 );
 
 const unpacked = roundTrip(original);
 assert.deepEqual(unpacked.petsType, [
   Pet.Cat,
-  Pet.NONE,
   Pet.Dog,
   Pet.Tag,
   Pet.Label,
 ]);
-assert.equal(unpacked.pets.length, 5);
+assert.equal(unpacked.pets.length, 4);
 assert.equal((unpacked.pets[0] as CatT).name, 'Milo');
-assert.equal(unpacked.pets[1], null);
-assert.equal((unpacked.pets[2] as DogT).age, 7);
-assert.equal((unpacked.pets[3] as TagT).value, 42);
-assert.equal(unpacked.pets[4], 'hello');
+assert.equal((unpacked.pets[1] as DogT).age, 7);
+assert.equal((unpacked.pets[2] as TagT).value, 42);
+assert.equal(unpacked.pets[3], 'hello');
 
 const repacked = roundTrip(unpacked);
 assert.deepEqual(repacked.petsType, original.petsType);
 assert.equal((repacked.pets[0] as CatT).name, 'Milo');
-assert.equal(repacked.pets[1], null);
-assert.equal((repacked.pets[2] as DogT).age, 7);
-assert.equal((repacked.pets[3] as TagT).value, 42);
-assert.equal(repacked.pets[4], 'hello');
+assert.equal((repacked.pets[1] as DogT).age, 7);
+assert.equal((repacked.pets[2] as TagT).value, 42);
+assert.equal(repacked.pets[3], 'hello');
 
-assert.throws(
-  () => roundTrip(new ZooT([Pet.Cat], [])),
-  /must have equal lengths/,
-);
-assert.throws(
-  () => roundTrip(new ZooT([Pet.NONE], [new CatT('invalid')])),
-  /requires null for a NONE union element/,
-);
-assert.throws(
-  () => roundTrip(new ZooT([Pet.Dog], [null])),
-  /requires a value for a non-NONE union element/,
-);

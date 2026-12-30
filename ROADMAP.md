@@ -1,4 +1,4 @@
-<!-- agent-updated: 2026-12-23T21:42:24Z -->
+<!-- agent-updated: 2026-12-30T05:40:00Z -->
 # flatc-rs Roadmap
 
 Last updated: 2026-07-25
@@ -28,6 +28,11 @@ accessors. Its generated-code compile harness now selects an rlib compatible
 with the active Rust compiler when a shared target directory contains stale
 artifacts from another toolchain. Focused generated-code tests, strict default
 and all-feature Clippy, and both full release workspace matrices pass.
+
+Since 2026-12-29 the Rust and TypeScript generators are ports of the official
+ones, like all others, and write the same files; this replaces the two points
+above for the default output. The former Rust generator remains for
+`--rust-pluggable-buffer`. See [docs/languages.md](docs/languages.md#rust).
 
 | Component               | Status   | Tests |
 |-------------------------|----------|-------|

@@ -204,9 +204,7 @@ pub(crate) fn rust_string_literal(text: &str) -> String {
         }
     }
     literal.push('"');
-    // With --rust-module-root-file, the generator replaces the paths in the
-    // code. This is not one.
-    literal.replace("super::", "super\\u{3a}:")
+    literal
 }
 
 /// Whether `ch` is a control character, ends a line in some language, or

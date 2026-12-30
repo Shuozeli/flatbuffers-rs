@@ -24,7 +24,7 @@ fn public_schema_consumers_reject_invalid_schemas_without_panicking() {
     let results = std::panic::catch_unwind(|| {
         [
             generate_rust(&schema, &CodeGenOptions::default()).map(|_| ()),
-            generate_typescript(&schema, &TsCodeGenOptions::default()).map(|_| ()),
+            generate_typescript(&schema, &TsCodeGenOptions::default(), "test").map(|_| ()),
         ]
         .into_iter()
         .map(|result| result.map_err(|error| error.to_string()))

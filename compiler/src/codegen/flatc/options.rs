@@ -95,12 +95,19 @@ pub struct IdlOptions {
     pub python_version: String,
     pub python_gen_numpy: bool,
 
+    // Rust
+    pub rust_serialize: bool,
+    pub rust_module_root_file: bool,
+    /// Write `use` statements for included schemas, as upstream always does.
+    pub rust_imports: bool,
+
     // Swift
     pub swift_implementation_only: bool,
 
     // TypeScript
     pub ts_no_import_ext: bool,
     pub ts_omit_entrypoint: bool,
+    pub ts_undefined_for_optionals: bool,
 
     // gRPC
     pub grpc_filename_suffix: String,
@@ -166,9 +173,13 @@ impl Default for IdlOptions {
             python_decode_obj_api_strings: false,
             python_version: String::new(),
             python_gen_numpy: true,
+            rust_serialize: false,
+            rust_module_root_file: false,
+            rust_imports: true,
             swift_implementation_only: false,
             ts_no_import_ext: false,
             ts_omit_entrypoint: false,
+            ts_undefined_for_optionals: false,
             grpc_filename_suffix: ".fb".to_string(),
             grpc_use_system_headers: true,
             grpc_search_path: String::new(),

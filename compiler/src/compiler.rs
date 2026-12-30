@@ -1,5 +1,5 @@
 use std::collections::hash_map::Entry;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -116,8 +116,10 @@ pub(crate) struct ParsedFile {
     includes: Vec<(String, String)>,
     /// The path before it was made canonical.
     opened_path: String,
-    /// The canonical path of every `include` statement, in order.
-    include_order: Vec<PathBuf>,
+    /// The canonical path and the text of every `include` statement, in order.
+    include_order: Vec<(PathBuf, String)>,
+    /// Upstream's hash of the name and the contents.
+    hash: u64,
 }
 
 struct ResolvedFiles {
@@ -596,6 +598,7 @@ impl<F: SchemaFileSystem> IncludeResolver<'_, F> {
         // Like upstream, a file with the name and the contents of an earlier one
         // is that file, wherever it is.
         let name = canonical.file_name().unwrap_or_default().to_os_string();
+        let hash = upstream_file_hash(opened_path, &source);
         match self.contents.entry((name, source)) {
             Entry::Occupied(earlier) => return Ok(earlier.get().clone()),
             Entry::Vacant(entry) => entry.insert(canonical.clone()),
@@ -603,6 +606,7 @@ impl<F: SchemaFileSystem> IncludeResolver<'_, F> {
 
         // Recursively resolve includes.
         let mut dependencies = Vec::new();
+        let mut include_order = Vec::new();
         let mut includes = Vec::new();
         for fbs_file in &output.schema.fbs_files {
             if let Some(include_name) = &fbs_file.filename {
@@ -615,6 +619,7 @@ impl<F: SchemaFileSystem> IncludeResolver<'_, F> {
                     include_path.to_string_lossy().to_string(),
                     include_name.clone(),
                 ));
+                include_order.push((dependency.clone(), include_name.clone()));
                 dependencies.push(dependency);
             }
         }
@@ -623,11 +628,11 @@ impl<F: SchemaFileSystem> IncludeResolver<'_, F> {
         includes.dedup_by(|a, b| a.0 == b.0);
         let includes = includes.into_iter().map(|(_, path, name)| (path, name));
         let includes = includes.collect();
-        self.dependencies
-            .insert(canonical.clone(), dependencies.clone());
+        self.dependencies.insert(canonical.clone(), dependencies);
         self.parsed_files.push(ParsedFile {
             includes,
-            include_order: dependencies,
+            include_order,
+            hash,
             path: canonical.clone(),
             schema: output.schema,
             state: output.state,
@@ -763,7 +768,7 @@ fn add_native_includes<'a>(
             .iter()
             .zip(&file.state.includes_before_native)
     };
-    for (position, path) in file.include_order.iter().enumerate() {
+    for (position, (path, _)) in file.include_order.iter().enumerate() {
         let Some(included) = by_path.get(path).filter(|file| !seen.contains(&file.path)) else {
             continue;
         };
@@ -772,6 +777,42 @@ fn add_native_includes<'a>(
         add_native_includes(included, by_path, seen, found);
     }
     found.extend(statements().map(|(name, _)| name.clone()));
+}
+
+/// Collect the hash and the first `include` statement of every included file.
+fn add_includes<'a>(
+    file: &'a ParsedFile,
+    by_path: &HashMap<&PathBuf, &'a ParsedFile>,
+    seen: &mut HashSet<&'a PathBuf>,
+    found: &mut BTreeMap<u64, String>,
+) {
+    seen.insert(&file.path);
+    for (path, statement) in &file.include_order {
+        let Some(included) = by_path.get(path).filter(|file| !seen.contains(&file.path)) else {
+            continue;
+        };
+        found.insert(included.hash, statement.clone());
+        add_includes(included, by_path, seen, found);
+    }
+}
+
+/// Upstream `HashFile`: FNV-1a of the name of the file and of its contents up to
+/// the first NUL.
+fn upstream_file_hash(opened_path: &str, source: &[u8]) -> u64 {
+    let fnv1a = |bytes: &[u8]| {
+        bytes.iter().fold(0xcbf2_9ce4_8422_2645_u64, |hash, byte| {
+            (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+        })
+    };
+    let name = opened_path
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(opened_path);
+    let text = source.split(|byte| *byte == 0).next().unwrap_or(source);
+    match text {
+        [] => fnv1a(name.as_bytes()),
+        text => fnv1a(name.as_bytes()) ^ fnv1a(text),
+    }
 }
 
 /// Merge schemas from multiple parsed files into a single `ParseOutput`.
@@ -808,6 +849,8 @@ pub(crate) fn merge_schemas<'a>(files: impl IntoIterator<Item = &'a ParsedFile>)
             native_includes: Vec::new(),
             opened_path: file.opened_path.clone(),
             last_namespace: file.state.last_namespace.clone(),
+            namespaces: file.state.namespaces.clone(),
+            all_includes: Vec::new(),
         });
 
         // Files are in dependency order, with the entry schema last. FlatBuffers
@@ -831,6 +874,9 @@ pub(crate) fn merge_schemas<'a>(files: impl IntoIterator<Item = &'a ParsedFile>)
             &mut HashSet::new(),
             &mut merged.native_includes,
         );
+        let mut includes = BTreeMap::new();
+        add_includes(entry, &by_path, &mut HashSet::new(), &mut includes);
+        merged.all_includes = includes.into_values().collect();
     }
 
     ParseOutput {

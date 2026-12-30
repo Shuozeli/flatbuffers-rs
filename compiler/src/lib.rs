@@ -80,7 +80,7 @@ pub use analyzer::{analyze, check_private_leak};
 #[cfg(feature = "compiler")]
 pub use codegen::{
     generate_java, generate_kotlin, generate_rust, generate_swift, generate_typescript,
-    generate_typescript_modules, CodeGenError,
+    CodeGenError,
 };
 #[cfg(feature = "compiler")]
 pub use compiler::{

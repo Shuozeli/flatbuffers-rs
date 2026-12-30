@@ -1,9 +1,8 @@
-<!-- agent-updated: 2026-12-26T00:39:34Z -->
+<!-- agent-updated: 2026-12-30T05:40:00Z -->
 # flatc-rs
 
 The FlatBuffers schema compiler `flatc` in pure Rust. It takes the same schemas
-and flags as the official compiler and writes the same files, except for Rust
-and TypeScript, whose code is our own, and a few
+and flags as the official compiler and writes the same files, except for a few
 [documented differences](https://github.com/Shuozeli/flatbuffers-rs/blob/main/docs/upstream-tests.md#deliberate-differences).
 
 ```bash

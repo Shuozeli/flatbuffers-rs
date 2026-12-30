@@ -145,7 +145,7 @@ fn rust_gen_table_basic() {
 }
 
 #[test]
-fn rust_gen_deprecated_fields_are_read_only_and_omitted_from_derived_views() {
+fn rust_gen_leaves_out_deprecated_fields() {
     // Arrange
     let schema =
         "table MobileEvent { old_id: string (deprecated); count: int; } root_type MobileEvent;";
@@ -166,23 +166,10 @@ fn rust_gen_deprecated_fields_are_read_only_and_omitted_from_derived_views() {
 
     // Assert
     assert!(
-        code.contains("pub fn old_id("),
-        "deprecated reader compatibility should remain available"
-    );
-    assert!(
         code.contains("ds.field(\"count\", &self.count());"),
         "Debug should include active fields"
     );
-    assert!(
-        !code.contains("self.old_id()"),
-        "Debug, serde, and Object API unpack must not call deprecated accessors"
-    );
-    assert!(
-        !code.contains("pub fn add_old_id(")
-            && !code.contains("pub old_id:")
-            && !code.contains("args.old_id"),
-        "deprecated fields should be read-only and absent from builders, args, and Object API"
-    );
+    assert!(!code.contains("old_id"), "{code}");
     assert!(
         code.contains("pub struct MobileEventArgs {"),
         "a deprecated string alone must not introduce an unused Args lifetime"
@@ -353,11 +340,11 @@ root_type Entity;
     assert!(
         code.contains("/// A position.\n// struct Position, aligned to 4\n#[repr(transparent)]")
     );
-    assert!(code.contains("/// Horizontal coordinate.\n  pub fn x("));
+    assert!(code.contains("/// Horizontal coordinate.\n    pub fn x("));
     assert!(code.contains("/// Entity kinds.\n#[derive(Clone, Copy"));
-    assert!(code.contains("/// An unknown entity.\n  pub const Unknown"));
+    assert!(code.contains("/// An unknown entity.\n    pub const Unknown"));
     assert!(code.contains("/// A world entity.\n#[derive(Copy, Clone"));
-    assert!(code.contains("/// Its position.\n  #[inline]\n  pub fn position("));
+    assert!(code.contains("/// Its position.\n    #[inline]\n    pub fn position("));
 }
 
 #[test]

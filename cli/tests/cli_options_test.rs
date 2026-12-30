@@ -47,7 +47,6 @@ fn ts_no_import_ext_leaves_out_the_extension() {
     assert!(output.status.success(), "{}", stderr(&output));
     assert!(read(&dir, "a/b/root.ts").contains("from './item';"));
     assert!(read(&dir, "a/b.ts").contains("from './b/root';"));
-    assert!(!read(&dir, "a.ts").contains(".js"));
 }
 
 #[test]
@@ -60,6 +59,26 @@ fn ts_omit_entrypoint_writes_only_types() {
     assert!(exists(&dir, "a/b/root.ts"));
     for barrel in ["input.ts", "a.ts", "a/b.ts"] {
         assert!(!exists(&dir, barrel), "{barrel}");
+    }
+}
+
+#[test]
+fn ts_flat_files_is_a_deprecated_name_of_gen_all() {
+    for flag in ["--ts-flat-files", "--ts-entry-points"] {
+        // Act
+        let (output, dir) = run(SCHEMA, &["--ts", flag]);
+        let (_, gen_all) = run(SCHEMA, &["--ts", "--gen-all"]);
+
+        // Assert
+        assert!(output.status.success(), "{}", stderr(&output));
+        assert!(
+            stderr(&output).contains("deprecated"),
+            "{}",
+            stderr(&output)
+        );
+        for file in ["a/b.ts", "a/b/item.ts", "a/b/root.ts"] {
+            assert_eq!(read(&dir, file), read(&gen_all, file), "{flag} {file}");
+        }
     }
 }
 
@@ -99,10 +118,10 @@ fn ts_uses_the_names_given_for_the_object_api() {
     let root = read(&dir, "a/b/root.ts");
     assert!(root.contains("export class PlainRootObj "), "{root}");
     assert!(
-        root.contains("import { Item, PlainItemObj } from"),
+        root.contains("import { Item, PlainItemObj } from './item.js';"),
         "{root}"
     );
-    assert!(root.contains("unpack():PlainRootObj"), "{root}");
+    assert!(root.contains("unpack(): PlainRootObj"), "{root}");
     assert!(!root.contains("RootT"), "{root}");
 }
 
@@ -223,8 +242,8 @@ fn make_rules_are_printed_instead_of_writing_files() {
     assert!(output.status.success(), "{}", stderr(&output));
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "out/input_generated.rs: input.fbs\n\
-         out/A/B/Item.cs out/A/B/Root.cs: input.fbs\n"
+        "out/A/B/Item.cs out/A/B/Root.cs: input.fbs\n\
+         out/input_generated.rs: input.fbs\n"
     );
     assert!(!dir.path().join("out").exists());
 }

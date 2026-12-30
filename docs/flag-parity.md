@@ -1,4 +1,4 @@
-<!-- agent-updated: 2026-12-23T23:30:00Z -->
+<!-- agent-updated: 2026-12-30T05:40:00Z -->
 # CLI Flag Parity: C++ flatc vs Rust flatc
 
 The Rust `flatc` accepts every flag of the official `flatc` 26.12.11. This page
@@ -26,7 +26,7 @@ official compiler.
 | `-p, --python` | Python |
 | `-r, --rust` | Rust |
 | `--swift` | Swift |
-| `-T, --ts` | TypeScript, one ES module per type; `--ts-flat-files` writes one file |
+| `-T, --ts` | TypeScript, one ES module per type |
 | `-b, --binary` | FlatBuffers binaries, from JSON files after the schema or after `--` |
 | `-b --schema` | Binary schemas (`.bfbs`). `-b` without JSON files writes them too, and so does `--schema` without a language |
 | `-t, --json` | JSON, from binaries after `--` |
@@ -40,7 +40,7 @@ Only here:
 |------|--------|
 | `--nodejs` | The same as `--ts` |
 | `--python-models` | Python dataclasses without a runtime, reader or builder. This was `--python` before the official generator was ported |
-| `--rust-pluggable-buffer` | Rust readers over a `FlatBufferRead` abstraction |
+| `--rust-pluggable-buffer` | Rust readers over a `FlatBufferRead` abstraction. Not with `--rust-module-root-file` |
 | `--dump-schema` | The resolved schema as JSON |
 
 ## General
@@ -84,7 +84,7 @@ A `.bfbs` file can be used in place of a schema, also with `--conform`.
 | `--python-typing`, `--python-version`, `--python-no-type-prefix-suffix`, `--python-decode-obj-api-strings`, `--python-gen-numpy` | Python |
 | `--rust-serialize`, `--rust-module-root-file` | Rust |
 | `--swift-implementation-only` | Swift |
-| `--ts-flat-files`, `--ts-no-import-ext`, `--ts-omit-entrypoint`, `--ts-undefined-for-optionals`, `--ts-entry-points` | TypeScript. The last is deprecated, use `--gen-all` |
+| `--ts-flat-files`, `--ts-no-import-ext`, `--ts-omit-entrypoint`, `--ts-undefined-for-optionals`, `--ts-entry-points` | TypeScript. The first and the last are deprecated, use `--gen-all` |
 
 ## gRPC
 
@@ -94,9 +94,6 @@ A `.bfbs` file can be used in place of a schema, also with `--conform`.
 | `--grpc-filename-suffix` | C++, Python |
 | `--grpc-use-system-headers`, `--grpc-search-path`, `--grpc-additional-header`, `--grpc-callback-api` | C++ |
 | `--grpc-python-typed-handlers` | Python |
-
-The TypeScript service code calls `serialize()` on messages. Our TypeScript
-output always has it, upstream's only for schemas with a service.
 
 Upstream has no gRPC for Rust. pure-grpc-rs's `grpc-build` generates codecs and
 server and client stubs, and calls this crate for the message types.

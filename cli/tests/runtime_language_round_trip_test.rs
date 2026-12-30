@@ -104,16 +104,16 @@ fn zeros<'a>(b: &mut FlatBufferBuilder<'a>) -> WIPOffset<Root<'a>> {
         b,
         &RootArgs {
             b: false,
-            i8: 0,
-            u8: 0,
-            i16: 0,
-            u16: 0,
-            i32: 0,
-            u32: 0,
-            i64: 0,
-            u64: 0,
-            f32: 0.0,
-            f64: 0.0,
+            i8_: 0,
+            u8_: 0,
+            i16_: 0,
+            u16_: 0,
+            i32_: 0,
+            u32_: 0,
+            i64_: 0,
+            u64_: 0,
+            f32_: 0.0,
+            f64_: 0.0,
             level: Level::Low,
             signed: Signed::Zero,
             wide: Wide::None,
@@ -151,7 +151,7 @@ fn full<'a>(b: &mut FlatBufferBuilder<'a>) -> WIPOffset<Root<'a>> {
         b,
         &RootArgs {
             title,
-            i32: 77,
+            i32_: 77,
             ..Default::default()
         },
     );
@@ -185,16 +185,16 @@ fn full<'a>(b: &mut FlatBufferBuilder<'a>) -> WIPOffset<Root<'a>> {
     );
     let args = RootArgs {
         b: false,
-        i8: i8::MIN,
-        u8: 254,
-        i16: i16::MIN,
-        u16: u16::MAX,
-        i32: i32::MIN,
-        u32: u32::MAX,
-        i64: i64::MIN,
-        u64: u64::MAX,
-        f32: 1.25,
-        f64: 1e-300,
+        i8_: i8::MIN,
+        u8_: 254,
+        i16_: i16::MIN,
+        u16_: u16::MAX,
+        i32_: i32::MIN,
+        u32_: u32::MAX,
+        i64_: i64::MIN,
+        u64_: u64::MAX,
+        f32_: 1.25,
+        f64_: 1e-300,
         level: Level::Mid,
         signed: Signed::Plus,
         wide: Wide::None,
@@ -280,16 +280,16 @@ fn dump(bytes: &[u8], prefixed: bool) -> String {
     let mut line = |name: &str, value: String| writeln!(out, "{name}={value}").unwrap();
     line("identifier", identifier.to_string());
     line("b", r.b().to_string());
-    line("i8", r.i8().to_string());
-    line("u8", r.u8().to_string());
-    line("i16", r.i16().to_string());
-    line("u16", r.u16().to_string());
-    line("i32", r.i32().to_string());
-    line("u32", r.u32().to_string());
-    line("i64", r.i64().to_string());
-    line("u64", r.u64().to_string());
-    line("f32", r.f32().to_bits().to_string());
-    line("f64", r.f64().to_bits().to_string());
+    line("i8", r.i8_().to_string());
+    line("u8", r.u8_().to_string());
+    line("i16", r.i16_().to_string());
+    line("u16", r.u16_().to_string());
+    line("i32", r.i32_().to_string());
+    line("u32", r.u32_().to_string());
+    line("i64", r.i64_().to_string());
+    line("u64", r.u64_().to_string());
+    line("f32", r.f32_().to_bits().to_string());
+    line("f64", r.f64_().to_bits().to_string());
     line("level", r.level().0.to_string());
     line("signed", r.signed().0.to_string());
     line("wide", r.wide().bits().to_string());
@@ -365,7 +365,7 @@ fn dump(bytes: &[u8], prefixed: bool) -> String {
     line("nested", opt(nested.map(|c| c.radius().to_bits())));
     line(
         "next",
-        opt(r.next().map(|n| format!("{}:{}", n.title(), n.i32()))),
+        opt(r.next().map(|n| format!("{}:{}", n.title(), n.i32_()))),
     );
     out
 }
@@ -487,8 +487,8 @@ fn mutates_in_place(driver: &Driver) {
     // Assert
     let root = root_as_root(&mutated).unwrap();
     assert_eq!(mutated.len(), bytes.len());
-    assert_eq!(root.i32(), 99);
-    assert_eq!(root.u8(), 255);
+    assert_eq!(root.i32_(), 99);
+    assert_eq!(root.u8_(), 255);
     assert_eq!(root.level(), Level::Mid);
     assert_eq!(root.packed().unwrap().small(), 65535);
     assert_eq!(root.packed().unwrap().inner().tag(), 254);

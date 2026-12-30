@@ -8,17 +8,12 @@ mod rust_gen;
 mod rust_runtime_gen;
 mod rust_table_gen;
 mod struct_gen;
-mod ts_enum_gen;
-mod ts_gen;
-mod ts_names;
-mod ts_struct_gen;
-mod ts_table_gen;
-mod ts_type_map;
 pub mod type_map;
 
 pub use code_writer::CodeWriter;
 pub use flatc::{
-    generate_flatc, generate_grpc, CaseStyle, GrpcLanguage, IdlOptions, Language, MiniReflect,
+    generate_flatc, generate_grpc, generate_rust_modules, CaseStyle, GrpcLanguage, IdlOptions,
+    Language, MiniReflect,
 };
 
 use std::collections::HashSet;
@@ -29,8 +24,6 @@ use crate::schema::resolved::{
 use crate::schema::Attributes;
 use python_gen::PythonGenerator;
 use rust_gen::RustGenerator;
-pub use ts_gen::TsFile;
-use ts_gen::TsGenerator;
 
 /// Errors that can occur during code generation.
 #[derive(Debug, thiserror::Error)]
@@ -315,47 +308,33 @@ fn require_common_features(schema: &ResolvedSchema) -> Result<(), CodeGenError> 
     Ok(())
 }
 
-/// Like [`require_common_features`], but TypeScript also supports unions with
-/// an underlying type of up to 32 bits. A wider one would be read as a `bigint`
-/// that does not match the values of the generated enum, which are strings.
-fn require_typescript_features(schema: &ResolvedSchema) -> Result<(), CodeGenError> {
-    schema.validate()?;
-    schema.require_32_bit_offsets()?;
-    let mut unions = schema.enums.iter().filter(|enum_def| enum_def.is_union);
-    match unions.find(|union| union.underlying_type.base_type.scalar_byte_size() > 4) {
-        Some(union) => Err(CodeGenError::Unsupported(format!(
-            "union '{}': TypeScript does not support an underlying type of 64 bits",
-            union.name
-        ))),
-        None => Ok(()),
-    }
-}
-
 /// Generate Rust source code from a fully resolved FlatBuffers schema.
 ///
-/// The generated code is compatible with the `flatbuffers` runtime crate and
-/// includes readers, builders, and trait implementations for all types.
+/// The code uses the official `flatbuffers` runtime crate, and is the same as
+/// that of the official `flatc`. With [`CodeGenOptions::rust_pluggable_buffer`],
+/// it is that of a generator of our own, for the runtime of this crate.
 pub fn generate_rust(
     schema: &ResolvedSchema,
     opts: &CodeGenOptions,
 ) -> Result<String, CodeGenError> {
-    require_common_features(schema)?;
-    require_rust_features(schema)?;
-    let gen = RustGenerator::new(schema, opts);
-    gen.generate()
-}
-
-/// Generate Rust source code as one file per type and a `mod.rs` that contains
-/// them all (`--rust-module-root-file`). Paths are relative to the directory
-/// that becomes the module. Types of several schemas share the tree.
-pub fn generate_rust_modules(
-    schemas: &[(&ResolvedSchema, &CodeGenOptions)],
-) -> Result<Vec<GeneratedFile>, CodeGenError> {
-    for (schema, _) in schemas {
+    if opts.rust_pluggable_buffer {
         require_common_features(schema)?;
         require_rust_features(schema)?;
+        return RustGenerator::new(schema, opts).generate();
     }
-    rust_gen::generate_modules(schemas)
+    let options = IdlOptions {
+        gen_only_files: opts.gen_only_files.clone(),
+        generate_object_based_api: opts.gen_object_api,
+        generate_name_strings: opts.gen_name_constants,
+        object_prefix: opts.object_names.prefix.clone(),
+        object_suffix: opts.object_names.suffix.clone(),
+        no_leak_private_annotations: opts.no_leak_private,
+        rust_serialize: opts.rust_serialize,
+        rust_imports: !opts.no_includes,
+        ..IdlOptions::default()
+    };
+    let files = generate_flatc(schema, Language::Rust, "", &options)?;
+    Ok(files.into_iter().map(|file| file.code).collect())
 }
 
 /// Reject what the Rust generator cannot write.
@@ -396,31 +375,28 @@ fn require_comparable_keys(schema: &ResolvedSchema) -> Result<(), CodeGenError> 
 
 /// Generate TypeScript source code from a fully resolved FlatBuffers schema.
 ///
-/// The generated code is compatible with the `flatbuffers` npm package and
-/// includes reader classes, builder static methods, and Object API classes.
+/// The code uses the official `flatbuffers` npm package, and is the same as
+/// that of the official `flatc`. There is one module per type: `a/b/name.ts`
+/// for type `Name` in `A.B`. Modules for every namespace, and
+/// `<file_name>.ts` for the schema, export those of the types. `file_name` is
+/// the name of the schema without its directory and extension.
 pub fn generate_typescript(
     schema: &ResolvedSchema,
     opts: &TsCodeGenOptions,
-) -> Result<String, CodeGenError> {
-    require_typescript_features(schema)?;
-    let gen = TsGenerator::new(schema, opts);
-    gen.generate()
-}
-
-/// Generate TypeScript as one ES module per type (the upstream `flatc --ts`
-/// layout): `a/b/name.ts` for type `Name` in namespace `A.B`, a barrel module
-/// per namespace (`a/b.ts`, `a.ts`) and `<root_name>.ts` re-exporting the
-/// root namespace. Paths are relative to the output directory.
-///
-/// Unlike [`generate_typescript`] (one file of `export namespace` blocks),
-/// this layout lets bundlers drop types an application never imports.
-pub fn generate_typescript_modules(
-    schema: &ResolvedSchema,
-    opts: &TsCodeGenOptions,
-    root_name: &str,
-) -> Result<Vec<TsFile>, CodeGenError> {
-    require_typescript_features(schema)?;
-    ts_gen::generate_modules(schema, opts, root_name)
+    file_name: &str,
+) -> Result<Vec<GeneratedFile>, CodeGenError> {
+    let options = IdlOptions {
+        gen_only_files: opts.gen_only_files.clone(),
+        mutable_buffer: opts.gen_mutable,
+        generate_object_based_api: opts.gen_object_api,
+        object_prefix: opts.object_names.prefix.clone(),
+        object_suffix: opts.object_names.suffix.clone(),
+        ts_no_import_ext: opts.no_import_ext,
+        ts_omit_entrypoint: opts.omit_entrypoint,
+        ts_undefined_for_optionals: opts.undefined_for_optionals,
+        ..IdlOptions::default()
+    };
+    generate_flatc(schema, Language::TypeScript, file_name, &options)
 }
 
 /// Generate Python source code from a fully resolved FlatBuffers schema.

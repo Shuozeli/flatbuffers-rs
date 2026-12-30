@@ -36,6 +36,7 @@ const request = {
 };
 
 const rust = wasm.compile_fbs_files_to_rust(request, true);
+// TypeScript has one module per type: [{ path: "vec3.ts", code: "…" }, …]
 const typescript = wasm.compile_fbs_files_to_ts(request, true);
 const bfbs = wasm.compile_fbs_files_to_bfbs(request);
 ```

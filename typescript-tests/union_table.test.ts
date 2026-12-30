@@ -1,15 +1,12 @@
 // Strict-mode compile + runtime checks for the generated TypeScript:
 // object-API pack() of single union fields, create<Field>Vector for vectors of
-// tables, bigint uint64 vectors, typed union accessors (no casts), the
-// one-module-per-type layout with a cross-namespace name collision, and the
-// --ts-flat-files layout.
+// tables, bigint uint64 vectors, typed union accessors (no casts), and a
+// cross-namespace name collision.
 import assert from 'node:assert/strict';
 import * as flatbuffers from 'flatbuffers';
 
-import { Game, Other } from './generated/modules/union_table.js';
-import * as Flat from './generated/flat/union_table_generated.js';
-
-const N = Game.Net;
+import * as N from './generated/modules/game/net.js';
+import { Other } from './generated/modules/union_table.js';
 
 function wrapperOf(bytes: Uint8Array): InstanceType<typeof N.Wrapper> {
   return N.Wrapper.getRootAsWrapper(new flatbuffers.ByteBuffer(bytes));
@@ -96,23 +93,6 @@ function wrapperOf(bytes: Uint8Array): InstanceType<typeof N.Wrapper> {
   // Assert
   assert.equal(command.ids(0), 0n);
   assert.equal(command.idsLength(), 0);
-}
-
-// 5. The --ts-flat-files layout produces the same bytes.
-{
-  // Arrange
-  const F = Flat.Game.Net;
-  const modular = new N.WrapperT(N.AnyMsg.Command, new N.CommandT(3, N.Action.Chat, new N.ChatT('hi')));
-  const flat = new F.WrapperT(F.AnyMsg.Command, new F.CommandT(3, F.Action.Chat, new F.ChatT('hi')));
-  const a = new flatbuffers.Builder(64);
-  const b = new flatbuffers.Builder(64);
-
-  // Act
-  a.finish(modular.pack(a));
-  b.finish(flat.pack(b));
-
-  // Assert
-  assert.deepEqual(Array.from(b.asUint8Array()), Array.from(a.asUint8Array()));
 }
 
 console.log('union_table: ok');

@@ -33,8 +33,8 @@ assert.equal(wide.dType(), 4000000000);
 assert.deepEqual(wide.unpack(), original);
 
 const list = new WideListT(
-  [Signed16.Number, Signed16.NONE, Signed16.Text],
-  [new NumberT(3), null, new TextT('f')],
+  [Signed16.Number, Signed16.Text],
+  [new NumberT(3), new TextT('f')],
   [Signed8.Text],
   [new TextT('g')],
 );
@@ -44,7 +44,7 @@ const listBuffer = new flatbuffers.ByteBuffer(listBuilder.asUint8Array());
 const wideList = WideList.getRootAsWideList(listBuffer);
 
 assert.equal(wideList.itemsType(0), -5);
-assert.equal(wideList.itemsType(2), 666);
+assert.equal(wideList.itemsType(1), 666);
 assert.deepEqual(wideList.unpack(), list);
 
 console.log('union_underlying_type: ok');

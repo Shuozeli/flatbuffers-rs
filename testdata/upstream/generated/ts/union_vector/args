@@ -1,0 +1,3 @@
+--ts
+--gen-object-api
+union_vector/union_vector.fbs

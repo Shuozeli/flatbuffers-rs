@@ -4,16 +4,12 @@ use crate::schema::BaseType;
 
 use crate::codegen::code_writer::CodeWriter;
 use crate::codegen::type_map;
-use crate::codegen::{CodeGenError, CodeGenOptions};
+use crate::codegen::CodeGenError;
 
 use super::helpers;
 
-fn table_vt_ref(table_name: &str, upper: &str, opts: &CodeGenOptions) -> String {
-    if opts.rust_pluggable_buffer {
-        format!("{table_name}::<'_, [u8]>::VT_{upper}")
-    } else {
-        format!("{table_name}::VT_{upper}")
-    }
+fn table_vt_ref(table_name: &str, upper: &str) -> String {
+    format!("{table_name}::<'_, [u8]>::VT_{upper}")
 }
 
 /// Generate the builder struct.
@@ -23,7 +19,6 @@ pub(super) fn gen_builder(
     obj: &ResolvedObject,
     name: &str,
     current_ns: &str,
-    opts: &CodeGenOptions,
 ) -> Result<(), CodeGenError> {
     // Builder struct
     w.block(
@@ -43,7 +38,7 @@ pub(super) fn gen_builder(
                 if field.is_deprecated {
                     continue;
                 }
-                gen_builder_add_method(w, schema, field, name, current_ns, opts)?;
+                gen_builder_add_method(w, schema, field, name, current_ns)?;
             }
 
             // new()
@@ -76,7 +71,7 @@ pub(super) fn gen_builder(
                             let upper = type_map::rust_field_offset_name(fname);
                             w.line(&format!(
                                 "self.fbb_.required(o, {},\"{fname}\");",
-                                table_vt_ref(name, &upper, opts)
+                                table_vt_ref(name, &upper)
                             ));
                         }
                     }
@@ -94,7 +89,6 @@ fn gen_builder_add_method(
     field: &ResolvedField,
     table_name: &str,
     current_ns: &str,
-    opts: &CodeGenOptions,
 ) -> Result<(), CodeGenError> {
     let fname = &field.name;
     let escaped = type_map::escape_keyword(fname);
@@ -117,7 +111,7 @@ fn gen_builder_add_method(
                 w.indent();
                 w.line(&format!(
                     "self.fbb_.push_slot::<{param_type}>({}, {accessor}, {default});",
-                    table_vt_ref(table_name, &upper, opts)
+                    table_vt_ref(table_name, &upper)
                 ));
             } else {
                 w.line(&format!(
@@ -126,7 +120,7 @@ fn gen_builder_add_method(
                 w.indent();
                 w.line(&format!(
                     "self.fbb_.push_slot_always::<{param_type}>({}, {accessor});",
-                    table_vt_ref(table_name, &upper, opts)
+                    table_vt_ref(table_name, &upper)
                 ));
             }
             w.dedent();
@@ -139,7 +133,7 @@ fn gen_builder_add_method(
             w.indent();
             w.line(&format!(
                 "self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>({}, {accessor});",
-                table_vt_ref(table_name, &upper, opts)
+                table_vt_ref(table_name, &upper)
             ));
             w.dedent();
             w.line("}");
@@ -153,7 +147,7 @@ fn gen_builder_add_method(
             w.indent();
             w.line(&format!(
                 "self.fbb_.push_slot_always::<&{struct_name}>({}, {accessor});",
-                table_vt_ref(table_name, &upper, opts)
+                table_vt_ref(table_name, &upper)
             ));
             w.dedent();
             w.line("}");
@@ -167,7 +161,7 @@ fn gen_builder_add_method(
             w.indent();
             w.line(&format!(
                 "self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<{table_name_ref}>>({}, {accessor});",
-                table_vt_ref(table_name, &upper, opts)
+                table_vt_ref(table_name, &upper)
             ));
             w.dedent();
             w.line("}");
@@ -182,7 +176,7 @@ fn gen_builder_add_method(
             w.indent();
             w.line(&format!(
                 "self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>({}, {accessor});",
-                table_vt_ref(table_name, &upper, opts)
+                table_vt_ref(table_name, &upper)
             ));
             w.dedent();
             w.line("}");
@@ -194,7 +188,7 @@ fn gen_builder_add_method(
             w.indent();
             w.line(&format!(
                 "self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>({}, {accessor});",
-                table_vt_ref(table_name, &upper, opts)
+                table_vt_ref(table_name, &upper)
             ));
             w.dedent();
             w.line("}");

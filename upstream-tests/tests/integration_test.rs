@@ -1799,56 +1799,57 @@ mod write_and_read_examples {
         let m = super::my_game::example::root_as_monster(buf).unwrap();
         assert_eq!(
             format!("{:.5?}", &m),
-            // Upstream lists the fields by id, this compiler as declared.
             "Monster { pos: Some(Vec3 { x: 1.00000, y: 2.00000, z: 3.00000, \
-            test1: 3.00000, test2: Color(Green), test3: Test { a: 5, b: 6 } }), \
-            hp: 80, mana: 150, name: \"MyMonster\", color: Color(Blue), \
-            inventory: Some([0, 1, 2, 3, 4]), testarrayoftables: None, \
-            testarrayofstring: Some([\"test1\", \"test2\"]), \
-            testarrayofstring2: None, testarrayofbools: None, \
-            testarrayofsortedstruct: None, enemy: None, test_type: Monster, \
-            test: Monster { pos: None, hp: 100, mana: 150, name: \"Fred\", \
-            color: Color(Blue), inventory: None, testarrayoftables: None, \
-            testarrayofstring: None, testarrayofstring2: None, \
-            testarrayofbools: None, testarrayofsortedstruct: None, enemy: None, \
-            test_type: NONE, test: None, test4: None, test5: None, \
+            test1: 3.00000, test2: Color(Green), test3: Test { a: 5, b: 6 } \
+            }), mana: 150, hp: 80, name: \"MyMonster\", inventory: Some([0, 1, \
+            2, 3, 4]), color: Color(Blue), test_type: Monster, test: Monster { \
+            pos: None, mana: 150, hp: 100, name: \"Fred\", inventory: None, \
+            color: Color(Blue), test_type: NONE, test: None, test4: None, \
+            testarrayofstring: None, testarrayoftables: None, enemy: None, \
             testnestedflatbuffer: None, testempty: None, testbool: false, \
             testhashs32_fnv1: 0, testhashu32_fnv1: 0, testhashs64_fnv1: 0, \
             testhashu64_fnv1: 0, testhashs32_fnv1a: 0, testhashu32_fnv1a: 0, \
-            testhashs64_fnv1a: 0, testhashu64_fnv1a: 0, testf: 3.14159, testf2: \
-            3.00000, testf3: 0.00000, flex: None, vector_of_longs: None, \
-            vector_of_doubles: None, parent_namespace_test: None, \
-            vector_of_referrables: None, single_weak_reference: 0, \
-            vector_of_weak_references: None, vector_of_strong_referrables: \
-            None, co_owning_reference: 0, vector_of_co_owning_references: None, \
-            non_owning_reference: 0, vector_of_non_owning_references: None, \
-            any_unique_type: NONE, any_unique: None, any_ambiguous_type: NONE, \
-            any_ambiguous: None, vector_of_enums: None, signed_enum: None, \
-            testrequirednestedflatbuffer: None, scalar_key_sorted_tables: None, \
-            native_inline: None, long_enum_non_enum_default: LongEnum(0x0), \
-            long_enum_normal_default: LongEnum(LongOne), nan_default: NaN, \
-            inf_default: inf, positive_inf_default: inf, infinity_default: inf, \
-            positive_infinity_default: inf, negative_inf_default: -inf, \
-            negative_infinity_default: -inf, double_inf_default: inf }, test4: \
-            Some([Test { a: 10, b: 20 }, Test { a: 30, b: 40 }]), test5: None, \
+            testhashs64_fnv1a: 0, testhashu64_fnv1a: 0, testarrayofbools: \
+            None, testf: 3.14159, testf2: 3.00000, testf3: 0.00000, \
+            testarrayofstring2: None, testarrayofsortedstruct: None, flex: \
+            None, test5: None, vector_of_longs: None, vector_of_doubles: None, \
+            parent_namespace_test: None, vector_of_referrables: None, \
+            single_weak_reference: 0, vector_of_weak_references: None, \
+            vector_of_strong_referrables: None, co_owning_reference: 0, \
+            vector_of_co_owning_references: None, non_owning_reference: 0, \
+            vector_of_non_owning_references: None, any_unique_type: NONE, \
+            any_unique: None, any_ambiguous_type: NONE, any_ambiguous: None, \
+            vector_of_enums: None, signed_enum: None, \
+            testrequirednestedflatbuffer: None, scalar_key_sorted_tables: \
+            None, native_inline: None, long_enum_non_enum_default: \
+            LongEnum(0x0), long_enum_normal_default: LongEnum(LongOne), \
+            nan_default: NaN, inf_default: inf, positive_inf_default: inf, \
+            infinity_default: inf, positive_infinity_default: inf, \
+            negative_inf_default: -inf, negative_infinity_default: -inf, \
+            double_inf_default: inf }, test4: Some([Test { a: 10, b: 20 }, \
+            Test { a: 30, b: 40 }]), testarrayofstring: Some([\"test1\", \
+            \"test2\"]), testarrayoftables: None, enemy: None, \
             testnestedflatbuffer: None, testempty: None, testbool: false, \
             testhashs32_fnv1: 0, testhashu32_fnv1: 0, testhashs64_fnv1: 0, \
             testhashu64_fnv1: 0, testhashs32_fnv1a: 0, testhashu32_fnv1a: 0, \
-            testhashs64_fnv1a: 0, testhashu64_fnv1a: 0, testf: 3.14159, testf2: \
-            3.00000, testf3: 0.00000, flex: None, vector_of_longs: None, \
-            vector_of_doubles: None, parent_namespace_test: None, \
-            vector_of_referrables: None, single_weak_reference: 0, \
-            vector_of_weak_references: None, vector_of_strong_referrables: \
-            None, co_owning_reference: 0, vector_of_co_owning_references: None, \
-            non_owning_reference: 0, vector_of_non_owning_references: None, \
-            any_unique_type: NONE, any_unique: None, any_ambiguous_type: NONE, \
-            any_ambiguous: None, vector_of_enums: None, signed_enum: None, \
-            testrequirednestedflatbuffer: None, scalar_key_sorted_tables: None, \
-            native_inline: None, long_enum_non_enum_default: LongEnum(0x0), \
-            long_enum_normal_default: LongEnum(LongOne), nan_default: NaN, \
-            inf_default: inf, positive_inf_default: inf, infinity_default: inf, \
-            positive_infinity_default: inf, negative_inf_default: -inf, \
-            negative_infinity_default: -inf, double_inf_default: inf }"
+            testhashs64_fnv1a: 0, testhashu64_fnv1a: 0, testarrayofbools: \
+            None, testf: 3.14159, testf2: 3.00000, testf3: 0.00000, \
+            testarrayofstring2: None, testarrayofsortedstruct: None, flex: \
+            None, test5: None, vector_of_longs: None, vector_of_doubles: None, \
+            parent_namespace_test: None, vector_of_referrables: None, \
+            single_weak_reference: 0, vector_of_weak_references: None, \
+            vector_of_strong_referrables: None, co_owning_reference: 0, \
+            vector_of_co_owning_references: None, non_owning_reference: 0, \
+            vector_of_non_owning_references: None, any_unique_type: NONE, \
+            any_unique: None, any_ambiguous_type: NONE, any_ambiguous: None, \
+            vector_of_enums: None, signed_enum: None, \
+            testrequirednestedflatbuffer: None, scalar_key_sorted_tables: \
+            None, native_inline: None, long_enum_non_enum_default: \
+            LongEnum(0x0), long_enum_normal_default: LongEnum(LongOne), \
+            nan_default: NaN, inf_default: inf, positive_inf_default: inf, \
+            infinity_default: inf, positive_infinity_default: inf, \
+            negative_inf_default: -inf, negative_infinity_default: -inf, \
+            double_inf_default: inf }"
         );
     }
 

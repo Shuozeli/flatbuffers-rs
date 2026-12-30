@@ -1,4 +1,4 @@
-<!-- agent-updated: 2026-12-26T00:39:34Z -->
+<!-- agent-updated: 2026-12-30T05:40:00Z -->
 # Tests from Upstream FlatBuffers
 
 The tests of google/flatbuffers v26.12.11 that apply to this compiler run here
@@ -70,8 +70,8 @@ ignored, since the tests run in release mode.
 - Names in a schema are looked up from the innermost namespace outwards, wherever
   the type is declared. Upstream can find another type of that name if the right
   one is declared later or in a file of a circular include.
-- A string field with the default `"0"` has this default. Upstream takes it for
-  no default, and marks the field as optional in a `.bfbs`.
+- A string field with the default `"0"` has this default in Rust and
+  TypeScript, and is not optional in a `.bfbs`. Upstream takes it for no default.
 - These are accepted, and errors upstream: attributes that no schema declares
   or whose value is a float or a name, a documentation comment behind a
   declaration on the same line, an empty file, and the default `0.0`, not only
@@ -84,12 +84,7 @@ ignored, since the tests run in release mode.
   a valid literal with the same text. Upstream does not escape the identifier and
   the file extension, and writes control characters as `\u0001`, which is an
   error, and characters above U+FFFF as two of them.
-- TypeScript: mutators are called `mutateHp`, not `mutate_hp`. When the module
-  of all exports would have the name of a type's module, it is written as
-  `name_generated.ts`; upstream overwrites the type.
-- TypeScript: a type `Bar` next to a namespace `bar` is an error, since both
-  need `bar.ts`. `--ts-flat-files` needs `--gen-all` if the schema uses included
-  types.
+- Rust and TypeScript: see [languages.md](languages.md#rust).
 - Lua and Nim: with `-o`, upstream makes the directories of namespaces in the
   working directory and writes nothing when they are missing in the output
   directory. Here all files are written into the output directory.

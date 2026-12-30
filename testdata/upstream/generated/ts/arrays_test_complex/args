@@ -1,0 +1,3 @@
+--ts
+--gen-object-api
+ts/arrays_test_complex/arrays_test_complex.fbs

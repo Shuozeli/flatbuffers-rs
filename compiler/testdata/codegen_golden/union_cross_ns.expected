@@ -4,668 +4,705 @@ extern crate alloc;
 
 #[allow(unused_imports, dead_code)]
 pub mod a {
-  extern crate alloc;
+    extern crate alloc;
 
-  #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
-  pub const ENUM_MIN_MY_UNION: u8 = 0;
-  #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
-  pub const ENUM_MAX_MY_UNION: u8 = 2;
-  #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
-  #[allow(non_camel_case_types)]
-  pub const ENUM_VALUES_MY_UNION: [MyUnion; 3] = [
-    MyUnion::NONE,
-    MyUnion::Foo,
-    MyUnion::B_Bar,
-  ];
+    #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
+    pub const ENUM_MIN_MY_UNION: u8 = 0;
 
-  #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
-  #[repr(transparent)]
-  pub struct MyUnion(pub u8);
-  #[allow(non_upper_case_globals)]
-  impl MyUnion {
-    pub const NONE: Self = Self(0);
-    pub const Foo: Self = Self(1);
-    pub const B_Bar: Self = Self(2);
+    #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
+    pub const ENUM_MAX_MY_UNION: u8 = 2;
 
-    pub const ENUM_MIN: u8 = 0;
-    pub const ENUM_MAX: u8 = 2;
-    pub const ENUM_VALUES: &'static [Self] = &[
-      Self::NONE,
-      Self::Foo,
-      Self::B_Bar,
+    #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
+    #[allow(non_camel_case_types)]
+    pub const ENUM_VALUES_MY_UNION: [MyUnion; 3] = [
+        MyUnion::NONE,
+        MyUnion::Foo,
+        MyUnion::B_Bar,
     ];
-    /// Returns the variant's name or "" if unknown.
-    pub fn variant_name(self) -> Option<&'static str> {
-      match self {
-        Self::NONE => Some("NONE"),
-        Self::Foo => Some("Foo"),
-        Self::B_Bar => Some("B_Bar"),
-        _ => None,
-      }
-    }
-  }
-  impl ::core::fmt::Debug for MyUnion {
-    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
-      if let Some(name) = self.variant_name() {
-        f.write_str(name)
-      } else {
-        f.write_fmt(format_args!("<UNKNOWN {:?}>", self.0))
-      }
-    }
-  }
-  impl<'a> ::flatbuffers::Follow<'a> for MyUnion {
-    type Inner = Self;
-    #[inline]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-      let b = unsafe { ::flatbuffers::read_scalar_at::<u8>(buf, loc) };
-      Self(b)
-    }
-  }
 
-  impl ::flatbuffers::Push for MyUnion {
-    type Output = MyUnion;
-    #[inline]
-    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-      unsafe { ::flatbuffers::emplace_scalar::<u8>(dst, self.0) };
-    }
-  }
+    #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+    #[repr(transparent)]
+    pub struct MyUnion(pub u8);
 
-  impl ::flatbuffers::EndianScalar for MyUnion {
-    type Scalar = u8;
-    #[inline]
-    fn to_little_endian(self) -> u8 {
-      self.0.to_le()
-    }
-    #[inline]
-    #[allow(clippy::wrong_self_convention)]
-    fn from_little_endian(v: u8) -> Self {
-      let b = u8::from_le(v);
-      Self(b)
-    }
-  }
+    #[allow(non_upper_case_globals)]
+    impl MyUnion {
+        pub const NONE: Self = Self(0);
+        pub const Foo: Self = Self(1);
+        pub const B_Bar: Self = Self(2);
 
-  impl<'a> ::flatbuffers::Verifiable for MyUnion {
-    #[inline]
-    fn run_verifier(
-    v: &mut ::flatbuffers::Verifier, pos: usize
-  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
-      u8::run_verifier(v, pos)
-    }
-  }
+        pub const ENUM_MIN: u8 = 0;
+        pub const ENUM_MAX: u8 = 2;
+        pub const ENUM_VALUES: &'static [Self] = &[
+            Self::NONE,
+            Self::Foo,
+            Self::B_Bar,
+        ];
 
-  impl ::flatbuffers::SimpleToVerifyInSlice for MyUnion {}
-
-  pub struct MyUnionUnionTableOffset {}
-
-  #[non_exhaustive]
-  #[derive(Debug, Clone, PartialEq)]
-  pub enum MyUnionT {
-    NONE,
-    Foo(alloc::boxed::Box<FooT>),
-    BBar(alloc::boxed::Box<super::b::BarT>),
-  }
-
-  impl Default for MyUnionT {
-    fn default() -> Self {
-      Self::NONE
-    }
-  }
-
-  impl MyUnionT {
-    pub fn my_union_type(&self) -> MyUnion {
-      match self {
-        Self::NONE => MyUnion::NONE,
-        Self::Foo(_) => MyUnion::Foo,
-        Self::BBar(_) => MyUnion::B_Bar,
-      }
-    }
-
-    pub fn pack<'b, A: ::flatbuffers::Allocator + 'b>(
-    &self,
-    fbb: &mut ::flatbuffers::FlatBufferBuilder<'b, A>,
-  ) -> Option<::flatbuffers::WIPOffset<::flatbuffers::UnionWIPOffset>> {
-      match self {
-        Self::NONE => None,
-        Self::Foo(v) => Some(v.pack(fbb).as_union_value()),
-        Self::BBar(v) => Some(v.pack(fbb).as_union_value()),
-      }
-    }
-
-    /// If the union variant matches, return the owned FooT, setting the union to NONE.
-    pub fn take_foo(&mut self) -> Option<alloc::boxed::Box<FooT>> {
-      if let Self::Foo(_) = self {
-        let v = ::core::mem::replace(self, Self::NONE);
-        if let Self::Foo(w) = v {
-          Some(w)
-        } else {
-          unreachable!()
+        /// Returns the variant's name or "" if unknown.
+        pub fn variant_name(self) -> Option<&'static str> {
+            match self {
+                Self::NONE => Some("NONE"),
+                Self::Foo => Some("Foo"),
+                Self::B_Bar => Some("B_Bar"),
+                _ => None,
+            }
         }
-      } else {
-        None
-      }
-    }
-    /// If the union variant matches, return a reference to the FooT.
-    pub fn as_foo(&self) -> Option<&FooT> {
-      if let Self::Foo(v) = self { Some(v.as_ref()) } else { None }
-    }
-    /// If the union variant matches, return a mutable reference to the FooT.
-    pub fn as_foo_mut(&mut self) -> Option<&mut FooT> {
-      if let Self::Foo(v) = self { Some(v.as_mut()) } else { None }
     }
 
-    /// If the union variant matches, return the owned super::b::BarT, setting the union to NONE.
-    pub fn take_b_bar(&mut self) -> Option<alloc::boxed::Box<super::b::BarT>> {
-      if let Self::BBar(_) = self {
-        let v = ::core::mem::replace(self, Self::NONE);
-        if let Self::BBar(w) = v {
-          Some(w)
-        } else {
-          unreachable!()
+    impl ::core::fmt::Debug for MyUnion {
+        fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+            if let Some(name) = self.variant_name() {
+                f.write_str(name)
+            } else {
+                f.write_fmt(format_args!("<UNKNOWN {:?}>", self.0))
+            }
         }
-      } else {
-        None
-      }
-    }
-    /// If the union variant matches, return a reference to the super::b::BarT.
-    pub fn as_b_bar(&self) -> Option<&super::b::BarT> {
-      if let Self::BBar(v) = self { Some(v.as_ref()) } else { None }
-    }
-    /// If the union variant matches, return a mutable reference to the super::b::BarT.
-    pub fn as_b_bar_mut(&mut self) -> Option<&mut super::b::BarT> {
-      if let Self::BBar(v) = self { Some(v.as_mut()) } else { None }
-    }
-  }
-
-  pub enum FooOffset {}
-
-  #[derive(Copy, Clone, PartialEq)]
-  pub struct Foo<'a> {
-    pub _tab: ::flatbuffers::Table<'a>,
-  }
-
-  impl<'a> ::flatbuffers::Follow<'a> for Foo<'a> {
-    type Inner = Foo<'a>;
-    #[inline]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-      Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
-    }
-  }
-
-  impl<'a> Foo<'a> {
-    pub const VT_X: ::flatbuffers::VOffsetT = 4;
-
-    pub const fn get_fully_qualified_name() -> &'static str {
-      "A.Foo"
     }
 
-    #[inline]
-    pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
-      Foo { _tab: table }
-    }
-    #[allow(unused_mut)]
-    pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
-      _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
-      args: &'args FooArgs
-    ) -> ::flatbuffers::WIPOffset<Foo<'bldr>> {
-      let mut builder = FooBuilder::new(_fbb);
-      builder.add_x(args.x);
-      builder.finish()
-    }
+    impl<'a> ::flatbuffers::Follow<'a> for MyUnion {
+        type Inner = Self;
 
-
-    #[inline]
-    pub fn x(&self) -> i32 {
-      // Safety:
-      // Created from valid Table for this object
-      // which contains a valid value in this slot
-      unsafe { self._tab.get::<i32>(Foo::VT_X, Some(0)).unwrap()}
-    }
-  }
-
-  impl ::flatbuffers::Verifiable for Foo<'_> {
-    #[inline]
-    fn run_verifier(
-      v: &mut ::flatbuffers::Verifier, pos: usize
-    ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
-      v.visit_table(pos)?
-       .visit_field::<i32>("x", Self::VT_X, false)?
-       .finish();
-      Ok(())
-    }
-  }
-  pub struct FooArgs {
-      pub x: i32,
-  }
-  impl<'a> Default for FooArgs {
-    #[inline]
-    fn default() -> Self {
-      FooArgs {
-        x: 0,
-      }
-    }
-  }
-
-  pub struct FooBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
-    fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
-    start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
-  }
-  impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> FooBuilder<'a, 'b, A> {
-    #[inline]
-    pub fn add_x(&mut self, x: i32) {
-      self.fbb_.push_slot::<i32>(Foo::VT_X, x, 0);
-    }
-    #[inline]
-    pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> FooBuilder<'a, 'b, A> {
-      let start = _fbb.start_table();
-      FooBuilder {
-        fbb_: _fbb,
-        start_: start,
-      }
-    }
-    #[inline]
-    pub fn finish(self) -> ::flatbuffers::WIPOffset<Foo<'a>> {
-      let o = self.fbb_.end_table(self.start_);
-      ::flatbuffers::WIPOffset::new(o.value())
-    }
-  }
-
-  impl ::core::fmt::Debug for Foo<'_> {
-    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-      let mut ds = f.debug_struct("Foo");
-      ds.field("x", &self.x());
-      ds.finish()
-    }
-  }
-
-  #[non_exhaustive]
-  #[derive(Debug, Clone, PartialEq)]
-  pub struct FooT {
-    pub x: i32,
-  }
-
-  impl Default for FooT {
-    fn default() -> Self {
-      Self {
-        x: 0,
-      }
-    }
-  }
-
-  impl FooT {
-    pub fn pack<'b, A: ::flatbuffers::Allocator + 'b>(
-    &self,
-    _fbb: &mut ::flatbuffers::FlatBufferBuilder<'b, A>,
-  ) -> ::flatbuffers::WIPOffset<Foo<'b>> {
-      let x = self.x;
-      Foo::create(_fbb, &FooArgs {
-        x,
-      })
-    }
-  }
-
-  impl Foo<'_> {
-    pub fn unpack(&self) -> FooT {
-      let x = self.x();
-      FooT {
-        x,
-      }
-    }
-  }
-
-  pub enum RootOffset {}
-
-  #[derive(Copy, Clone, PartialEq)]
-  pub struct Root<'a> {
-    pub _tab: ::flatbuffers::Table<'a>,
-  }
-
-  impl<'a> ::flatbuffers::Follow<'a> for Root<'a> {
-    type Inner = Root<'a>;
-    #[inline]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-      Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
-    }
-  }
-
-  impl<'a> Root<'a> {
-    pub const VT_U_TYPE: ::flatbuffers::VOffsetT = 4;
-    pub const VT_U: ::flatbuffers::VOffsetT = 6;
-
-    pub const fn get_fully_qualified_name() -> &'static str {
-      "A.Root"
-    }
-
-    #[inline]
-    pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
-      Root { _tab: table }
-    }
-    #[allow(unused_mut)]
-    pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
-      _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
-      args: &'args RootArgs
-    ) -> ::flatbuffers::WIPOffset<Root<'bldr>> {
-      let mut builder = RootBuilder::new(_fbb);
-      if let Some(x) = args.u { builder.add_u(x); }
-      builder.add_u_type(args.u_type);
-      builder.finish()
-    }
-
-
-    #[inline]
-    pub fn u_type(&self) -> MyUnion {
-      // Safety:
-      // Created from valid Table for this object
-      // which contains a valid value in this slot
-      unsafe { self._tab.get::<MyUnion>(Root::VT_U_TYPE, Some(MyUnion::NONE)).unwrap()}
-    }
-    #[inline]
-    pub fn u(&self) -> Option<::flatbuffers::Table<'a>> {
-      // Safety:
-      // Created from valid Table for this object
-      // which contains a valid value in this slot
-      unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Table<'a>>>(Root::VT_U, None)}
-    }
-
-    #[inline]
-    #[allow(non_snake_case)]
-    pub fn u_as_foo(&self) -> Option<Foo<'a>> {
-      if self.u_type() == MyUnion::Foo {
-        self.u().map(|t| {
-          // Safety:
-          // Created from a valid Table for this object
-          // Which contains a valid union in this slot
-          unsafe { Foo::init_from_table(t) }
-        })
-      } else {
-        None
-      }
-    }
-
-    #[inline]
-    #[allow(non_snake_case)]
-    pub fn u_as_b_bar(&self) -> Option<super::b::Bar<'a>> {
-      if self.u_type() == MyUnion::B_Bar {
-        self.u().map(|t| {
-          // Safety:
-          // Created from a valid Table for this object
-          // Which contains a valid union in this slot
-          unsafe { super::b::Bar::init_from_table(t) }
-        })
-      } else {
-        None
-      }
-    }
-  }
-
-  impl ::flatbuffers::Verifiable for Root<'_> {
-    #[inline]
-    fn run_verifier(
-      v: &mut ::flatbuffers::Verifier, pos: usize
-    ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
-      v.visit_table(pos)?
-       .visit_union::<MyUnion, _>("u_type", Self::VT_U_TYPE, "u", Self::VT_U, false, |key, v, pos| {
-        match key {
-          MyUnion::Foo => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<Foo>>("MyUnion::Foo", pos),
-          MyUnion::B_Bar => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<super::b::Bar>>("MyUnion::B_Bar", pos),
-          _ => Ok(()),
+        #[inline]
+        unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+            let b = unsafe { ::flatbuffers::read_scalar_at::<u8>(buf, loc) };
+            Self(b)
         }
-       })?
-       .finish();
-      Ok(())
     }
-  }
-  pub struct RootArgs {
-      pub u_type: MyUnion,
-      pub u: Option<::flatbuffers::WIPOffset<::flatbuffers::UnionWIPOffset>>,
-  }
-  impl<'a> Default for RootArgs {
-    #[inline]
-    fn default() -> Self {
-      RootArgs {
-        u_type: MyUnion::NONE,
-        u: None,
-      }
-    }
-  }
 
-  pub struct RootBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
-    fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
-    start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
-  }
-  impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> RootBuilder<'a, 'b, A> {
-    #[inline]
-    pub fn add_u_type(&mut self, u_type: MyUnion) {
-      self.fbb_.push_slot::<MyUnion>(Root::VT_U_TYPE, u_type, MyUnion::NONE);
-    }
-    #[inline]
-    pub fn add_u(&mut self, u: ::flatbuffers::WIPOffset<::flatbuffers::UnionWIPOffset>) {
-      self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Root::VT_U, u);
-    }
-    #[inline]
-    pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> RootBuilder<'a, 'b, A> {
-      let start = _fbb.start_table();
-      RootBuilder {
-        fbb_: _fbb,
-        start_: start,
-      }
-    }
-    #[inline]
-    pub fn finish(self) -> ::flatbuffers::WIPOffset<Root<'a>> {
-      let o = self.fbb_.end_table(self.start_);
-      ::flatbuffers::WIPOffset::new(o.value())
-    }
-  }
+    impl ::flatbuffers::Push for MyUnion {
+        type Output = MyUnion;
 
-  impl ::core::fmt::Debug for Root<'_> {
-    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-      let mut ds = f.debug_struct("Root");
-      ds.field("u_type", &self.u_type());
-      match self.u_type() {
-        MyUnion::Foo => {
-          if let Some(x) = self.u_as_foo() {
-            ds.field("u", &x)
-          } else {
-            ds.field("u", &"InvalidFlatbuffer: Union discriminant does not match value.")
-          }
-        },
-        MyUnion::B_Bar => {
-          if let Some(x) = self.u_as_b_bar() {
-            ds.field("u", &x)
-          } else {
-            ds.field("u", &"InvalidFlatbuffer: Union discriminant does not match value.")
-          }
-        },
-        _ => {
-          let x: Option<()> = None;
-          ds.field("u", &x)
-        },
-      };
-      ds.finish()
+        #[inline]
+        unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
+            unsafe { ::flatbuffers::emplace_scalar::<u8>(dst, self.0) };
+        }
     }
-  }
 
-  #[non_exhaustive]
-  #[derive(Debug, Clone, PartialEq)]
-  pub struct RootT {
-    pub u: MyUnionT,
-  }
+    impl ::flatbuffers::EndianScalar for MyUnion {
+        type Scalar = u8;
 
-  impl Default for RootT {
-    fn default() -> Self {
-      Self {
-        u: MyUnionT::NONE,
-      }
+        #[inline]
+        fn to_little_endian(self) -> u8 {
+            self.0.to_le()
+        }
+
+        #[inline]
+        #[allow(clippy::wrong_self_convention)]
+        fn from_little_endian(v: u8) -> Self {
+            let b = u8::from_le(v);
+            Self(b)
+        }
     }
-  }
 
-  impl RootT {
-    pub fn pack<'b, A: ::flatbuffers::Allocator + 'b>(
-    &self,
-    _fbb: &mut ::flatbuffers::FlatBufferBuilder<'b, A>,
-  ) -> ::flatbuffers::WIPOffset<Root<'b>> {
-      let u_type = self.u.my_union_type();
-      let u = self.u.pack(_fbb);
-      Root::create(_fbb, &RootArgs {
-        u_type,
-        u,
-      })
+    impl<'a> ::flatbuffers::Verifiable for MyUnion {
+        #[inline]
+        fn run_verifier(
+            v: &mut ::flatbuffers::Verifier, pos: usize
+        ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+            u8::run_verifier(v, pos)
+        }
     }
-  }
 
-  impl Root<'_> {
-    pub fn unpack(&self) -> RootT {
-      let u = match self.u_type() {
-        MyUnion::NONE => MyUnionT::NONE,
-        MyUnion::Foo => MyUnionT::Foo(alloc::boxed::Box::new(self.u_as_foo().unwrap().unpack())),
-        MyUnion::B_Bar => MyUnionT::BBar(alloc::boxed::Box::new(self.u_as_b_bar().unwrap().unpack())),
-        _ => MyUnionT::NONE,
-      };
-      RootT {
-        u,
-      }
+    impl ::flatbuffers::SimpleToVerifyInSlice for MyUnion {}
+
+    pub struct MyUnionUnionTableOffset {}
+
+    #[allow(clippy::upper_case_acronyms)]
+    #[non_exhaustive]
+    #[derive(Debug, Clone, PartialEq)]
+    pub enum MyUnionT {
+        NONE,
+        Foo(alloc::boxed::Box<FooT>),
+        BBar(alloc::boxed::Box<super::b::BarT>),
     }
-  }
 
+    impl Default for MyUnionT {
+        fn default() -> Self {
+            Self::NONE
+        }
+    }
+
+    impl MyUnionT {
+        pub fn my_union_type(&self) -> MyUnion {
+            match self {
+                Self::NONE => MyUnion::NONE,
+                Self::Foo(_) => MyUnion::Foo,
+                Self::BBar(_) => MyUnion::B_Bar,
+            }
+        }
+
+        pub fn pack<'b, A: ::flatbuffers::Allocator + 'b>(&self, fbb: &mut ::flatbuffers::FlatBufferBuilder<'b, A>) -> Option<::flatbuffers::WIPOffset<::flatbuffers::UnionWIPOffset>> {
+            match self {
+                Self::NONE => None,
+                Self::Foo(v) => Some(v.pack(fbb).as_union_value()),
+                Self::BBar(v) => Some(v.pack(fbb).as_union_value()),
+            }
+        }
+
+        /// If the union variant matches, return the owned FooT, setting the union to NONE.
+        pub fn take_foo(&mut self) -> Option<alloc::boxed::Box<FooT>> {
+            if let Self::Foo(_) = self {
+                let v = ::core::mem::replace(self, Self::NONE);
+                if let Self::Foo(w) = v {
+                    Some(w)
+                } else {
+                    unreachable!()
+                }
+            } else {
+                None
+            }
+        }
+
+        /// If the union variant matches, return a reference to the FooT.
+        pub fn as_foo(&self) -> Option<&FooT> {
+            if let Self::Foo(v) = self { Some(v.as_ref()) } else { None }
+        }
+
+        /// If the union variant matches, return a mutable reference to the FooT.
+        pub fn as_foo_mut(&mut self) -> Option<&mut FooT> {
+            if let Self::Foo(v) = self { Some(v.as_mut()) } else { None }
+        }
+
+        /// If the union variant matches, return the owned super::b::BarT, setting the union to NONE.
+        pub fn take_b_bar(&mut self) -> Option<alloc::boxed::Box<super::b::BarT>> {
+            if let Self::BBar(_) = self {
+                let v = ::core::mem::replace(self, Self::NONE);
+                if let Self::BBar(w) = v {
+                    Some(w)
+                } else {
+                    unreachable!()
+                }
+            } else {
+                None
+            }
+        }
+
+        /// If the union variant matches, return a reference to the super::b::BarT.
+        pub fn as_b_bar(&self) -> Option<&super::b::BarT> {
+            if let Self::BBar(v) = self { Some(v.as_ref()) } else { None }
+        }
+
+        /// If the union variant matches, return a mutable reference to the super::b::BarT.
+        pub fn as_b_bar_mut(&mut self) -> Option<&mut super::b::BarT> {
+            if let Self::BBar(v) = self { Some(v.as_mut()) } else { None }
+        }
+    }
+
+
+    pub enum FooOffset {}
+
+    #[derive(Copy, Clone, PartialEq)]
+    pub struct Foo<'a> {
+        pub _tab: ::flatbuffers::Table<'a>,
+    }
+
+    impl<'a> ::flatbuffers::Follow<'a> for Foo<'a> {
+        type Inner = Foo<'a>;
+
+        #[inline]
+        unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+            Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+        }
+    }
+
+    impl<'a> Foo<'a> {
+        pub const VT_X: ::flatbuffers::VOffsetT = 4;
+
+        pub const fn get_fully_qualified_name() -> &'static str {
+            "A.Foo"
+        }
+
+        #[inline]
+        pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+            Foo { _tab: table }
+        }
+
+        #[allow(unused_mut)]
+        pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+            _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+            args: &'args FooArgs
+        ) -> ::flatbuffers::WIPOffset<Foo<'bldr>> {
+            let mut builder = FooBuilder::new(_fbb);
+            builder.add_x(args.x);
+            builder.finish()
+        }
+
+        pub fn unpack(&self) -> FooT {
+            let x = self.x();
+            FooT {
+                x,
+            }
+        }
+
+        #[inline]
+        pub fn x(&self) -> i32 {
+            // Safety:
+            // Created from valid Table for this object
+            // which contains a valid value in this slot
+            unsafe { self._tab.get::<i32>(Foo::VT_X, Some(0)).unwrap()}
+        }
+    }
+
+    impl ::flatbuffers::Verifiable for Foo<'_> {
+        #[inline]
+        fn run_verifier(
+            v: &mut ::flatbuffers::Verifier, pos: usize
+        ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+            v.visit_table(pos)?
+                .visit_field::<i32>("x", Self::VT_X, false)?
+                .finish();
+            Ok(())
+        }
+    }
+
+    pub struct FooArgs {
+        pub x: i32,
+    }
+
+    impl<'a> Default for FooArgs {
+        #[inline]
+        fn default() -> Self {
+            FooArgs {
+                x: 0,
+            }
+        }
+    }
+
+    pub struct FooBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+        fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+        start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+    }
+
+    impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> FooBuilder<'a, 'b, A> {
+        #[inline]
+        pub fn add_x(&mut self, x: i32) {
+            self.fbb_.push_slot::<i32>(Foo::VT_X, x, 0);
+        }
+
+        #[inline]
+        pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> FooBuilder<'a, 'b, A> {
+            let start = _fbb.start_table();
+            FooBuilder {
+                fbb_: _fbb,
+                start_: start,
+            }
+        }
+
+        #[inline]
+        pub fn finish(self) -> ::flatbuffers::WIPOffset<Foo<'a>> {
+            let o = self.fbb_.end_table(self.start_);
+            ::flatbuffers::WIPOffset::new(o.value())
+        }
+    }
+
+    impl ::core::fmt::Debug for Foo<'_> {
+        fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+            let mut ds = f.debug_struct("Foo");
+            ds.field("x", &self.x());
+            ds.finish()
+        }
+    }
+
+    #[non_exhaustive]
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct FooT {
+        pub x: i32,
+    }
+
+    impl Default for FooT {
+        fn default() -> Self {
+            Self {
+                x: 0,
+            }
+        }
+    }
+
+    impl FooT {
+        pub fn pack<'b, A: ::flatbuffers::Allocator + 'b>(
+            &self,
+            _fbb: &mut ::flatbuffers::FlatBufferBuilder<'b, A>
+        ) -> ::flatbuffers::WIPOffset<Foo<'b>> {
+            let x = self.x;
+            Foo::create(_fbb, &FooArgs{
+                x,
+            })
+        }
+    }
+
+    pub enum RootOffset {}
+
+    #[derive(Copy, Clone, PartialEq)]
+    pub struct Root<'a> {
+        pub _tab: ::flatbuffers::Table<'a>,
+    }
+
+    impl<'a> ::flatbuffers::Follow<'a> for Root<'a> {
+        type Inner = Root<'a>;
+
+        #[inline]
+        unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+            Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+        }
+    }
+
+    impl<'a> Root<'a> {
+        pub const VT_U_TYPE: ::flatbuffers::VOffsetT = 4;
+        pub const VT_U: ::flatbuffers::VOffsetT = 6;
+
+        pub const fn get_fully_qualified_name() -> &'static str {
+            "A.Root"
+        }
+
+        #[inline]
+        pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+            Root { _tab: table }
+        }
+
+        #[allow(unused_mut)]
+        pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+            _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+            args: &'args RootArgs
+        ) -> ::flatbuffers::WIPOffset<Root<'bldr>> {
+            let mut builder = RootBuilder::new(_fbb);
+            if let Some(x) = args.u { builder.add_u(x); }
+            builder.add_u_type(args.u_type);
+            builder.finish()
+        }
+
+        pub fn unpack(&self) -> RootT {
+            let u = match self.u_type() {
+                MyUnion::NONE => MyUnionT::NONE,
+                MyUnion::Foo => MyUnionT::Foo(alloc::boxed::Box::new(
+                    self.u_as_foo()
+                        .expect("Invalid union table, expected `MyUnion::Foo`.")
+                        .unpack()
+                )),
+                MyUnion::B_Bar => MyUnionT::BBar(alloc::boxed::Box::new(
+                    self.u_as_b_bar()
+                        .expect("Invalid union table, expected `MyUnion::B_Bar`.")
+                        .unpack()
+                )),
+                _ => MyUnionT::NONE,
+            };
+            RootT {
+                u,
+            }
+        }
+
+        #[inline]
+        pub fn u_type(&self) -> MyUnion {
+            // Safety:
+            // Created from valid Table for this object
+            // which contains a valid value in this slot
+            unsafe { self._tab.get::<MyUnion>(Root::VT_U_TYPE, Some(MyUnion::NONE)).unwrap()}
+        }
+
+        #[inline]
+        pub fn u(&self) -> Option<::flatbuffers::Table<'a>> {
+            // Safety:
+            // Created from valid Table for this object
+            // which contains a valid value in this slot
+            unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Table<'a>>>(Root::VT_U, None)}
+        }
+
+        #[inline]
+        #[allow(non_snake_case)]
+        pub fn u_as_foo(&self) -> Option<Foo<'a>> {
+            if self.u_type() == MyUnion::Foo {
+                self.u().map(|t| {
+                    // Safety:
+                    // Created from a valid Table for this object
+                    // Which contains a valid union in this slot
+                    unsafe { Foo::init_from_table(t) }
+                })
+            } else {
+                None
+            }
+        }
+
+        #[inline]
+        #[allow(non_snake_case)]
+        pub fn u_as_b_bar(&self) -> Option<super::b::Bar<'a>> {
+            if self.u_type() == MyUnion::B_Bar {
+                self.u().map(|t| {
+                    // Safety:
+                    // Created from a valid Table for this object
+                    // Which contains a valid union in this slot
+                    unsafe { super::b::Bar::init_from_table(t) }
+                })
+            } else {
+                None
+            }
+        }
+    }
+
+    impl ::flatbuffers::Verifiable for Root<'_> {
+        #[inline]
+        fn run_verifier(
+            v: &mut ::flatbuffers::Verifier, pos: usize
+        ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+            v.visit_table(pos)?
+                .visit_union::<MyUnion, _>("u_type", Self::VT_U_TYPE, "u", Self::VT_U, false, |key, v, pos| {
+                    match key {
+                        MyUnion::Foo => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<Foo>>("MyUnion::Foo", pos),
+                        MyUnion::B_Bar => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<super::b::Bar>>("MyUnion::B_Bar", pos),
+                        _ => Ok(()),
+                    }
+                })?
+                .finish();
+            Ok(())
+        }
+    }
+
+    pub struct RootArgs {
+        pub u_type: MyUnion,
+        pub u: Option<::flatbuffers::WIPOffset<::flatbuffers::UnionWIPOffset>>,
+    }
+
+    impl<'a> Default for RootArgs {
+        #[inline]
+        fn default() -> Self {
+            RootArgs {
+                u_type: MyUnion::NONE,
+                u: None,
+            }
+        }
+    }
+
+    pub struct RootBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+        fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+        start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+    }
+
+    impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> RootBuilder<'a, 'b, A> {
+        #[inline]
+        pub fn add_u_type(&mut self, u_type: MyUnion) {
+            self.fbb_.push_slot::<MyUnion>(Root::VT_U_TYPE, u_type, MyUnion::NONE);
+        }
+
+        #[inline]
+        pub fn add_u(&mut self, u: ::flatbuffers::WIPOffset<::flatbuffers::UnionWIPOffset>) {
+            self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Root::VT_U, u);
+        }
+
+        #[inline]
+        pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> RootBuilder<'a, 'b, A> {
+            let start = _fbb.start_table();
+            RootBuilder {
+                fbb_: _fbb,
+                start_: start,
+            }
+        }
+
+        #[inline]
+        pub fn finish(self) -> ::flatbuffers::WIPOffset<Root<'a>> {
+            let o = self.fbb_.end_table(self.start_);
+            ::flatbuffers::WIPOffset::new(o.value())
+        }
+    }
+
+    impl ::core::fmt::Debug for Root<'_> {
+        fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+            let mut ds = f.debug_struct("Root");
+            ds.field("u_type", &self.u_type());
+            match self.u_type() {
+                MyUnion::Foo => {
+                    if let Some(x) = self.u_as_foo() {
+                        ds.field("u", &x)
+                    } else {
+                        ds.field("u", &"InvalidFlatbuffer: Union discriminant does not match value.")
+                    }
+                },
+                MyUnion::B_Bar => {
+                    if let Some(x) = self.u_as_b_bar() {
+                        ds.field("u", &x)
+                    } else {
+                        ds.field("u", &"InvalidFlatbuffer: Union discriminant does not match value.")
+                    }
+                },
+                _ => {
+                    let x: Option<()> = None;
+                    ds.field("u", &x)
+                },
+            };
+            ds.finish()
+        }
+    }
+
+    #[non_exhaustive]
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct RootT {
+        pub u: MyUnionT,
+    }
+
+    impl Default for RootT {
+        fn default() -> Self {
+            Self {
+                u: MyUnionT::NONE,
+            }
+        }
+    }
+
+    impl RootT {
+        pub fn pack<'b, A: ::flatbuffers::Allocator + 'b>(
+            &self,
+            _fbb: &mut ::flatbuffers::FlatBufferBuilder<'b, A>
+        ) -> ::flatbuffers::WIPOffset<Root<'b>> {
+            let u_type = self.u.my_union_type();
+            let u = self.u.pack(_fbb);
+            Root::create(_fbb, &RootArgs{
+                u_type,
+                u,
+            })
+        }
+    }
 } // pub mod A
 
 #[allow(unused_imports, dead_code)]
 pub mod b {
-  extern crate alloc;
+    extern crate alloc;
 
-  pub enum BarOffset {}
+    pub enum BarOffset {}
 
-  #[derive(Copy, Clone, PartialEq)]
-  pub struct Bar<'a> {
-    pub _tab: ::flatbuffers::Table<'a>,
-  }
-
-  impl<'a> ::flatbuffers::Follow<'a> for Bar<'a> {
-    type Inner = Bar<'a>;
-    #[inline]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-      Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
-    }
-  }
-
-  impl<'a> Bar<'a> {
-    pub const VT_Y: ::flatbuffers::VOffsetT = 4;
-
-    pub const fn get_fully_qualified_name() -> &'static str {
-      "B.Bar"
+    #[derive(Copy, Clone, PartialEq)]
+    pub struct Bar<'a> {
+        pub _tab: ::flatbuffers::Table<'a>,
     }
 
-    #[inline]
-    pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
-      Bar { _tab: table }
-    }
-    #[allow(unused_mut)]
-    pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
-      _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
-      args: &'args BarArgs<'args>
-    ) -> ::flatbuffers::WIPOffset<Bar<'bldr>> {
-      let mut builder = BarBuilder::new(_fbb);
-      if let Some(x) = args.y { builder.add_y(x); }
-      builder.finish()
+    impl<'a> ::flatbuffers::Follow<'a> for Bar<'a> {
+        type Inner = Bar<'a>;
+
+        #[inline]
+        unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+            Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+        }
     }
 
+    impl<'a> Bar<'a> {
+        pub const VT_Y: ::flatbuffers::VOffsetT = 4;
 
-    #[inline]
-    pub fn y(&self) -> Option<&'a str> {
-      // Safety:
-      // Created from valid Table for this object
-      // which contains a valid value in this slot
-      unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(Bar::VT_Y, None)}
-    }
-  }
+        pub const fn get_fully_qualified_name() -> &'static str {
+            "B.Bar"
+        }
 
-  impl ::flatbuffers::Verifiable for Bar<'_> {
-    #[inline]
-    fn run_verifier(
-      v: &mut ::flatbuffers::Verifier, pos: usize
-    ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
-      v.visit_table(pos)?
-       .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("y", Self::VT_Y, false)?
-       .finish();
-      Ok(())
-    }
-  }
-  pub struct BarArgs<'a> {
-      pub y: Option<::flatbuffers::WIPOffset<&'a str>>,
-  }
-  impl<'a> Default for BarArgs<'a> {
-    #[inline]
-    fn default() -> Self {
-      BarArgs {
-        y: None,
-      }
-    }
-  }
+        #[inline]
+        pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+            Bar { _tab: table }
+        }
 
-  pub struct BarBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
-    fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
-    start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
-  }
-  impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> BarBuilder<'a, 'b, A> {
-    #[inline]
-    pub fn add_y(&mut self, y: ::flatbuffers::WIPOffset<&'b  str>) {
-      self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Bar::VT_Y, y);
-    }
-    #[inline]
-    pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> BarBuilder<'a, 'b, A> {
-      let start = _fbb.start_table();
-      BarBuilder {
-        fbb_: _fbb,
-        start_: start,
-      }
-    }
-    #[inline]
-    pub fn finish(self) -> ::flatbuffers::WIPOffset<Bar<'a>> {
-      let o = self.fbb_.end_table(self.start_);
-      ::flatbuffers::WIPOffset::new(o.value())
-    }
-  }
+        #[allow(unused_mut)]
+        pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+            _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+            args: &'args BarArgs<'args>
+        ) -> ::flatbuffers::WIPOffset<Bar<'bldr>> {
+            let mut builder = BarBuilder::new(_fbb);
+            if let Some(x) = args.y { builder.add_y(x); }
+            builder.finish()
+        }
 
-  impl ::core::fmt::Debug for Bar<'_> {
-    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-      let mut ds = f.debug_struct("Bar");
-      ds.field("y", &self.y());
-      ds.finish()
+        pub fn unpack(&self) -> BarT {
+            let y = self.y().map(|x| {
+                alloc::string::ToString::to_string(x)
+            });
+            BarT {
+                y,
+            }
+        }
+
+        #[inline]
+        pub fn y(&self) -> Option<&'a str> {
+            // Safety:
+            // Created from valid Table for this object
+            // which contains a valid value in this slot
+            unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(Bar::VT_Y, None)}
+        }
     }
-  }
 
-  #[non_exhaustive]
-  #[derive(Debug, Clone, PartialEq)]
-  pub struct BarT {
-    pub y: Option<alloc::string::String>,
-  }
-
-  impl Default for BarT {
-    fn default() -> Self {
-      Self {
-        y: None,
-      }
+    impl ::flatbuffers::Verifiable for Bar<'_> {
+        #[inline]
+        fn run_verifier(
+            v: &mut ::flatbuffers::Verifier, pos: usize
+        ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+            v.visit_table(pos)?
+                .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("y", Self::VT_Y, false)?
+                .finish();
+            Ok(())
+        }
     }
-  }
 
-  impl BarT {
-    pub fn pack<'b, A: ::flatbuffers::Allocator + 'b>(
-    &self,
-    _fbb: &mut ::flatbuffers::FlatBufferBuilder<'b, A>,
-  ) -> ::flatbuffers::WIPOffset<Bar<'b>> {
-      let y = self.y.as_ref().map(|x| _fbb.create_string(x));
-      Bar::create(_fbb, &BarArgs {
-        y,
-      })
+    pub struct BarArgs<'a> {
+        pub y: Option<::flatbuffers::WIPOffset<&'a str>>,
     }
-  }
 
-  impl Bar<'_> {
-    pub fn unpack(&self) -> BarT {
-      let y = self.y().map(|x| alloc::string::ToString::to_string(x));
-      BarT {
-        y,
-      }
+    impl<'a> Default for BarArgs<'a> {
+        #[inline]
+        fn default() -> Self {
+            BarArgs {
+                y: None,
+            }
+        }
     }
-  }
 
+    pub struct BarBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+        fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+        start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+    }
+
+    impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> BarBuilder<'a, 'b, A> {
+        #[inline]
+        pub fn add_y(&mut self, y: ::flatbuffers::WIPOffset<&'b  str>) {
+            self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Bar::VT_Y, y);
+        }
+
+        #[inline]
+        pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> BarBuilder<'a, 'b, A> {
+            let start = _fbb.start_table();
+            BarBuilder {
+                fbb_: _fbb,
+                start_: start,
+            }
+        }
+
+        #[inline]
+        pub fn finish(self) -> ::flatbuffers::WIPOffset<Bar<'a>> {
+            let o = self.fbb_.end_table(self.start_);
+            ::flatbuffers::WIPOffset::new(o.value())
+        }
+    }
+
+    impl ::core::fmt::Debug for Bar<'_> {
+        fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+            let mut ds = f.debug_struct("Bar");
+            ds.field("y", &self.y());
+            ds.finish()
+        }
+    }
+
+    #[non_exhaustive]
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct BarT {
+        pub y: Option<alloc::string::String>,
+    }
+
+    impl Default for BarT {
+        fn default() -> Self {
+            Self {
+                y: None,
+            }
+        }
+    }
+
+    impl BarT {
+        pub fn pack<'b, A: ::flatbuffers::Allocator + 'b>(
+            &self,
+            _fbb: &mut ::flatbuffers::FlatBufferBuilder<'b, A>
+        ) -> ::flatbuffers::WIPOffset<Bar<'b>> {
+            let y = self.y.as_ref().map(|x|{
+                _fbb.create_string(x)
+            });
+            Bar::create(_fbb, &BarArgs{
+                y,
+            })
+        }
+    }
 } // pub mod B

@@ -1,0 +1,6 @@
+--ts
+--gen-all
+--gen-object-api
+-I
+.
+ts/typescript_keywords.fbs

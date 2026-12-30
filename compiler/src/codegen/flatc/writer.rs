@@ -79,6 +79,23 @@ impl TemplateWriter {
         }
     }
 
+    /// Add several lines. The first line break of `text` is left out, for text
+    /// that starts below its quote.
+    pub fn add_lines(&mut self, text: &str) {
+        for line in text.strip_prefix('\n').unwrap_or(text).lines() {
+            self.add(line);
+        }
+    }
+
+    /// Add a line that may end with `\`.
+    pub fn add_comment(&mut self, text: &str) {
+        self.add(text);
+        if self.continues {
+            self.out.push_str("\\\n");
+            self.continues = false;
+        }
+    }
+
     pub fn increment_indent(&mut self) {
         self.level += 1;
     }
@@ -117,6 +134,20 @@ mod tests {
 
         // Assert
         assert_eq!(text, "  void Foo(int x);\n\n");
+    }
+
+    #[test]
+    fn keeps_a_backslash_at_the_end_of_a_comment() {
+        // Arrange
+        let mut writer = TemplateWriter::new("  ");
+
+        // Act
+        writer.add_comment("/// C:\\");
+        writer.add("int x;");
+        let text = writer.finish().unwrap();
+
+        // Assert
+        assert_eq!(text, "/// C:\\\nint x;\n");
     }
 
     #[test]

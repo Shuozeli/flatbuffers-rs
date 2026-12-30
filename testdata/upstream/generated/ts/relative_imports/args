@@ -1,0 +1,4 @@
+--ts
+--ts-omit-entrypoint
+--ts-no-import-ext
+ts/relative_imports/relative_imports.fbs

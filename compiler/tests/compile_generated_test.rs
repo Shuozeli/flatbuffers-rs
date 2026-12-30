@@ -1131,8 +1131,8 @@ fn keyword_enum_variants() {
 fn keyword_enum_variant_names() {
     use keyword_runtime::*;
     assert_eq!(TestKW::None.variant_name(), Some("None"));
-    assert_eq!(TestKW::where_.variant_name(), Some("where"));
-    assert_eq!(TestKW::match_.variant_name(), Some("match"));
+    assert_eq!(TestKW::where_.variant_name(), Some("where_"));
+    assert_eq!(TestKW::match_.variant_name(), Some("match_"));
 }
 
 #[test]

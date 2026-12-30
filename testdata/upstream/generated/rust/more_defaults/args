@@ -1,0 +1,3 @@
+--rust
+--gen-object-api
+more_defaults.fbs

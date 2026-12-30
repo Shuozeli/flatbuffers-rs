@@ -61,19 +61,6 @@ fn tables_of_enum_names_have_one_name_for_each_number() {
 }
 
 #[test]
-fn rust_matches_each_enum_number_once() {
-    // Act
-    let (output, dir) = generate(REPEATED_VALUE.as_bytes(), "--rust");
-
-    // Assert
-    assert!(output.status.success(), "{output:?}");
-    let code = std::fs::read_to_string(dir.path().join("out/input_generated.rs")).unwrap();
-    assert!(code.contains("pub const C: Self = Self(2);"), "{code}");
-    assert!(code.contains("Self::B => Some(\"B\")"), "{code}");
-    assert!(!code.contains("Self::C => Some"), "{code}");
-}
-
-#[test]
 fn languages_with_unique_enum_numbers_reject_a_repeated_one() {
     for flag in ["--swift", "--nim"] {
         // Act

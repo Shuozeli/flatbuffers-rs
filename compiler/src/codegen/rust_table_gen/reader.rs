@@ -18,7 +18,6 @@ struct GenScalarAccessorContext<'a> {
     upper_name: &'a str,
     bt: BaseType,
     is_optional: bool,
-    table_name: &'a str,
     current_ns: &'a str,
 }
 
@@ -28,27 +27,20 @@ pub(super) fn gen_offset_marker(w: &mut CodeWriter, name: &str, vis: &str) {
 }
 
 /// Reader struct with lifetime.
-pub(super) fn gen_reader_struct(w: &mut CodeWriter, name: &str, vis: &str, opts: &CodeGenOptions) {
+pub(super) fn gen_reader_struct(w: &mut CodeWriter, name: &str, vis: &str) {
     w.line("#[derive(Copy, Clone, PartialEq)]");
-    if opts.rust_pluggable_buffer {
-        w.block(
-            &format!(
-                "{vis} struct {name}<'a, B: ?Sized + __flatc_rs_runtime::FlatBufferRead = [u8]>"
-            ),
-            |w| {
-                w.line("_buf: &'a B,");
-                w.line("_loc: usize,");
-            },
-        );
-    } else {
-        w.block(&format!("{vis} struct {name}<'a>"), |w| {
-            w.line("pub _tab: ::flatbuffers::Table<'a>,");
-        });
-    }
+
+    w.block(
+        &format!("{vis} struct {name}<'a, B: ?Sized + __flatc_rs_runtime::FlatBufferRead = [u8]>"),
+        |w| {
+            w.line("_buf: &'a B,");
+            w.line("_loc: usize,");
+        },
+    );
 }
 
 /// Follow impl for the reader.
-pub(super) fn gen_follow_impl(w: &mut CodeWriter, name: &str, opts: &CodeGenOptions) {
+pub(super) fn gen_follow_impl(w: &mut CodeWriter, name: &str) {
     w.block(
         &format!("impl<'a> ::flatbuffers::Follow<'a> for {name}<'a>"),
         |w| {
@@ -57,18 +49,14 @@ pub(super) fn gen_follow_impl(w: &mut CodeWriter, name: &str, opts: &CodeGenOpti
             w.block(
                 "unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner",
                 |w| {
-                    if opts.rust_pluggable_buffer {
-                        w.line("Self { _buf: buf, _loc: loc }");
-                    } else {
-                        w.line("Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }");
-                    }
+                    w.line("Self { _buf: buf, _loc: loc }");
                 },
             );
         },
     );
-    if opts.rust_pluggable_buffer {
-        w.blank();
-        w.block(
+
+    w.blank();
+    w.block(
             &format!("unsafe impl<'a, B: ?Sized + __flatc_rs_runtime::FlatBufferRead> __flatc_rs_runtime::FollowIn<'a, B> for ::flatbuffers::ForwardsUOffset<{name}<'a, B>>"),
             |w| {
                 w.line(&format!("type Inner = {name}<'a, B>;"));
@@ -80,7 +68,6 @@ pub(super) fn gen_follow_impl(w: &mut CodeWriter, name: &str, opts: &CodeGenOpti
                 });
             },
         );
-    }
 }
 
 /// Main impl block with VT constants and accessors.
@@ -105,11 +92,8 @@ pub(super) fn gen_impl_block(
         })
         .collect::<Result<Vec<_>, CodeGenError>>()?;
 
-    let impl_header = if opts.rust_pluggable_buffer {
-        format!("impl<'a, B: ?Sized + __flatc_rs_runtime::FlatBufferRead> {name}<'a, B>")
-    } else {
-        format!("impl<'a> {name}<'a>")
-    };
+    let impl_header =
+        format!("impl<'a, B: ?Sized + __flatc_rs_runtime::FlatBufferRead> {name}<'a, B>");
 
     w.try_block(&impl_header, |w| -> Result<(), CodeGenError> {
         // VTable offset constants
@@ -124,38 +108,25 @@ pub(super) fn gen_impl_block(
         }
         // init_from_table (used by union accessors)
         w.line("#[inline]");
-        if opts.rust_pluggable_buffer {
-            w.block(
-                "pub unsafe fn init_from_buffer(buf: &'a B, loc: usize) -> Self",
-                |w| {
-                    w.line(&format!("{name} {{ _buf: buf, _loc: loc }}"));
-                },
-            );
-            w.blank();
-            w.line("#[inline]");
-            w.block(
-                "pub unsafe fn init_from_table(table: __flatc_rs_runtime::Table<'a, B>) -> Self",
-                |w| {
-                    w.line(&format!("{name} {{ _buf: table.buf, _loc: table.loc }}"));
-                },
-            );
-        } else {
-            w.block(
-                "pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self",
-                |w| {
-                    w.line(&format!("{name} {{ _tab: table }}"));
-                },
-            );
-        }
-        if !opts.rust_pluggable_buffer {
-            gen_create_method(w, obj, name);
-            w.blank(); // C++ emits a double blank after create()
-            w.blank();
-        }
+
+        w.block(
+            "pub unsafe fn init_from_buffer(buf: &'a B, loc: usize) -> Self",
+            |w| {
+                w.line(&format!("{name} {{ _buf: buf, _loc: loc }}"));
+            },
+        );
+        w.blank();
+        w.line("#[inline]");
+        w.block(
+            "pub unsafe fn init_from_table(table: __flatc_rs_runtime::Table<'a, B>) -> Self",
+            |w| {
+                w.line(&format!("{name} {{ _buf: table.buf, _loc: table.loc }}"));
+            },
+        );
 
         // Field accessors - key methods are emitted right after the key field
         for field in &obj.fields {
-            gen_field_accessor(w, schema, field, name, current_ns, opts)?;
+            gen_field_accessor(w, schema, field, name, current_ns)?;
             // Key comparison methods come right after the key field accessor
             if helpers::has_key_attribute(field) {
                 w.blank();
@@ -165,12 +136,10 @@ pub(super) fn gen_impl_block(
         Ok(())
     })?;
 
-    if opts.rust_pluggable_buffer {
-        w.blank();
-        w.block(&format!("impl<'a> {name}<'a, [u8]>"), |w| {
-            gen_create_method(w, obj, name);
-        });
-    }
+    w.blank();
+    w.block(&format!("impl<'a> {name}<'a, [u8]>"), |w| {
+        gen_create_method(w, obj, name);
+    });
 
     Ok(())
 }
@@ -182,7 +151,6 @@ fn gen_field_accessor(
     field: &ResolvedField,
     table_name: &str,
     current_ns: &str,
-    opts: &CodeGenOptions,
 ) -> Result<(), CodeGenError> {
     let fname = &field.name;
     let accessor_name = type_map::rust_field_name(fname);
@@ -211,46 +179,18 @@ fn gen_field_accessor(
                     upper_name: &upper,
                     bt,
                     is_optional: is_optional_scalar,
-                    table_name,
                     current_ns,
                 },
-                opts,
             )?;
         }
         BaseType::BASE_TYPE_STRING => {
-            gen_string_accessor(
-                w,
-                field,
-                &accessor_name,
-                &upper,
-                table_name,
-                is_required,
-                opts,
-            );
+            gen_string_accessor(w, field, &accessor_name, &upper, is_required);
         }
         BaseType::BASE_TYPE_STRUCT => {
-            gen_struct_field_accessor(
-                w,
-                schema,
-                field,
-                &accessor_name,
-                &upper,
-                table_name,
-                current_ns,
-                opts,
-            )?;
+            gen_struct_field_accessor(w, schema, field, &accessor_name, &upper, current_ns)?;
         }
         BaseType::BASE_TYPE_TABLE => {
-            gen_table_field_accessor(
-                w,
-                schema,
-                field,
-                &accessor_name,
-                &upper,
-                table_name,
-                current_ns,
-                opts,
-            )?;
+            gen_table_field_accessor(w, schema, field, &accessor_name, &upper, current_ns)?;
         }
         BaseType::BASE_TYPE_VECTOR => {
             gen_vector_accessor(
@@ -261,20 +201,10 @@ fn gen_field_accessor(
                 &upper,
                 table_name,
                 current_ns,
-                opts,
             )?;
         }
         BaseType::BASE_TYPE_UNION => {
-            gen_union_accessor(
-                w,
-                schema,
-                field,
-                &accessor_name,
-                &upper,
-                table_name,
-                current_ns,
-                opts,
-            )?;
+            gen_union_accessor(w, schema, field, &accessor_name, &upper, current_ns)?;
         }
         _ => {
             return Err(CodeGenError::Internal(format!(
@@ -285,11 +215,9 @@ fn gen_field_accessor(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 fn gen_scalar_accessor(
     w: &mut CodeWriter,
     ctx: GenScalarAccessorContext<'_>,
-    opts: &CodeGenOptions,
 ) -> Result<(), CodeGenError> {
     // Check if this is an enum field (has index pointing to an enum)
     if has_type_index(ctx.field) {
@@ -307,17 +235,11 @@ fn gen_scalar_accessor(
             w.line("// Safety:");
             w.line("// Created from valid Table for this object");
             w.line("// which contains a valid value in this slot");
-            if opts.rust_pluggable_buffer {
-                w.line(&format!(
+
+            w.line(&format!(
                     "unsafe {{ __flatc_rs_runtime::table_get::<{enum_name}, B>(self._buf, self._loc, Self::VT_{}, None) }}",
                     ctx.upper_name
                 ));
-            } else {
-                w.line(&format!(
-                    "unsafe {{ self._tab.get::<{enum_name}>({}::VT_{}, None) }}",
-                    ctx.table_name, ctx.upper_name
-                ));
-            }
         } else {
             w.line(&format!(
                 "pub fn {}(&self) -> {enum_name} {{",
@@ -327,17 +249,11 @@ fn gen_scalar_accessor(
             w.line("// Safety:");
             w.line("// Created from valid Table for this object");
             w.line("// which contains a valid value in this slot");
-            if opts.rust_pluggable_buffer {
-                w.line(&format!(
+
+            w.line(&format!(
                     "unsafe {{ __flatc_rs_runtime::table_get::<{enum_name}, B>(self._buf, self._loc, Self::VT_{}, Some({default})).unwrap()}}",
                     ctx.upper_name
                 ));
-            } else {
-                w.line(&format!(
-                    "unsafe {{ self._tab.get::<{enum_name}>({}::VT_{}, Some({default})).unwrap()}}",
-                    ctx.table_name, ctx.upper_name
-                ));
-            }
         }
         w.dedent();
         w.line("}");
@@ -354,17 +270,11 @@ fn gen_scalar_accessor(
             w.line("// Safety:");
             w.line("// Created from valid Table for this object");
             w.line("// which contains a valid value in this slot");
-            if opts.rust_pluggable_buffer {
-                w.line(&format!(
+
+            w.line(&format!(
                     "unsafe {{ __flatc_rs_runtime::table_get::<{rust_type}, B>(self._buf, self._loc, Self::VT_{}, None) }}",
                     ctx.upper_name
                 ));
-            } else {
-                w.line(&format!(
-                    "unsafe {{ self._tab.get::<{rust_type}>({}::VT_{}, None) }}",
-                    ctx.table_name, ctx.upper_name
-                ));
-            }
         } else {
             w.line(&format!(
                 "pub fn {}(&self) -> {rust_type} {{",
@@ -374,17 +284,11 @@ fn gen_scalar_accessor(
             w.line("// Safety:");
             w.line("// Created from valid Table for this object");
             w.line("// which contains a valid value in this slot");
-            if opts.rust_pluggable_buffer {
-                w.line(&format!(
+
+            w.line(&format!(
                     "unsafe {{ __flatc_rs_runtime::table_get::<{rust_type}, B>(self._buf, self._loc, Self::VT_{}, Some({default})).unwrap()}}",
                     ctx.upper_name
                 ));
-            } else {
-                w.line(&format!(
-                    "unsafe {{ self._tab.get::<{rust_type}>({}::VT_{}, Some({default})).unwrap()}}",
-                    ctx.table_name, ctx.upper_name
-                ));
-            }
         }
         w.dedent();
         w.line("}");
@@ -397,9 +301,7 @@ fn gen_string_accessor(
     field: &ResolvedField,
     accessor_name: &str,
     upper_name: &str,
-    table_name: &str,
     is_required: bool,
-    opts: &CodeGenOptions,
 ) {
     let has_default = field.default_string.is_some();
 
@@ -409,15 +311,10 @@ fn gen_string_accessor(
         w.line("// Safety:");
         w.line("// Created from valid Table for this object");
         w.line("// which contains a valid value in this slot");
-        if opts.rust_pluggable_buffer {
-            w.line(&format!(
+
+        w.line(&format!(
                 "unsafe {{ __flatc_rs_runtime::table_get_string(self._buf, self._loc, Self::VT_{upper_name}, None).unwrap()}}"
             ));
-        } else {
-            w.line(&format!(
-                "unsafe {{ self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>({table_name}::VT_{upper_name}, None).unwrap()}}"
-            ));
-        }
     } else if has_default {
         let default = type_map::rust_string_literal(field.default_string.as_deref().unwrap_or(""));
         w.line(&format!("pub fn {accessor_name}(&self) -> &'a str {{"));
@@ -425,15 +322,10 @@ fn gen_string_accessor(
         w.line("// Safety:");
         w.line("// Created from valid Table for this object");
         w.line("// which contains a valid value in this slot");
-        if opts.rust_pluggable_buffer {
-            w.line(&format!(
+
+        w.line(&format!(
                 "unsafe {{ __flatc_rs_runtime::table_get_string(self._buf, self._loc, Self::VT_{upper_name}, Some(&{default})).unwrap()}}"
             ));
-        } else {
-            w.line(&format!(
-                "unsafe {{ self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>({table_name}::VT_{upper_name}, Some(&{default})).unwrap()}}"
-            ));
-        }
     } else {
         w.line(&format!(
             "pub fn {accessor_name}(&self) -> Option<&'a str> {{"
@@ -442,30 +334,22 @@ fn gen_string_accessor(
         w.line("// Safety:");
         w.line("// Created from valid Table for this object");
         w.line("// which contains a valid value in this slot");
-        if opts.rust_pluggable_buffer {
-            w.line(&format!(
+
+        w.line(&format!(
                 "unsafe {{ __flatc_rs_runtime::table_get_string(self._buf, self._loc, Self::VT_{upper_name}, None)}}"
             ));
-        } else {
-            w.line(&format!(
-                "unsafe {{ self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>({table_name}::VT_{upper_name}, None)}}"
-            ));
-        }
     }
     w.dedent();
     w.line("}");
 }
 
-#[allow(clippy::too_many_arguments)]
 fn gen_struct_field_accessor(
     w: &mut CodeWriter,
     schema: &ResolvedSchema,
     field: &ResolvedField,
     accessor_name: &str,
     upper_name: &str,
-    table_name: &str,
     current_ns: &str,
-    opts: &CodeGenOptions,
 ) -> Result<(), CodeGenError> {
     let struct_idx = field_type_index(field)?;
     let struct_name = type_map::resolve_object_name(schema, current_ns, struct_idx);
@@ -477,62 +361,45 @@ fn gen_struct_field_accessor(
     w.line("// Safety:");
     w.line("// Created from valid Table for this object");
     w.line("// which contains a valid value in this slot");
-    if opts.rust_pluggable_buffer {
-        w.line(&format!(
+
+    w.line(&format!(
             "unsafe {{ __flatc_rs_runtime::table_get_struct::<{struct_name}, B>(self._buf, self._loc, Self::VT_{upper_name})}}"
         ));
-    } else {
-        w.line(&format!(
-            "unsafe {{ self._tab.get::<{struct_name}>({table_name}::VT_{upper_name}, None)}}"
-        ));
-    }
+
     w.dedent();
     w.line("}");
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 fn gen_table_field_accessor(
     w: &mut CodeWriter,
     schema: &ResolvedSchema,
     field: &ResolvedField,
     accessor_name: &str,
     upper_name: &str,
-    table_name: &str,
     current_ns: &str,
-    opts: &CodeGenOptions,
 ) -> Result<(), CodeGenError> {
     let table_idx = field_type_index(field)?;
     let field_table_name = type_map::resolve_object_name(schema, current_ns, table_idx);
 
-    if opts.rust_pluggable_buffer {
-        w.line(&format!(
-            "pub fn {accessor_name}(&self) -> Option<{field_table_name}<'a, B>> {{"
-        ));
-    } else {
-        w.line(&format!(
-            "pub fn {accessor_name}(&self) -> Option<{field_table_name}<'a>> {{"
-        ));
-    }
+    w.line(&format!(
+        "pub fn {accessor_name}(&self) -> Option<{field_table_name}<'a, B>> {{"
+    ));
+
     w.indent();
     w.line("// Safety:");
     w.line("// Created from valid Table for this object");
     w.line("// which contains a valid value in this slot");
-    if opts.rust_pluggable_buffer {
-        w.line(&format!(
+
+    w.line(&format!(
             "unsafe {{ __flatc_rs_runtime::table_field_loc(self._buf, self._loc, Self::VT_{upper_name}).map(|loc| {field_table_name}::init_from_buffer(self._buf, __flatc_rs_runtime::uoffset_target(self._buf, loc))) }}"
         ));
-    } else {
-        w.line(&format!(
-            "unsafe {{ self._tab.get::<::flatbuffers::ForwardsUOffset<{field_table_name}>>({table_name}::VT_{upper_name}, None)}}"
-        ));
-    }
+
     w.dedent();
     w.line("}");
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 fn gen_vector_accessor(
     w: &mut CodeWriter,
     schema: &ResolvedSchema,
@@ -541,68 +408,38 @@ fn gen_vector_accessor(
     upper_name: &str,
     table_name: &str,
     current_ns: &str,
-    opts: &CodeGenOptions,
 ) -> Result<(), CodeGenError> {
     let element_bt = field.type_.element_type_or_none();
     let has_default = field.default_string.is_some();
 
-    let vector_inner = if opts.rust_pluggable_buffer {
-        helpers::pluggable_vector_element_type(schema, field, element_bt, current_ns)?
-    } else {
-        helpers::vector_element_type(schema, field, element_bt, "'a", current_ns)?
-    };
-    let full_type = if opts.rust_pluggable_buffer {
-        format!("__flatc_rs_runtime::Vector<'a, B, {vector_inner}>")
-    } else {
-        let follow_inner =
-            helpers::vector_follow_element_type(schema, field, element_bt, "'a", current_ns)?;
-        format!("::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, {follow_inner}>>")
-    };
+    let vector_inner =
+        helpers::pluggable_vector_element_type(schema, field, element_bt, current_ns)?;
+    let vector_type = format!("__flatc_rs_runtime::Vector<'a, B, {vector_inner}>");
 
     if has_default {
         w.line(&format!(
-            "pub fn {accessor_name}(&self) -> {} {{",
-            if opts.rust_pluggable_buffer {
-                format!("__flatc_rs_runtime::Vector<'a, B, {vector_inner}>")
-            } else {
-                format!("::flatbuffers::Vector<'a, {vector_inner}>")
-            }
+            "pub fn {accessor_name}(&self) -> {vector_type} {{"
         ));
         w.indent();
         w.line("// Safety:");
         w.line("// Created from valid Table for this object");
         w.line("// which contains a valid value in this slot");
-        if opts.rust_pluggable_buffer {
-            w.line(&format!(
+
+        w.line(&format!(
                 "unsafe {{ __flatc_rs_runtime::table_get_vector::<B, {vector_inner}>(self._buf, self._loc, Self::VT_{upper_name}).unwrap_or(__flatc_rs_runtime::Vector::empty(self._buf))}}"
             ));
-        } else {
-            w.line(&format!(
-                "unsafe {{ self._tab.get::<{full_type}>({table_name}::VT_{upper_name}, Some(Default::default())).unwrap()}}"
-            ));
-        }
     } else {
         w.line(&format!(
-            "pub fn {accessor_name}(&self) -> Option<{}> {{",
-            if opts.rust_pluggable_buffer {
-                format!("__flatc_rs_runtime::Vector<'a, B, {vector_inner}>")
-            } else {
-                format!("::flatbuffers::Vector<'a, {vector_inner}>")
-            }
+            "pub fn {accessor_name}(&self) -> Option<{vector_type}> {{"
         ));
         w.indent();
         w.line("// Safety:");
         w.line("// Created from valid Table for this object");
         w.line("// which contains a valid value in this slot");
-        if opts.rust_pluggable_buffer {
-            w.line(&format!(
+
+        w.line(&format!(
                 "unsafe {{ __flatc_rs_runtime::table_get_vector::<B, {vector_inner}>(self._buf, self._loc, Self::VT_{upper_name})}}"
             ));
-        } else {
-            w.line(&format!(
-                "unsafe {{ self._tab.get::<{full_type}>({table_name}::VT_{upper_name}, None)}}"
-            ));
-        }
     }
     w.dedent();
     w.line("}");
@@ -612,73 +449,48 @@ fn gen_vector_accessor(
         let nested_table_name = type_map::resolve_object_name(schema, current_ns, table_idx);
         w.blank();
         w.line("#[inline]");
-        let nested_return = if opts.rust_pluggable_buffer {
-            format!("{nested_table_name}<'a, [u8]>")
-        } else {
-            format!("{nested_table_name}<'a>")
-        };
         w.line(&format!(
-            "pub fn {accessor_name}_nested_flatbuffer(&'a self) -> Option<{nested_return}> {{"
+            "pub fn {accessor_name}_nested_flatbuffer(&'a self) -> Option<{nested_table_name}<'a, [u8]>> {{"
         ));
         w.indent();
-        if opts.rust_pluggable_buffer {
-            w.line(&format!("let data = self.{accessor_name}()?;"));
-            w.line("let bytes = data.bytes()?;");
-            w.line("use ::flatbuffers::Follow;");
-            w.line(&format!(
+
+        w.line(&format!("let data = self.{accessor_name}()?;"));
+        w.line("let bytes = data.bytes()?;");
+        w.line("use ::flatbuffers::Follow;");
+        w.line(&format!(
                     "Some(unsafe {{ <::flatbuffers::ForwardsUOffset<{nested_table_name}<'a>>>::follow(bytes, 0) }})"
                 ));
-        } else {
-            w.line(&format!("self.{accessor_name}().map(|data| {{"));
-            w.indent();
-            w.line("use ::flatbuffers::Follow;");
-            w.line(&format!(
-                    "unsafe {{ <::flatbuffers::ForwardsUOffset<{nested_table_name}<'a>>>::follow(data.bytes(), 0) }}"
-                ));
-            w.dedent();
-            w.line("})");
-        }
+
         w.dedent();
         w.line("}");
     }
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 fn gen_union_accessor(
     w: &mut CodeWriter,
     schema: &ResolvedSchema,
     field: &ResolvedField,
     accessor_name: &str,
     upper_name: &str,
-    table_name: &str,
     current_ns: &str,
-    opts: &CodeGenOptions,
 ) -> Result<(), CodeGenError> {
     // The union value field. The type field (u8 discriminant) is a separate field
     // handled as a scalar enum accessor.
-    if opts.rust_pluggable_buffer {
-        w.line(&format!(
-            "pub fn {accessor_name}(&self) -> Option<__flatc_rs_runtime::Table<'a, B>> {{"
-        ));
-    } else {
-        w.line(&format!(
-            "pub fn {accessor_name}(&self) -> Option<::flatbuffers::Table<'a>> {{"
-        ));
-    }
+
+    w.line(&format!(
+        "pub fn {accessor_name}(&self) -> Option<__flatc_rs_runtime::Table<'a, B>> {{"
+    ));
+
     w.indent();
     w.line("// Safety:");
     w.line("// Created from valid Table for this object");
     w.line("// which contains a valid value in this slot");
-    if opts.rust_pluggable_buffer {
-        w.line(&format!(
+
+    w.line(&format!(
             "__flatc_rs_runtime::table_field_loc(self._buf, self._loc, Self::VT_{upper_name}).map(|loc| __flatc_rs_runtime::Table {{ buf: self._buf, loc: __flatc_rs_runtime::uoffset_target(self._buf, loc) }})"
         ));
-    } else {
-        w.line(&format!(
-            "unsafe {{ self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Table<'a>>>({table_name}::VT_{upper_name}, None)}}"
-        ));
-    }
+
     w.dedent();
     w.line("}");
 
@@ -715,12 +527,7 @@ fn gen_union_accessor(
                 w.line("#[inline]");
                 w.line("#[allow(non_snake_case)]");
                 w.line(&format!(
-                    "pub fn {accessor_name}_as_{variant_snake}(&self) -> Option<{}> {{",
-                    if opts.rust_pluggable_buffer {
-                        format!("{table_name}<'a, B>")
-                    } else {
-                        format!("{table_name}<'a>")
-                    }
+                    "pub fn {accessor_name}_as_{variant_snake}(&self) -> Option<{table_name}<'a, B>> {{"
                 ));
                 w.indent();
                 w.line(&format!(
@@ -758,22 +565,11 @@ fn gen_union_accessor(
                     "if self.{type_accessor}() == {enum_name}::{const_name} {{"
                 ));
                 w.indent();
-                if opts.rust_pluggable_buffer {
-                    w.line(&format!(
+
+                w.line(&format!(
                         "self.{accessor_name}().and_then(|t| unsafe {{ __flatc_rs_runtime::follow_struct::<{struct_name}, B>(t.buf, t.loc) }})"
                     ));
-                } else {
-                    w.line(&format!("self.{accessor_name}().map(|t| {{"));
-                    w.indent();
-                    w.line("// Safety:");
-                    w.line("// Created from a valid Table for this object");
-                    w.line("// Which contains a valid union in this slot");
-                    w.line(&format!(
-                        "unsafe {{ <&'a {struct_name} as ::flatbuffers::Follow<'a>>::follow(t.buf(), t.loc()) }}"
-                    ));
-                    w.dedent();
-                    w.line("})");
-                }
+
                 w.dedent();
                 w.line("} else {");
                 w.indent();
@@ -1013,11 +809,9 @@ pub(super) fn gen_debug_impl(
         })
         .collect::<Result<Vec<_>, CodeGenError>>()?;
 
-    let debug_impl = if opts.rust_pluggable_buffer {
-        format!("impl<B: ?Sized + __flatc_rs_runtime::FlatBufferRead> ::core::fmt::Debug for {name}<'_, B>")
-    } else {
-        format!("impl ::core::fmt::Debug for {name}<'_>")
-    };
+    let debug_impl = format!(
+        "impl<B: ?Sized + __flatc_rs_runtime::FlatBufferRead> ::core::fmt::Debug for {name}<'_, B>"
+    );
     w.block(&debug_impl, |w| {
         w.block(
             "fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result",
@@ -1077,11 +871,7 @@ pub(super) fn gen_debug_impl(
 
     if opts.rust_serialize {
         w.blank();
-        let serialize_impl = if opts.rust_pluggable_buffer {
-            format!("impl<B: ?Sized + __flatc_rs_runtime::FlatBufferRead> ::serde::Serialize for {name}<'_, B>")
-        } else {
-            format!("impl ::serde::Serialize for {name}<'_>")
-        };
+        let serialize_impl = format!("impl<B: ?Sized + __flatc_rs_runtime::FlatBufferRead> ::serde::Serialize for {name}<'_, B>");
         w.block(&serialize_impl, |w| {
             w.block(
                 "fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>\nwhere S: ::serde::Serializer",

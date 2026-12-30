@@ -77,6 +77,30 @@ fn run(flatc: impl Into<OsString>, args: &[String]) -> Result<BTreeMap<PathBuf, 
     }
 }
 
+/// TypeScript without what this compiler does for `null` and `undefined` with
+/// `--ts-undefined-for-optionals`, and upstream does not.
+fn without_null(text: &str) -> String {
+    let mut lines = Vec::new();
+    for line in text.lines() {
+        let mut line = line.to_string();
+        if let Some((before, rest)) = line.split_once("(i:number) => this.") {
+            if let Some((method, after)) = rest.split_once("(i) ?? null") {
+                line = format!("{before}this.{method}.bind(this){after}");
+            }
+        }
+        if let Some((before, rest)) = line.split_once(" !== undefined ? builder.createObjectOffset")
+        {
+            if let (Some((start, _)), Some(argument)) =
+                (before.split_once("(this."), rest.strip_suffix(" : 0);"))
+            {
+                line = format!("{start}builder.createObjectOffset{argument};");
+            }
+        }
+        lines.push(line.replace(" null", " undefined"));
+    }
+    lines.join("\n")
+}
+
 fn first_difference(expected: &[u8], actual: &[u8]) -> String {
     let expected = String::from_utf8_lossy(expected);
     let actual = String::from_utf8_lossy(actual);
@@ -117,6 +141,15 @@ fn differences(
                 );
                 let difference = swift_differences::difference(&text, &other);
                 found.extend(difference.map(|difference| format!("{name:?}: {difference}")));
+            }
+            // Upstream's code does not compile with this flag.
+            Some(other) if args.iter().any(|arg| arg == "--ts-undefined-for-optionals") => {
+                let [text, other] =
+                    [text, other].map(|text| without_null(&String::from_utf8_lossy(text)));
+                if text != other {
+                    let difference = first_difference(text.as_bytes(), other.as_bytes());
+                    found.push(format!("{name:?}: {difference}"));
+                }
             }
             // The Kotlin Multiplatform code is the same.
             Some(other) if is_jvm_source(name) && !args.iter().any(|arg| arg == "--kotlin-kmp") => {
@@ -411,12 +444,133 @@ const SWEEP: &[&[&str]] = &[
     &["--kotlin-kmp"],
     &["--kotlin-kmp", "--gen-all", "--gen-jvmstatic"],
     &["--kotlin-kmp", "--gen-onefile"],
+    &["--rust"],
+    &[
+        "--rust",
+        "--gen-all",
+        "--gen-object-api",
+        "--gen-name-strings",
+        "--rust-serialize",
+    ],
+    &[
+        "--rust",
+        "--gen-object-api",
+        "--no-leak-private-annotation",
+        "--object-prefix",
+        "P",
+        "--object-suffix",
+        "",
+        "--include-prefix",
+        "a",
+        "--filename-suffix",
+        "_s",
+        "--filename-ext",
+        "rust",
+    ],
+    &[
+        "--rust",
+        "--rust-module-root-file",
+        "--gen-object-api",
+        "--rust-serialize",
+    ],
+    &["--rust", "--rust-module-root-file", "--gen-all"],
+    &["--ts"],
+    &[
+        "--ts",
+        "--gen-all",
+        "--gen-mutable",
+        "--gen-object-api",
+        "--gen-name-strings",
+    ],
+    &[
+        "--ts",
+        "--gen-object-api",
+        "--ts-no-import-ext",
+        "--ts-undefined-for-optionals",
+        "--reflect-names",
+    ],
+    &[
+        "--ts",
+        "--gen-object-api",
+        "--ts-omit-entrypoint",
+        "--object-prefix",
+        "P",
+        "--object-suffix",
+        "",
+        "--include-prefix",
+        "a/b",
+        "--filename-suffix",
+        "_s",
+        "--filename-ext",
+        "mts",
+    ],
+    &["--ts", "--grpc", "--gen-onefile", "--no-includes"],
 ];
 
 /// Schemas for which our output differs on purpose: the code of the official
 /// compiler does not compile, and ours does or is an error. The reasons are in
 /// `docs/languages.md` and `docs/swift-java-kotlin.md`.
 const DIFFERENT: &[(&str, &[&str])] = &[
+    (
+        "--rust",
+        &[
+            // The default "0" of a string.
+            "even_more_defaults.fbs",
+            // Structs and arrays as keys.
+            "generated/schemas/cpp_compare.fbs",
+            "key_field/key_field_sample.fbs",
+            // Floats as keys.
+            "generated/schemas/csharp_names.fbs",
+            "generated/schemas/dart_names.fbs",
+            "generated/schemas/go_empty.fbs",
+            "generated/schemas/go_keys.fbs",
+            // A doc comment that ends with a backslash.
+            "generated/schemas/cpp_text.fbs",
+            // A default that is too large for a `float`.
+            "generated/schemas/csharp_defaults.fbs",
+            // A file identifier with a quote.
+            "generated/schemas/python_corner_cases.fbs",
+            // `nested_flatbuffer` with a short name.
+            "generated/schemas/python_last_namespace.fbs",
+        ],
+    ),
+    (
+        "--ts",
+        &[
+            // The default "0" of a string.
+            "even_more_defaults.fbs",
+            // Two modules with one name.
+            "flatc/bar/bar.fbs",
+            "flatc/bar/bar_with_ns.fbs",
+            "flatc/bar/baz/baz.fbs",
+            "flatc/foo.fbs",
+            "flatc/foo_with_ns.fbs",
+            // Namespaces of which nothing but another namespace is generated.
+            "generated/schemas/cpp_deep.fbs",
+            "generated/schemas/cpp_only_include.fbs",
+            "generated/schemas/csharp_included2.fbs",
+            "generated/schemas/csharp_includes.fbs",
+            "generated/schemas/go_namespaces.fbs",
+            "generated/schemas/grpc_includes.fbs",
+            "generated/schemas/java_kotlin_corner.fbs",
+            "include_test/include_test1.fbs",
+            // Defaults that are no value of the enum.
+            "generated/schemas/cpp_everything.fbs",
+            "generated/schemas/csharp_defaults.fbs",
+            "generated/schemas/csharp_names.fbs",
+            "generated/schemas/dart_names.fbs",
+            "generated/schemas/swift_corner_cases.fbs",
+            "nested_union_test.fbs",
+            // A union with an underlying type of 64 bits.
+            "generated/schemas/cpp_union_types.fbs",
+            // A file identifier with a backslash.
+            "generated/schemas/python_corner_cases.fbs",
+            // Unions without members.
+            "name_clash_test/invalid_test2.fbs",
+            "name_clash_test/valid_test1.fbs",
+            "name_clash_test/valid_test2.fbs",
+        ],
+    ),
     (
         "--cpp",
         &[

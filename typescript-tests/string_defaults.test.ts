@@ -28,7 +28,7 @@ function emptyTexts(): Defaults.Texts {
   const texts = emptyTexts();
 
   // Act
-  const actual = names.map((name) => [...Buffer.from(texts[name]())]);
+  const actual = names.map((name) => [...Buffer.from(texts[name]() as string)]);
 
   // Assert
   assert.deepEqual(actual, Object.values(expected));
@@ -41,7 +41,7 @@ function emptyTexts(): Defaults.Texts {
   const texts = new Defaults.TextsT();
 
   // Assert
-  const actual = names.map((name) => [...Buffer.from(texts[name])]);
+  const actual = names.map((name) => [...Buffer.from(texts[name] as string)]);
   assert.deepEqual(actual, Object.values(expected));
   assert.equal(texts.missing, null);
 }

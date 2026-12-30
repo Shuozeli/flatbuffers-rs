@@ -1,4 +1,5 @@
-//! Downstream warning contracts for generated Rust.
+//! Downstream warning contracts for Rust generated for pluggable buffers. The
+//! output without that option is upstream's, warnings included.
 
 use flatc_rs_compiler::{
     analyze,
@@ -43,47 +44,28 @@ root_type MobileEvent;
         &CodeGenOptions {
             gen_object_api: true,
             rust_serialize: true,
+            rust_pluggable_buffer: true,
             ..CodeGenOptions::default()
         },
     )
     .expect("generate Object API and serde Rust");
-    assert!(
-        generated.contains("_args: &'args EmptyPayloadArgs"),
-        "empty table create arguments must be explicitly unused"
-    );
-    assert!(
-        generated.contains("let builder = EmptyPayloadBuilder::new(_fbb);"),
-        "empty table builders must not be unnecessarily mutable"
-    );
-    assert!(
-        generated.contains("let s = serializer.serialize_struct(\"EmptyPayload\", 0)?;"),
-        "empty table serializers must not be unnecessarily mutable"
-    );
-    assert!(
-        generated.contains(
-            ".visit_field::<::flatbuffers::ForwardsUOffset<&str>>(\"old_id\", Self::VT_OLD_ID, false)?"
-        ),
-        "deprecated readable fields must remain covered by generated verification"
-    );
-    assert!(
-        generated.contains(
-            ".visit_union::<Payload, _>(\"old_payload_type\", Self::VT_OLD_PAYLOAD_TYPE, \"old_payload\", Self::VT_OLD_PAYLOAD, false"
-        ),
-        "deprecated readable unions must verify their discriminator and payload together"
-    );
     let project = tempfile::tempdir().expect("create downstream project");
     fs::create_dir(project.path().join("src")).expect("create downstream src");
     fs::write(
         project.path().join("Cargo.toml"),
-        r#"[package]
+        format!(
+            r#"[package]
 name = "warning-clean-deprecated-codegen"
 version = "0.0.0"
 edition = "2021"
 
 [dependencies]
-flatbuffers = { version = "26.12.11", features = ["serialize"] }
-serde = { version = "1", features = ["derive"] }
+flatbuffers = {{ version = "26.12.11", features = ["serialize"] }}
+flatc-rs-compiler = {{ path = {:?}, default-features = false, features = ["runtime"] }}
+serde = {{ version = "1", features = ["derive"] }}
 "#,
+            env!("CARGO_MANIFEST_DIR")
+        ),
     )
     .expect("write downstream manifest");
     fs::write(

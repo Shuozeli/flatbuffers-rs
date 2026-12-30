@@ -1,0 +1,7 @@
+--ts
+--gen-object-api
+--gen-mutable
+--gen-name-strings
+-I
+include_test
+monster_test.fbs

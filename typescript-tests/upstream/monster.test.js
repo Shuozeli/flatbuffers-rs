@@ -1,6 +1,5 @@
 // Copied from upstream `tests/ts/JavaScriptTest.js`, FlatBuffers v26.12.11,
-// with only the paths and the names of the mutators (`mutateHp` instead of
-// `mutate_hp`) changed and no file written.
+// with only the paths changed and no file written.
 // Copyright 2014 Google Inc., Apache License 2.0.
 import assert from 'assert'
 import * as flatbuffers from 'flatbuffers'
@@ -105,13 +104,13 @@ function serializeAndTest(fbb) {
 function testMutation(bb) {
   var monster = Monster.getRootAsMonster(bb);
 
-  monster.mutateHp(120);
+  monster.mutate_hp(120);
   assert.strictEqual(monster.hp(), 120);
 
-  monster.mutateHp(80);
+  monster.mutate_hp(80);
   assert.strictEqual(monster.hp(), 80);
 
-  var manaRes = monster.mutateMana(10);
+  var manaRes = monster.mutate_mana(10);
   assert.strictEqual(
       manaRes, false);  // Field was NOT present, because default value.
 

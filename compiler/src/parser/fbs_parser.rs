@@ -34,6 +34,8 @@ pub struct ParserState {
     pub native_includes: Vec<String>,
     /// The namespace that was active at the end of the file.
     pub last_namespace: Option<schema::Namespace>,
+    /// The `namespace` statements, except for `namespace;`.
+    pub namespaces: Vec<String>,
     /// The number of `include` statements before each `native_include`.
     pub includes_before_native: Vec<usize>,
 }
@@ -325,6 +327,9 @@ impl<'src> FbsParser<'src> {
             }),
         };
         self.state.last_namespace = self.namespace.clone();
+        let name = self.namespace.as_ref();
+        let name = name.and_then(|namespace| namespace.namespace.clone());
+        self.state.namespaces.extend(name);
         self.expect_kind(TokenKind::Semicolon)?;
         Ok(())
     }

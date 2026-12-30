@@ -1,0 +1,5 @@
+--ts
+--gen-all
+-I
+include_test
+monster_test.fbs

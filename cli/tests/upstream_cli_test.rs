@@ -70,7 +70,7 @@ fn ts_generates_the_types_of_the_schema_but_not_of_its_includes() {
         "foo.ts",
         &["export class Foo {", "import { Bar } from './bar.js';"],
     );
-    assert_missing(&out, &["bar.ts"]);
+    assert_missing(&out, &["bar/bar.ts"]);
 }
 
 #[test]
@@ -103,7 +103,7 @@ fn ts_puts_a_type_in_the_directory_of_its_namespace() {
         "something/foo.ts",
         &["export class Foo {", "import { Bar } from '../bar/bar.js';"],
     );
-    assert_missing(&out, &["bar.ts", "bar/bar.ts"]);
+    assert_missing(&out, &["bar/bar.ts"]);
 }
 
 #[test]
@@ -141,38 +141,7 @@ fn ts_reports_a_type_and_a_namespace_in_the_same_module() {
     // Assert
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success());
-    assert!(stderr.contains("collision"), "{stderr}");
-    assert!(stderr.contains("'bar.ts'"), "{stderr}");
-}
-
-#[test]
-fn ts_flat_files_are_one_file_per_schema() {
-    // Act
-    let out = flatc(&["--ts", "--ts-flat-files", "foo.fbs", "bar/bar.fbs"]);
-
-    // Assert
-    assert_contains(&out, "foo_generated.ts", &["export class Foo {"]);
-    assert_contains(&out, "bar_generated.ts", &["export class Bar {"]);
-    assert_missing(&out, &["foo.ts", "bar.ts"]);
-}
-
-#[test]
-fn ts_flat_files_have_the_included_types_with_gen_all() {
-    // Act
-    let out = flatc(&["--ts", "--ts-flat-files", "--gen-all", "foo_with_ns.fbs"]);
-
-    // Assert
-    assert_contains(
-        &out,
-        "foo_with_ns_generated.ts",
-        &[
-            "export enum Baz {",
-            "export namespace bar {",
-            "export namespace baz {",
-            "export namespace something {",
-        ],
-    );
-    assert_missing(&out, &["foo.ts", "bar.ts", "baz.ts"]);
+    assert!(stderr.contains("are both 'bar.ts'"), "{stderr}");
 }
 
 // -- Kotlin ----------------------------------------------------------------

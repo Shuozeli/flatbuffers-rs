@@ -179,9 +179,8 @@ pub fn generate(
         },
     )?;
 
-    if opts.rust_pluggable_buffer {
-        w.blank();
-        w.block(
+    w.blank();
+    w.block(
             &format!("unsafe impl<'a, B: ?Sized + __flatc_rs_runtime::FlatBufferRead> __flatc_rs_runtime::FollowIn<'a, B> for {name}"),
             |w| {
                 w.line(&format!("type Inner = &'a {name};"));
@@ -193,7 +192,6 @@ pub fn generate(
                 });
             },
         );
-    }
 
     // Object API: owned T type with pack/unpack
     if opts.gen_object_api {

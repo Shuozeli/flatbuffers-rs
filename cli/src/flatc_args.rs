@@ -255,7 +255,7 @@ pub struct FlatcArgs {
 
     /// Use undefined instead of null for optional fields that are not set.
     #[arg(long)]
-    pub ts_undefined_for_optionals: bool,
+    ts_undefined_for_optionals: bool,
 
     // -- gRPC --
     /// Suffix of generated gRPC files.
@@ -307,6 +307,8 @@ pub struct SharedOptions<'a> {
     pub reflect_names: bool,
     pub no_includes: bool,
     pub no_leak_private_annotation: bool,
+    pub rust_serialize: bool,
+    pub rust_module_root_file: bool,
     pub filename_suffix: &'a str,
     pub filename_ext: Option<&'a str>,
     pub bfbs_filenames: Option<&'a Path>,
@@ -348,6 +350,7 @@ impl FlatcArgs {
             Language::Go => Some(GrpcLanguage::Go),
             Language::Java => Some(GrpcLanguage::Java),
             Language::Python => Some(GrpcLanguage::Python),
+            Language::TypeScript => Some(GrpcLanguage::TypeScript),
             Language::CSharp
             | Language::Dart
             | Language::JsonSchema
@@ -356,7 +359,8 @@ impl FlatcArgs {
             | Language::Lobster
             | Language::Lua
             | Language::Nim
-            | Language::Php => None,
+            | Language::Php
+            | Language::Rust => None,
         }
     }
 
@@ -432,9 +436,13 @@ impl FlatcArgs {
             python_decode_obj_api_strings: self.python_decode_obj_api_strings,
             python_version: self.python_version.clone(),
             python_gen_numpy: self.python_gen_numpy && !self.no_python_gen_numpy,
+            rust_serialize: shared.rust_serialize,
+            rust_module_root_file: shared.rust_module_root_file,
+            rust_imports: !shared.no_includes,
             swift_implementation_only: self.swift_implementation_only,
             ts_no_import_ext: self.ts_no_import_ext,
             ts_omit_entrypoint: self.ts_omit_entrypoint,
+            ts_undefined_for_optionals: self.ts_undefined_for_optionals,
             grpc_filename_suffix: self.grpc_filename_suffix.clone(),
             grpc_use_system_headers: self.grpc_use_system_headers
                 && !self.no_grpc_use_system_headers,

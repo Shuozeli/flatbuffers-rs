@@ -1,0 +1,3 @@
+--rust
+--gen-object-api
+rust_namer_test.fbs

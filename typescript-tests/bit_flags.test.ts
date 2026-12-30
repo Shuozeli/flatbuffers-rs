@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import * as flatbuffers from 'flatbuffers';
 
 import { Flags } from './generated/modules/bit_flags.js';
-import * as Flat from './generated/flat/bit_flags_generated.js';
 
 const { Access, File, FileT, PairT } = Flags;
 
@@ -12,18 +11,16 @@ function fileOf(bytes: Uint8Array): InstanceType<typeof File> {
   return File.getRootAsFile(new flatbuffers.ByteBuffer(bytes));
 }
 
-// 1. Members have the value of their bit, in both output layouts.
+// 1. Members have the value of their bit.
 {
   // Arrange
   const expected = [1, 2, 128];
 
   // Act
-  const modules = [Access.Read, Access.Write, Access.Admin];
-  const flat = [Flat.Flags.Access.Read, Flat.Flags.Access.Write, Flat.Flags.Access.Admin];
+  const actual = [Access.Read, Access.Write, Access.Admin];
 
   // Assert
-  assert.deepEqual(modules, expected);
-  assert.deepEqual(flat, expected);
+  assert.deepEqual(actual, expected);
 }
 
 // 2. Absent fields read as their declared defaults.

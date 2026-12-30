@@ -41,17 +41,9 @@ limit and 10-second parse timeout.
 ### codegen
 
 Code generators:
-- `rust_gen.rs` -- Rust code generation orchestrator
-- `ts_gen.rs` -- TypeScript code generation orchestrator
-- `enum_gen.rs` -- Rust enum and bitflags generation
-- `ts_enum_gen.rs` -- TypeScript enum generation
-- `struct_gen.rs` -- Rust struct generation
-- `ts_struct_gen.rs` -- TypeScript struct generation
-- `rust_table_gen/` -- Rust table reader, builder, Object API, and helpers
-- `ts_table_gen/` -- TypeScript table reader, builder, Object API, and helpers
-- `ts_type_map.rs` -- TypeScript type mapping
-- `type_map.rs` -- Rust type mapping and name conversion
-- `flatc/` -- ports of the official generators: C++, C#, Dart, Go, Java, JSON Schema, Kotlin, Kotlin Multiplatform, Lobster, Lua, Nim, PHP, Python, Swift
+- `rust_gen.rs`, `enum_gen.rs`, `struct_gen.rs`, `rust_table_gen/` -- Rust for `--rust-pluggable-buffer`
+- `type_map.rs` -- Type mapping and name conversion of these
+- `flatc/` -- ports of the official generators: C++, C#, Dart, Go, Java, JSON Schema, Kotlin, Kotlin Multiplatform, Lobster, Lua, Nim, PHP, Python, Rust, Swift, TypeScript
 - `flatc/grpc/` -- gRPC service code for C++, Go, Java, Python, Swift and TypeScript
 - `python_gen.rs` -- Python dataclasses without a runtime (`--python-models`)
 - `idl_model.rs` -- Schema queries and checks shared by the ports in `flatc/`
@@ -106,7 +98,7 @@ Exists for IDE/editor integration (syntax highlighting, structural queries).
 WASM bindings (via wasm-bindgen) for browser-based compilation. Single-file only
 (no `include` directive support). Exports 4 functions:
 - `compile_fbs_to_rust(source, gen_object_api)` -- Schema to Rust code
-- `compile_fbs_to_ts(source, gen_object_api)` -- Schema to TypeScript code
+- `compile_fbs_to_ts(source, gen_object_api)` -- Schema to TypeScript files (`path`, `code`)
 - `compile_fbs_to_bfbs(source)` -- Schema to binary schema bytes
 - `annotate_flatbuffer(binary, schema_source, root_type_name)` -- Binary annotation
 

@@ -1,0 +1,7 @@
+--rust
+--gen-object-api
+--gen-name-strings
+--rust-serialize
+-I
+include_test
+monster_test.fbs

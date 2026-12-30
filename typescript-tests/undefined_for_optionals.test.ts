@@ -2,10 +2,8 @@
 import assert from 'node:assert/strict';
 import * as flatbuffers from 'flatbuffers';
 
+import * as N from './generated/undefined/game/net.js';
 import { Defaults } from './generated/undefined/string_defaults.js';
-import { Game } from './generated/undefined/union_table.js';
-
-const N = Game.Net;
 
 // 1. Strings, vectors, tables and unions that are not there.
 {

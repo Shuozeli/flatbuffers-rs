@@ -4,89 +4,99 @@ extern crate alloc;
 
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 pub const ENUM_MIN_TEST_ENUM: i8 = 0;
+
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 pub const ENUM_MAX_TEST_ENUM: i8 = 2;
+
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 #[allow(non_camel_case_types)]
 pub const ENUM_VALUES_TEST_ENUM: [TestEnum; 3] = [
-  TestEnum::A,
-  TestEnum::B,
-  TestEnum::C,
+    TestEnum::A,
+    TestEnum::B,
+    TestEnum::C,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 #[repr(transparent)]
 pub struct TestEnum(pub i8);
+
 #[allow(non_upper_case_globals)]
 impl TestEnum {
-  pub const A: Self = Self(0);
-  pub const B: Self = Self(1);
-  pub const C: Self = Self(2);
+    pub const A: Self = Self(0);
+    pub const B: Self = Self(1);
+    pub const C: Self = Self(2);
 
-  pub const ENUM_MIN: i8 = 0;
-  pub const ENUM_MAX: i8 = 2;
-  pub const ENUM_VALUES: &'static [Self] = &[
-    Self::A,
-    Self::B,
-    Self::C,
-  ];
-  /// Returns the variant's name or "" if unknown.
-  pub fn variant_name(self) -> Option<&'static str> {
-    match self {
-      Self::A => Some("A"),
-      Self::B => Some("B"),
-      Self::C => Some("C"),
-      _ => None,
+    pub const ENUM_MIN: i8 = 0;
+    pub const ENUM_MAX: i8 = 2;
+    pub const ENUM_VALUES: &'static [Self] = &[
+        Self::A,
+        Self::B,
+        Self::C,
+    ];
+
+    /// Returns the variant's name or "" if unknown.
+    pub fn variant_name(self) -> Option<&'static str> {
+        match self {
+            Self::A => Some("A"),
+            Self::B => Some("B"),
+            Self::C => Some("C"),
+            _ => None,
+        }
     }
-  }
 }
+
 impl ::core::fmt::Debug for TestEnum {
-  fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
-    if let Some(name) = self.variant_name() {
-      f.write_str(name)
-    } else {
-      f.write_fmt(format_args!("<UNKNOWN {:?}>", self.0))
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+        if let Some(name) = self.variant_name() {
+            f.write_str(name)
+        } else {
+            f.write_fmt(format_args!("<UNKNOWN {:?}>", self.0))
+        }
     }
-  }
 }
+
 impl<'a> ::flatbuffers::Follow<'a> for TestEnum {
-  type Inner = Self;
-  #[inline]
-  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-    let b = unsafe { ::flatbuffers::read_scalar_at::<i8>(buf, loc) };
-    Self(b)
-  }
+    type Inner = Self;
+
+    #[inline]
+    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+        let b = unsafe { ::flatbuffers::read_scalar_at::<i8>(buf, loc) };
+        Self(b)
+    }
 }
 
 impl ::flatbuffers::Push for TestEnum {
-  type Output = TestEnum;
-  #[inline]
-  unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-    unsafe { ::flatbuffers::emplace_scalar::<i8>(dst, self.0) };
-  }
+    type Output = TestEnum;
+
+    #[inline]
+    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
+        unsafe { ::flatbuffers::emplace_scalar::<i8>(dst, self.0) };
+    }
 }
 
 impl ::flatbuffers::EndianScalar for TestEnum {
-  type Scalar = i8;
-  #[inline]
-  fn to_little_endian(self) -> i8 {
-    self.0.to_le()
-  }
-  #[inline]
-  #[allow(clippy::wrong_self_convention)]
-  fn from_little_endian(v: i8) -> Self {
-    let b = i8::from_le(v);
-    Self(b)
-  }
+    type Scalar = i8;
+
+    #[inline]
+    fn to_little_endian(self) -> i8 {
+        self.0.to_le()
+    }
+
+    #[inline]
+    #[allow(clippy::wrong_self_convention)]
+    fn from_little_endian(v: i8) -> Self {
+        let b = i8::from_le(v);
+        Self(b)
+    }
 }
 
 impl<'a> ::flatbuffers::Verifiable for TestEnum {
-  #[inline]
-  fn run_verifier(
-    v: &mut ::flatbuffers::Verifier, pos: usize
-  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
-    i8::run_verifier(v, pos)
-  }
+    #[inline]
+    fn run_verifier(
+        v: &mut ::flatbuffers::Verifier, pos: usize
+    ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+        i8::run_verifier(v, pos)
+    }
 }
 
 impl ::flatbuffers::SimpleToVerifyInSlice for TestEnum {}
@@ -97,154 +107,167 @@ impl ::flatbuffers::SimpleToVerifyInSlice for TestEnum {}
 pub struct Inner(pub [u8; 8]);
 
 impl Default for Inner {
-  fn default() -> Self {
-    Self([0; 8])
-  }
+    fn default() -> Self {
+        Self([0; 8])
+    }
 }
 
 impl ::core::fmt::Debug for Inner {
-  fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
-    f.debug_struct("Inner")
-      .field("x", &self.x())
-      .field("y", &self.y())
-      .finish()
-  }
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+        f.debug_struct("Inner")
+            .field("x", &self.x())
+            .field("y", &self.y())
+            .finish()
+    }
 }
 
 impl ::flatbuffers::SimpleToVerifyInSlice for Inner {}
 
 impl<'a> ::flatbuffers::Follow<'a> for Inner {
-  type Inner = &'a Inner;
-  #[inline]
-  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-    unsafe { <&'a Inner>::follow(buf, loc) }
-  }
+    type Inner = &'a Inner;
+
+    #[inline]
+    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+        unsafe { <&'a Inner>::follow(buf, loc) }
+    }
 }
 
 impl<'a> ::flatbuffers::Follow<'a> for &'a Inner {
-  type Inner = &'a Inner;
-  #[inline]
-  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-    unsafe { ::flatbuffers::follow_cast_ref::<Inner>(buf, loc) }
-  }
+    type Inner = &'a Inner;
+
+    #[inline]
+    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+        unsafe { ::flatbuffers::follow_cast_ref::<Inner>(buf, loc) }
+    }
 }
 
 impl<'b> ::flatbuffers::Push for Inner {
-  type Output = Inner;
-  #[inline]
-  unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-    let src = unsafe { ::core::slice::from_raw_parts(self as *const Inner as *const u8, <Self as ::flatbuffers::Push>::size()) };
-    dst.copy_from_slice(src);
-  }
-  #[inline]
-  fn alignment() -> ::flatbuffers::PushAlignment {
-    ::flatbuffers::PushAlignment::new(4)
-  }
+    type Output = Inner;
+
+    #[inline]
+    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
+        let src = unsafe { ::core::slice::from_raw_parts(self as *const Inner as *const u8, <Self as ::flatbuffers::Push>::size()) };
+        dst.copy_from_slice(src);
+    }
+
+    #[inline]
+    fn alignment() -> ::flatbuffers::PushAlignment {
+        ::flatbuffers::PushAlignment::new(4)
+    }
 }
 
 impl<'a> ::flatbuffers::Verifiable for Inner {
-  #[inline]
-  fn run_verifier(v: &mut ::flatbuffers::Verifier, pos: usize) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
-    v.in_buffer::<Self>(pos)
-  }
+    #[inline]
+    fn run_verifier(
+        v: &mut ::flatbuffers::Verifier, pos: usize
+    ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+        v.in_buffer::<Self>(pos)
+    }
 }
-
 
 impl<'a> Inner {
-  #[allow(clippy::too_many_arguments)]
-  pub fn new(
-    x: i32,
-    y: i32,
-  ) -> Self {
-    let mut s = Self([0; 8]);
-    s.set_x(x);
-    s.set_y(y);
-    s
-  }
-
-  pub const fn get_fully_qualified_name() -> &'static str {
-    "Inner"
-  }
-
-  pub fn x(&self) -> i32 {
-    let mut mem = ::core::mem::MaybeUninit::<<i32 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
-    // Safety:
-    // Created from a valid Table for this object
-    // Which contains a valid value in this slot
-    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
-      ::core::ptr::copy_nonoverlapping(
-        self.0[0..].as_ptr(),
-        mem.as_mut_ptr() as *mut u8,
-        ::core::mem::size_of::<<i32 as ::flatbuffers::EndianScalar>::Scalar>(),
-      );
-      mem.assume_init()
-    })
-  }
-
-  pub fn set_x(&mut self, x: i32) {
-    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
-    // Safety:
-    // Created from a valid Table for this object
-    // Which contains a valid value in this slot
-    unsafe {
-      ::core::ptr::copy_nonoverlapping(
-        &x_le as *const _ as *const u8,
-        self.0[0..].as_mut_ptr(),
-        ::core::mem::size_of::<<i32 as ::flatbuffers::EndianScalar>::Scalar>(),
-      );
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        x: i32,
+        y: i32,
+    ) -> Self {
+        let mut s = Self([0; 8]);
+        s.set_x(x);
+        s.set_y(y);
+        s
     }
-  }
 
-  pub fn y(&self) -> i32 {
-    let mut mem = ::core::mem::MaybeUninit::<<i32 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
-    // Safety:
-    // Created from a valid Table for this object
-    // Which contains a valid value in this slot
-    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
-      ::core::ptr::copy_nonoverlapping(
-        self.0[4..].as_ptr(),
-        mem.as_mut_ptr() as *mut u8,
-        ::core::mem::size_of::<<i32 as ::flatbuffers::EndianScalar>::Scalar>(),
-      );
-      mem.assume_init()
-    })
-  }
-
-  pub fn set_y(&mut self, x: i32) {
-    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
-    // Safety:
-    // Created from a valid Table for this object
-    // Which contains a valid value in this slot
-    unsafe {
-      ::core::ptr::copy_nonoverlapping(
-        &x_le as *const _ as *const u8,
-        self.0[4..].as_mut_ptr(),
-        ::core::mem::size_of::<<i32 as ::flatbuffers::EndianScalar>::Scalar>(),
-      );
+    pub const fn get_fully_qualified_name() -> &'static str {
+        "Inner"
     }
-  }
 
+    pub fn x(&self) -> i32 {
+        let mut mem = ::core::mem::MaybeUninit::<<i32 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+        // Safety:
+        // Created from a valid Table for this object
+        // Which contains a valid value in this slot
+        ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+            ::core::ptr::copy_nonoverlapping(
+                self.0[0..].as_ptr(),
+                mem.as_mut_ptr() as *mut u8,
+                ::core::mem::size_of::<<i32 as ::flatbuffers::EndianScalar>::Scalar>(),
+            );
+            mem.assume_init()
+        })
+    }
+
+    pub fn set_x(&mut self, x: i32) {
+        let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+        // Safety:
+        // Created from a valid Table for this object
+        // Which contains a valid value in this slot
+        unsafe {
+            ::core::ptr::copy_nonoverlapping(
+                &x_le as *const _ as *const u8,
+                self.0[0..].as_mut_ptr(),
+                ::core::mem::size_of::<<i32 as ::flatbuffers::EndianScalar>::Scalar>(),
+            );
+        }
+    }
+
+    pub fn y(&self) -> i32 {
+        let mut mem = ::core::mem::MaybeUninit::<<i32 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+        // Safety:
+        // Created from a valid Table for this object
+        // Which contains a valid value in this slot
+        ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+            ::core::ptr::copy_nonoverlapping(
+                self.0[4..].as_ptr(),
+                mem.as_mut_ptr() as *mut u8,
+                ::core::mem::size_of::<<i32 as ::flatbuffers::EndianScalar>::Scalar>(),
+            );
+            mem.assume_init()
+        })
+    }
+
+    pub fn set_y(&mut self, x: i32) {
+        let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+        // Safety:
+        // Created from a valid Table for this object
+        // Which contains a valid value in this slot
+        unsafe {
+            ::core::ptr::copy_nonoverlapping(
+                &x_le as *const _ as *const u8,
+                self.0[4..].as_mut_ptr(),
+                ::core::mem::size_of::<<i32 as ::flatbuffers::EndianScalar>::Scalar>(),
+            );
+        }
+    }
+
+    pub fn unpack(&self) -> InnerT {
+        InnerT {
+            x: self.x(),
+            y: self.y(),
+        }
+    }
 }
 
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct InnerT {
-  pub x: i32,
-  pub y: i32,
+    pub x: i32,
+    pub y: i32,
+}
+impl Default for InnerT {
+    fn default() -> Self {
+        Self {
+            x: 0,
+            y: 0,
+        }
+    }
 }
 
 impl InnerT {
-  pub fn pack(&self) -> Inner {
-    Inner::new(self.x, self.y)
-  }
-}
-
-impl Inner {
-  pub fn unpack(&self) -> InnerT {
-    InnerT {
-      x: self.x(),
-      y: self.y(),
+    pub fn pack(&self) -> Inner {
+        Inner::new(
+            self.x,
+            self.y,
+        )
     }
-  }
 }
 
 // struct Outer, aligned to 4
@@ -253,224 +276,243 @@ impl Inner {
 pub struct Outer(pub [u8; 36]);
 
 impl Default for Outer {
-  fn default() -> Self {
-    Self([0; 36])
-  }
+    fn default() -> Self {
+        Self([0; 36])
+    }
 }
 
 impl ::core::fmt::Debug for Outer {
-  fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
-    f.debug_struct("Outer")
-      .field("a", &self.a())
-      .field("b", &self.b())
-      .field("c", &self.c())
-      .field("d", &self.d())
-      .field("e", &self.e())
-      .finish()
-  }
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+        f.debug_struct("Outer")
+            .field("a", &self.a())
+            .field("b", &self.b())
+            .field("c", &self.c())
+            .field("d", &self.d())
+            .field("e", &self.e())
+            .finish()
+    }
 }
 
 impl ::flatbuffers::SimpleToVerifyInSlice for Outer {}
 
 impl<'a> ::flatbuffers::Follow<'a> for Outer {
-  type Inner = &'a Outer;
-  #[inline]
-  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-    unsafe { <&'a Outer>::follow(buf, loc) }
-  }
+    type Inner = &'a Outer;
+
+    #[inline]
+    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+        unsafe { <&'a Outer>::follow(buf, loc) }
+    }
 }
 
 impl<'a> ::flatbuffers::Follow<'a> for &'a Outer {
-  type Inner = &'a Outer;
-  #[inline]
-  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-    unsafe { ::flatbuffers::follow_cast_ref::<Outer>(buf, loc) }
-  }
+    type Inner = &'a Outer;
+
+    #[inline]
+    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+        unsafe { ::flatbuffers::follow_cast_ref::<Outer>(buf, loc) }
+    }
 }
 
 impl<'b> ::flatbuffers::Push for Outer {
-  type Output = Outer;
-  #[inline]
-  unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
-    let src = unsafe { ::core::slice::from_raw_parts(self as *const Outer as *const u8, <Self as ::flatbuffers::Push>::size()) };
-    dst.copy_from_slice(src);
-  }
-  #[inline]
-  fn alignment() -> ::flatbuffers::PushAlignment {
-    ::flatbuffers::PushAlignment::new(4)
-  }
+    type Output = Outer;
+
+    #[inline]
+    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
+        let src = unsafe { ::core::slice::from_raw_parts(self as *const Outer as *const u8, <Self as ::flatbuffers::Push>::size()) };
+        dst.copy_from_slice(src);
+    }
+
+    #[inline]
+    fn alignment() -> ::flatbuffers::PushAlignment {
+        ::flatbuffers::PushAlignment::new(4)
+    }
 }
 
 impl<'a> ::flatbuffers::Verifiable for Outer {
-  #[inline]
-  fn run_verifier(v: &mut ::flatbuffers::Verifier, pos: usize) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
-    v.in_buffer::<Self>(pos)
-  }
+    #[inline]
+    fn run_verifier(
+        v: &mut ::flatbuffers::Verifier, pos: usize
+    ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+        v.in_buffer::<Self>(pos)
+    }
 }
-
 
 impl<'a> Outer {
-  #[allow(clippy::too_many_arguments)]
-  pub fn new(
-    a: &[i32; 3],
-    b: TestEnum,
-    c: &[TestEnum; 2],
-    d: &[Inner; 2],
-    e: f32,
-  ) -> Self {
-    let mut s = Self([0; 36]);
-    s.set_a(a);
-    s.set_b(b);
-    s.set_c(c);
-    s.set_d(d);
-    s.set_e(e);
-    s
-  }
-
-  pub const fn get_fully_qualified_name() -> &'static str {
-    "Outer"
-  }
-
-  pub fn a(&'a self) -> ::flatbuffers::Array<'a, i32, 3> {
-    // Safety:
-    // Created from a valid Table for this object
-    // Which contains a valid array in this slot
-    use ::flatbuffers::Follow;
-    unsafe { ::flatbuffers::Array::follow(&self.0, 0) }
-  }
-
-  pub fn set_a(&mut self, items: &[i32; 3]) {
-    // Safety:
-    // Created from a valid Table for this object
-    // Which contains a valid array in this slot
-    unsafe { ::flatbuffers::emplace_scalar_array(&mut self.0, 0, items) };
-  }
-
-  pub fn b(&self) -> TestEnum {
-    let mut mem = ::core::mem::MaybeUninit::<<TestEnum as ::flatbuffers::EndianScalar>::Scalar>::uninit();
-    // Safety:
-    // Created from a valid Table for this object
-    // Which contains a valid value in this slot
-    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
-      ::core::ptr::copy_nonoverlapping(
-        self.0[12..].as_ptr(),
-        mem.as_mut_ptr() as *mut u8,
-        ::core::mem::size_of::<<TestEnum as ::flatbuffers::EndianScalar>::Scalar>(),
-      );
-      mem.assume_init()
-    })
-  }
-
-  pub fn set_b(&mut self, x: TestEnum) {
-    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
-    // Safety:
-    // Created from a valid Table for this object
-    // Which contains a valid value in this slot
-    unsafe {
-      ::core::ptr::copy_nonoverlapping(
-        &x_le as *const _ as *const u8,
-        self.0[12..].as_mut_ptr(),
-        ::core::mem::size_of::<<TestEnum as ::flatbuffers::EndianScalar>::Scalar>(),
-      );
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        a: &[i32; 3],
+        b: TestEnum,
+        c: &[TestEnum; 2],
+        d: &[Inner; 2],
+        e: f32,
+    ) -> Self {
+        let mut s = Self([0; 36]);
+        s.set_a(a);
+        s.set_b(b);
+        s.set_c(c);
+        s.set_d(d);
+        s.set_e(e);
+        s
     }
-  }
 
-  pub fn c(&'a self) -> ::flatbuffers::Array<'a, TestEnum, 2> {
-    // Safety:
-    // Created from a valid Table for this object
-    // Which contains a valid array in this slot
-    use ::flatbuffers::Follow;
-    unsafe { ::flatbuffers::Array::follow(&self.0, 13) }
-  }
-
-  pub fn set_c(&mut self, x: &[TestEnum; 2]) {
-    // Safety:
-    // Created from a valid Table for this object
-    // Which contains a valid array in this slot
-    unsafe {
-      ::core::ptr::copy(
-        x.as_ptr() as *const u8,
-        self.0.as_mut_ptr().add(13),
-        2,
-      );
+    pub const fn get_fully_qualified_name() -> &'static str {
+        "Outer"
     }
-  }
 
-  pub fn d(&'a self) -> ::flatbuffers::Array<'a, Inner, 2> {
-    // Safety:
-    // Created from a valid Table for this object
-    // Which contains a valid array in this slot
-    use ::flatbuffers::Follow;
-    unsafe { ::flatbuffers::Array::follow(&self.0, 16) }
-  }
-
-  pub fn set_d(&mut self, x: &[Inner; 2]) {
-    // Safety:
-    // Created from a valid Table for this object
-    // Which contains a valid array in this slot
-    unsafe {
-      ::core::ptr::copy(
-        x.as_ptr() as *const u8,
-        self.0.as_mut_ptr().add(16),
-        16,
-      );
+    pub fn a(&'a self) -> ::flatbuffers::Array<'a, i32, 3> {
+        // Safety:
+        // Created from a valid Table for this object
+        // Which contains a valid array in this slot
+        use ::flatbuffers::Follow;
+        unsafe { ::flatbuffers::Array::follow(&self.0, 0) }
     }
-  }
 
-  pub fn e(&self) -> f32 {
-    let mut mem = ::core::mem::MaybeUninit::<<f32 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
-    // Safety:
-    // Created from a valid Table for this object
-    // Which contains a valid value in this slot
-    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
-      ::core::ptr::copy_nonoverlapping(
-        self.0[32..].as_ptr(),
-        mem.as_mut_ptr() as *mut u8,
-        ::core::mem::size_of::<<f32 as ::flatbuffers::EndianScalar>::Scalar>(),
-      );
-      mem.assume_init()
-    })
-  }
-
-  pub fn set_e(&mut self, x: f32) {
-    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
-    // Safety:
-    // Created from a valid Table for this object
-    // Which contains a valid value in this slot
-    unsafe {
-      ::core::ptr::copy_nonoverlapping(
-        &x_le as *const _ as *const u8,
-        self.0[32..].as_mut_ptr(),
-        ::core::mem::size_of::<<f32 as ::flatbuffers::EndianScalar>::Scalar>(),
-      );
+    pub fn set_a(&mut self, items: &[i32; 3]) {
+        // Safety:
+        // Created from a valid Table for this object
+        // Which contains a valid array in this slot
+        unsafe { ::flatbuffers::emplace_scalar_array(&mut self.0, 0, items) };
     }
-  }
 
+    pub fn b(&self) -> TestEnum {
+        let mut mem = ::core::mem::MaybeUninit::<<TestEnum as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+        // Safety:
+        // Created from a valid Table for this object
+        // Which contains a valid value in this slot
+        ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+            ::core::ptr::copy_nonoverlapping(
+                self.0[12..].as_ptr(),
+                mem.as_mut_ptr() as *mut u8,
+                ::core::mem::size_of::<<TestEnum as ::flatbuffers::EndianScalar>::Scalar>(),
+            );
+            mem.assume_init()
+        })
+    }
+
+    pub fn set_b(&mut self, x: TestEnum) {
+        let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+        // Safety:
+        // Created from a valid Table for this object
+        // Which contains a valid value in this slot
+        unsafe {
+            ::core::ptr::copy_nonoverlapping(
+                &x_le as *const _ as *const u8,
+                self.0[12..].as_mut_ptr(),
+                ::core::mem::size_of::<<TestEnum as ::flatbuffers::EndianScalar>::Scalar>(),
+            );
+        }
+    }
+
+    pub fn c(&'a self) -> ::flatbuffers::Array<'a, TestEnum, 2> {
+        // Safety:
+        // Created from a valid Table for this object
+        // Which contains a valid array in this slot
+        use ::flatbuffers::Follow;
+        unsafe { ::flatbuffers::Array::follow(&self.0, 13) }
+    }
+
+    pub fn set_c(&mut self, x: &[TestEnum; 2]) {
+        // Safety:
+        // Created from a valid Table for this object
+        // Which contains a valid array in this slot
+        unsafe {
+            ::core::ptr::copy(
+                x.as_ptr() as *const u8,
+                self.0.as_mut_ptr().add(13),
+                2,
+            );
+        }
+    }
+
+    pub fn d(&'a self) -> ::flatbuffers::Array<'a, Inner, 2> {
+        // Safety:
+        // Created from a valid Table for this object
+        // Which contains a valid array in this slot
+        use ::flatbuffers::Follow;
+        unsafe { ::flatbuffers::Array::follow(&self.0, 16) }
+    }
+
+    pub fn set_d(&mut self, x: &[Inner; 2]) {
+        // Safety:
+        // Created from a valid Table for this object
+        // Which contains a valid array in this slot
+        unsafe {
+            ::core::ptr::copy(
+                x.as_ptr() as *const u8,
+                self.0.as_mut_ptr().add(16),
+                16,
+            );
+        }
+    }
+
+    pub fn e(&self) -> f32 {
+        let mut mem = ::core::mem::MaybeUninit::<<f32 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+        // Safety:
+        // Created from a valid Table for this object
+        // Which contains a valid value in this slot
+        ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+            ::core::ptr::copy_nonoverlapping(
+                self.0[32..].as_ptr(),
+                mem.as_mut_ptr() as *mut u8,
+                ::core::mem::size_of::<<f32 as ::flatbuffers::EndianScalar>::Scalar>(),
+            );
+            mem.assume_init()
+        })
+    }
+
+    pub fn set_e(&mut self, x: f32) {
+        let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+        // Safety:
+        // Created from a valid Table for this object
+        // Which contains a valid value in this slot
+        unsafe {
+            ::core::ptr::copy_nonoverlapping(
+                &x_le as *const _ as *const u8,
+                self.0[32..].as_mut_ptr(),
+                ::core::mem::size_of::<<f32 as ::flatbuffers::EndianScalar>::Scalar>(),
+            );
+        }
+    }
+
+    pub fn unpack(&self) -> OuterT {
+        OuterT {
+            a: self.a().into(),
+            b: self.b(),
+            c: self.c().into(),
+        d: { let d = self.d(); ::flatbuffers::array_init(|i| d.get(i).unpack()) },
+            e: self.e(),
+        }
+    }
 }
 
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct OuterT {
-  pub a: [i32; 3],
-  pub b: TestEnum,
-  pub c: [TestEnum; 2],
-  pub d: [InnerT; 2],
-  pub e: f32,
+    pub a: [i32; 3],
+    pub b: TestEnum,
+    pub c: [TestEnum; 2],
+    pub d: [InnerT; 2],
+    pub e: f32,
+}
+impl Default for OuterT {
+    fn default() -> Self {
+        Self {
+            a: [0; 3],
+            b: TestEnum::A,
+            c: ::flatbuffers::array_init(|_| Default::default()),
+            d: ::flatbuffers::array_init(|_| Default::default()),
+            e: 0.0,
+        }
+    }
 }
 
 impl OuterT {
-  pub fn pack(&self) -> Outer {
-    Outer::new(&self.a, self.b, &self.c, &::flatbuffers::array_init(|i| self.d[i].pack()), self.e)
-  }
-}
-
-impl Outer {
-  pub fn unpack(&self) -> OuterT {
-    OuterT {
-      a: self.a().into(),
-      b: self.b(),
-      c: self.c().into(),
-      d: { let d = self.d(); ::flatbuffers::array_init(|i| d.get(i).unpack()) },
-      e: self.e(),
+    pub fn pack(&self) -> Outer {
+        Outer::new(
+            &self.a,
+            self.b,
+            &self.c,
+            &::flatbuffers::array_init(|i| self.d[i].pack()),
+            self.e,
+        )
     }
-  }
 }

@@ -581,6 +581,16 @@ pub struct SchemaFile {
     /// The namespace at the end of the file.
     #[serde(skip)]
     pub last_namespace: Option<Namespace>,
+
+    /// The `namespace` statements of the file, except for `namespace;`.
+    #[serde(skip)]
+    pub namespaces: Vec<String>,
+
+    /// Only for the file that was compiled: the `include` statements that led
+    /// to all files that it includes, directly or not. The order is that of
+    /// upstream, which sorts them by a hash of the name and the contents.
+    #[serde(skip)]
+    pub all_includes: Vec<String>,
 }
 
 // ---------------------------------------------------------------------------

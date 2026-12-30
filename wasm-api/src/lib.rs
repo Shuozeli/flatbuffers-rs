@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use flatc_rs_compiler::{CompilationResult, CompilerError, CompilerOptions, VirtualFile};
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
+use wasm_bindgen::JsCast;
 
 #[wasm_bindgen(typescript_custom_section)]
 const TYPESCRIPT_TYPES: &str = r#"
@@ -19,6 +20,12 @@ export interface VirtualSchemaRequest {
   includePaths?: string[];
 }
 
+export interface GeneratedFile {
+  /** Relative to the output directory, with `/` as separator. */
+  path: string;
+  code: string;
+}
+
 export interface FlatcRsError {
   code: string;
   message: string;
@@ -30,6 +37,15 @@ export interface FlatcRsError {
 extern "C" {
     #[wasm_bindgen(typescript_type = "VirtualSchemaRequest")]
     pub type JsVirtualSchemaRequest;
+
+    #[wasm_bindgen(typescript_type = "GeneratedFile[]")]
+    pub type JsGeneratedFiles;
+}
+
+#[derive(Serialize)]
+struct GeneratedFile {
+    path: String,
+    code: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -248,46 +264,66 @@ pub fn compile_fbs_files_to_rust(
     .map_err(api_error_to_js)
 }
 
-/// Compile a .fbs schema and generate TypeScript code.
+/// Name of the module that exports everything, for a schema without a path.
+const SINGLE_SCHEMA_NAME: &str = "schema";
+
+/// Generate TypeScript as one module per type, and modules that export them.
+/// `file_name` is the name of the schema without its directory and extension.
+fn generate_typescript(
+    result: &CompilationResult,
+    file_name: &str,
+    gen_object_api: bool,
+) -> Result<Vec<GeneratedFile>, flatc_rs_compiler::CodeGenError> {
+    let options = flatc_rs_compiler::codegen::TsCodeGenOptions {
+        gen_object_api,
+        gen_mutable: true,
+        ..Default::default()
+    };
+    let files = flatc_rs_compiler::generate_typescript(&result.schema, &options, file_name)?;
+    let files = files.into_iter().map(|file| GeneratedFile {
+        path: file.path,
+        code: file.code,
+    });
+    Ok(files.collect())
+}
+
+fn files_to_js(files: Vec<GeneratedFile>) -> Result<JsGeneratedFiles, serde_wasm_bindgen::Error> {
+    serde_wasm_bindgen::to_value(&files).map(JsCast::unchecked_into)
+}
+
+/// Compile a .fbs schema and generate TypeScript modules. `schema.ts` exports
+/// all of them.
 ///
-/// This original single-source function remains available for compatibility.
 /// Use [`compile_fbs_files_to_ts`] for schemas containing includes.
 #[wasm_bindgen]
-pub fn compile_fbs_to_ts(source: &str, gen_object_api: bool) -> Result<String, JsError> {
+pub fn compile_fbs_to_ts(source: &str, gen_object_api: bool) -> Result<JsGeneratedFiles, JsError> {
     let source = source.to_string();
     catch(move || {
         let result =
             flatc_rs_compiler::compile_single(&source).map_err(|e| JsError::new(&e.to_string()))?;
-
-        let opts = flatc_rs_compiler::codegen::TsCodeGenOptions {
-            gen_object_api,
-            gen_mutable: true,
-            ..Default::default()
-        };
-
-        flatc_rs_compiler::codegen::generate_typescript(&result.schema, &opts)
-            .map_err(|e| JsError::new(&e.to_string()))
+        let files = generate_typescript(&result, SINGLE_SCHEMA_NAME, gen_object_api)
+            .map_err(|e| JsError::new(&e.to_string()))?;
+        files_to_js(files).map_err(|e| JsError::new(&e.to_string()))
     })
 }
 
-/// Compile a virtual multi-file schema graph and generate TypeScript code.
+/// Compile a virtual multi-file schema graph and generate TypeScript modules.
+/// The one with the name of the entry file exports all of them.
 #[wasm_bindgen]
 pub fn compile_fbs_files_to_ts(
     request: &JsVirtualSchemaRequest,
     gen_object_api: bool,
-) -> Result<String, JsValue> {
+) -> Result<JsGeneratedFiles, JsValue> {
     let request = request_js_value(request);
-    catch_api(move || {
-        let result = compile_request(parse_request(request)?)?;
-        let options = flatc_rs_compiler::codegen::TsCodeGenOptions {
-            gen_object_api,
-            gen_mutable: true,
-            ..Default::default()
-        };
-        flatc_rs_compiler::codegen::generate_typescript(&result.schema, &options)
-            .map_err(codegen_error)
+    let files = catch_api(move || {
+        let request = parse_request(request)?;
+        let entry = PathBuf::from(&request.entry_path);
+        let file_name = entry.file_stem().unwrap_or_default().to_string_lossy();
+        let result = compile_request(request)?;
+        generate_typescript(&result, &file_name, gen_object_api).map_err(codegen_error)
     })
-    .map_err(api_error_to_js)
+    .map_err(api_error_to_js)?;
+    files_to_js(files).map_err(JsValue::from)
 }
 
 /// Compile a .fbs schema and return the binary schema (.bfbs) as bytes.
