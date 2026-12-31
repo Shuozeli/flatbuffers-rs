@@ -362,3 +362,55 @@ fn annotate_takes_binaries_without_a_separator() {
     assert!(output.status.success(), "{}", stderr(&output));
     assert!(dir.path().join("out/data.afb").exists() || dir.path().join("data.afb").exists());
 }
+
+#[test]
+fn to_json_with_schema_still_writes_json_for_inline_data() {
+    // Arrange
+    let source = "table Item { x:int; }\nroot_type Item;\n{ x: 7 }\n";
+
+    // Act
+    let (json_only, dir_json) = run(source, &["-t", "--schema"]);
+    let (both, dir_both) = run(source, &["-t", "-b", "--schema"]);
+
+    // Assert
+    assert!(json_only.status.success(), "{}", stderr(&json_only));
+    assert!(exists(&dir_json, "input.json"));
+    assert!(!exists(&dir_json, "input.bfbs"));
+    assert!(!exists(&dir_json, "input.bin"));
+
+    assert!(both.status.success(), "{}", stderr(&both));
+    assert!(exists(&dir_both, "input.json"));
+    assert!(exists(&dir_both, "input.bfbs"));
+    assert!(!exists(&dir_both, "input.bin"));
+}
+
+#[test]
+fn bit_flags_union_treats_none_as_empty_in_cpp_csharp_and_ts() {
+    // Arrange
+    let source = "table A { x:int; }\nunion U (bit_flags) { A }\ntable Root { u:U; }\n";
+
+    // Act
+    let (cpp_out, cpp_dir) = run(source, &["--cpp", "--gen-object-api", "--gen-compare"]);
+    let (cs_out, cs_dir) = run(source, &["--csharp"]);
+    let (ts_out, ts_dir) = run(source, &["--ts", "--gen-object-api"]);
+
+    // Assert
+    assert!(cpp_out.status.success(), "{}", stderr(&cpp_out));
+    let cpp = read(&cpp_dir, "input_generated.h");
+    assert!(cpp.contains("case U_NONE: {\n      return true;\n    }"));
+    assert!(!cpp.contains("reinterpret_cast<const NONE"));
+    assert!(!cpp.contains("reinterpret_cast<NONE"));
+    assert!(!cpp.contains("new NONE"));
+    assert!(!cpp.contains("AsNONE"));
+
+    assert!(cs_out.status.success(), "{}", stderr(&cs_out));
+    let cs = read(&cs_dir, "U.cs");
+    assert!(cs.contains("case U.NONE:\n        result = true;\n        break;"));
+
+    assert!(ts_out.status.success(), "{}", stderr(&ts_out));
+    let ts_union = read(&ts_dir, "u.ts");
+    assert_eq!(ts_union.matches("case 'NONE':").count(), 2);
+    assert!(!ts_union.contains("case 'NONE': \n"));
+    let ts_root = read(&ts_dir, "root.ts");
+    assert!(!ts_root.contains("|A"));
+}

@@ -74,6 +74,10 @@ These are errors, as in the official compiler:
   leaves out those that it finds by two different paths.
 - Python: a short name in `nested_flatbuffer` is found even if the last namespace
   of the file is a keyword; upstream crashes.
+- C++, C#, TypeScript: in a `bit_flags` union (`NONE = 1`), `NONE` is treated as
+  an empty value instead of falling through to the next member or referencing a
+  nonexistent `NONE` type (upstream's C++ Object API does not compile, and its
+  C# and TypeScript switch statements fall through).
 
 In Rust and TypeScript, a string field with the default `"0"` keeps it, and in
 TypeScript also one with `"null"`; upstream takes these for no default.

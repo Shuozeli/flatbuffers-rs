@@ -177,9 +177,7 @@ impl Reader<'_, '_> {
             }
         }
         while self.lexer.token != Token::Eof {
-            if Instant::now() > self.deadline {
-                return Err(ParseError::ParseTimeout);
-            }
+            self.check_timeout()?;
             if self.lexer.is(b'{') {
                 self.state.json_start = Some(self.lexer.start);
                 break;
@@ -213,9 +211,30 @@ impl Reader<'_, '_> {
     // Tokens
     // -----------------------------------------------------------------------
 
+    /// Check whether the parsing deadline has elapsed.
+    fn check_timeout(&self) -> Result<()> {
+        if Instant::now() > self.deadline {
+            return Err(ParseError::ParseTimeout);
+        }
+        Ok(())
+    }
+
     /// An error at the current token.
     fn error(&self, message: impl std::fmt::Display) -> ParseError {
         self.lexer.fail(message).into()
+    }
+
+    /// An error at a saved `(line, column)` position.
+    fn error_at(&self, position: (usize, usize), message: impl std::fmt::Display) -> ParseError {
+        ParseError::SyntaxError {
+            line: position.0,
+            column: position.1,
+            context: message.to_string(),
+        }
+    }
+
+    fn position(&self) -> (usize, usize) {
+        (self.lexer.line, self.lexer.column())
     }
 
     fn symbol(&mut self, symbol: u8) -> Result<()> {
@@ -366,15 +385,16 @@ impl Reader<'_, '_> {
     fn object(&mut self, is_struct: bool) -> Result<()> {
         let start = self.start();
         self.lexer.next()?;
+        let name_pos = self.position();
         let name = self.identifier()?;
         let (attributes, fields) = match self.object_body() {
             Ok(body) => body,
             // Like upstream's `StartStruct`, a repeated name fails before its body is read.
-            Err(ParseError::SyntaxError { .. }) if self.has_object(&name) => {
-                return Err(self.error(format!(
-                    "datatype already exists: {}",
-                    self.qualified(&name)
-                )));
+            Err(ParseError::SyntaxError { .. }) if !self.lexer.failed && self.has_object(&name) => {
+                return Err(self.error_at(
+                    name_pos,
+                    format!("datatype already exists: {}", self.qualified(&name)),
+                ));
             }
             Err(error) => return Err(error),
         };
@@ -399,6 +419,7 @@ impl Reader<'_, '_> {
         self.symbol(b'{')?;
         let mut fields = Vec::new();
         while !self.lexer.is(b'}') {
+            self.check_timeout()?;
             fields.push(self.field()?);
         }
         self.symbol(b'}')?;
@@ -555,12 +576,16 @@ impl Reader<'_, '_> {
     fn enumeration(&mut self, is_union: bool) -> Result<()> {
         let start = self.start();
         self.lexer.next()?;
+        let name_pos = self.position();
         let name = self.identifier()?;
         let (underlying_type, attributes, values) = match self.enum_body(is_union) {
             Ok(body) => body,
             // Like upstream's `StartEnum`, a repeated name fails before its type or body is read.
-            Err(ParseError::SyntaxError { .. }) if self.has_enum(&name) => {
-                return Err(self.error(format!("enum already exists: {}", self.qualified(&name))));
+            Err(ParseError::SyntaxError { .. }) if !self.lexer.failed && self.has_enum(&name) => {
+                return Err(self.error_at(
+                    name_pos,
+                    format!("enum already exists: {}", self.qualified(&name)),
+                ));
             }
             Err(error) => return Err(error),
         };
@@ -589,6 +614,7 @@ impl Reader<'_, '_> {
         Option<schema::Attributes>,
         Vec<schema::EnumVal>,
     )> {
+        let type_pos = self.position();
         let underlying_type = if self.skip(b':')? {
             self.type_()?
         } else if is_union {
@@ -613,14 +639,17 @@ impl Reader<'_, '_> {
             });
         }
         while !self.lexer.is(b'}') {
+            self.check_timeout()?;
             match self.enum_value(is_union) {
                 Ok(value) => values.push(value),
                 // Like upstream's `ParseEnum`, a bad underlying type fails before the values.
                 Err(ParseError::SyntaxError { .. })
-                    if is_non_integral_builtin(&underlying_type) =>
+                    if !self.lexer.failed && self.is_non_integral_type(&underlying_type) =>
                 {
                     let kind = if is_union { "union" } else { "enum" };
-                    return Err(self.error(format!("underlying {kind} type must be integral")));
+                    return Err(
+                        self.error_at(type_pos, format!("underlying {kind} type must be integral"))
+                    );
                 }
                 Err(error) => return Err(error),
             }
@@ -630,6 +659,26 @@ impl Reader<'_, '_> {
         }
         self.symbol(b'}')?;
         Ok((underlying_type, attributes, values))
+    }
+
+    fn is_non_integral_type(&self, ty: &schema::Type) -> bool {
+        if let Some(name) = ty.unresolved_name.as_deref() {
+            if !self.schema.fbs_files.is_empty() {
+                return false;
+            }
+            let short = name.rsplit('.').next().unwrap_or(name);
+            return !self
+                .schema
+                .enums
+                .iter()
+                .any(|enum_def| enum_def.name.as_deref() == Some(short));
+        }
+        let base_type = ty.base_type.unwrap_or(BaseType::BASE_TYPE_NONE);
+        !base_type.is_scalar()
+            || matches!(
+                base_type,
+                BaseType::BASE_TYPE_BOOL | BaseType::BASE_TYPE_FLOAT | BaseType::BASE_TYPE_DOUBLE
+            )
     }
 
     fn qualified(&self, name: &str) -> String {
@@ -717,6 +766,7 @@ impl Reader<'_, '_> {
         // There has to be at least one method.
         let mut calls = vec![self.rpc_method()?];
         while !self.lexer.is(b'}') {
+            self.check_timeout()?;
             calls.push(self.rpc_method()?);
         }
         self.symbol(b'}')?;
@@ -770,6 +820,7 @@ impl Reader<'_, '_> {
         }
         let mut attributes = schema::Attributes::default();
         loop {
+            self.check_timeout()?;
             if !matches!(self.lexer.token, Token::Identifier | Token::String) {
                 return Err(self.error(format!(
                     "attribute name must be either identifier or string: {}",
@@ -813,19 +864,6 @@ impl Reader<'_, '_> {
         self.lexer.next()?;
         Ok(value)
     }
-}
-
-/// Whether a resolved builtin type cannot underlie an enum or union.
-fn is_non_integral_builtin(ty: &schema::Type) -> bool {
-    if ty.unresolved_name.is_some() {
-        return false;
-    }
-    let base_type = ty.base_type.unwrap_or(BaseType::BASE_TYPE_NONE);
-    !base_type.is_scalar()
-        || matches!(
-            base_type,
-            BaseType::BASE_TYPE_BOOL | BaseType::BASE_TYPE_FLOAT | BaseType::BASE_TYPE_DOUBLE
-        )
 }
 
 /// The type called `name`, which counts as a table until it is resolved.
@@ -885,12 +923,30 @@ mod tests {
                 "on a line on its own",
             ),
             ("enum E { A }", "must specify the underlying integer type"),
-            ("enum X:byte { Y } enum X {", "enum already exists: X"),
+            (
+                "enum X:byte { Y } enum X {",
+                "line 1, column 24: enum already exists: X",
+            ),
             (
                 "enum X:bool { Y = true }",
                 "underlying enum type must be integral",
             ),
-            ("table X { Y:int; } table X {", "datatype already exists: X"),
+            (
+                "struct MyStruct { x:int; } enum E:MyStruct { A = 1.5 }",
+                "underlying enum type must be integral",
+            ),
+            (
+                "enum E:Unknown { A = 1.5 }",
+                "underlying enum type must be integral",
+            ),
+            (
+                "table X { Y:int; } table X {",
+                "line 1, column 26: datatype already exists: X",
+            ),
+            (
+                "table X { Y:int; } table X { /* unclosed",
+                "end of file in comment",
+            ),
             ("enum E:byte { A = B }", "expecting: integer constant"),
             ("rpc_service S { }", "expecting: identifier"),
             ("file_identifier \"ABC\";", "must be exactly 4"),

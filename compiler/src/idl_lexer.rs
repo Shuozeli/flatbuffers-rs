@@ -33,6 +33,8 @@ pub(crate) struct Lexer<'a> {
     pub doc_comment: Vec<Vec<u8>>,
     /// The line and column of the first of them.
     pub doc_position: Option<(usize, usize)>,
+    /// Whether [`Self::next`] returned a lexing error.
+    pub failed: bool,
 }
 
 /// What is wrong, and where.
@@ -67,6 +69,7 @@ impl<'a> Lexer<'a> {
             text: Vec::new(),
             doc_comment: Vec::new(),
             doc_position: None,
+            failed: false,
         };
         if lexer.source.starts_with(b"\xEF\xBB\xBF") {
             lexer.cursor = 3;
@@ -188,6 +191,14 @@ impl<'a> Lexer<'a> {
 
     /// Read the next token.
     pub fn next(&mut self) -> LexResult {
+        let result = self.next_token();
+        if result.is_err() {
+            self.failed = true;
+        }
+        result
+    }
+
+    fn next_token(&mut self) -> LexResult {
         self.doc_comment.clear();
         self.doc_position = None;
         self.text.clear();

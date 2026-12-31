@@ -115,8 +115,7 @@ impl Generator<'_> {
                 ),
                 // `NONE`, which is 1 with `bit_flags`.
                 BaseType::None => {
-                    code.push('\n');
-                    continue;
+                    code.push_str("        result = true;\n");
                 }
                 _ => return Err(unsupported(&def.def, "unsupported union member")),
             }

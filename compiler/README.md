@@ -78,15 +78,24 @@ accepted are errors:
 
 A name that is declared more than once in nested namespaces can mean another type
 than before, namely the one upstream takes. An absolute path in an `include` is
-searched like upstream does: only `-I .` finds it. The warning about names of
-fields follows upstream, too.
+searched like upstream does: only `-I .` or a bare file name in the current
+directory finds it. The warning about names of fields follows upstream, too.
 
 In the API:
 
-- `AnalyzeError` has one variant `Invalid { message, span }` for all errors in a
-  schema, with the words of upstream. `ParseError` has fewer variants.
-- `CompilerOptions` has the new field `ignore_root_type`, and `ResolvedField` has
-  `nested_table`.
+- `AnalyzeError` replaces most schema-error variants with `Invalid { message, span }`,
+  using the words of upstream (keeping `CircularStruct`,
+  `StructDepthLimitExceeded`, `InvalidTypeIndex`, `PrivateLeak`,
+  `SchemaSizeLimitExceeded` and `InternalError`). `ParseError` has fewer variants.
+- The public modules `type_index` and `parser::tokenizer` were removed.
+- `ParserState` removed `root_type_name`, `root_type_namespace`, `root_type_span`,
+  `file_ident_span` and `declared_attributes`, and added `declarations` and
+  `json_start`. New public types: `parser::{Declaration, RootType}` and
+  `schema::{DefaultKind, DefaultValue}`.
+- New public fields were added to `CompilerOptions` (`ignore_root_type`),
+  `InputCompilationResult` (`json`), `ResolvedField` (`nested_table`),
+  `schema::Field` (`unresolved_default`, `nested_table`), and
+  `schema::EnumVal` (`unresolved_value`).
 - `flatc` reads JSON by the rules of upstream: no `null` for a scalar, no `1.0`
   for an integer. `parse_json_text` and `json_to_binary` still accept these.
 - JSON text has a line break inside of empty objects and vectors, as upstream

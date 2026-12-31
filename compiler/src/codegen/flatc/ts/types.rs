@@ -221,7 +221,11 @@ impl Generator<'_> {
         object_api: bool,
     ) -> Text {
         let mut types = BTreeSet::new();
-        for val in union.vals.iter().filter(|val| val.is_non_zero()) {
+        for val in union
+            .vals
+            .iter()
+            .filter(|val| val.is_non_zero() && val.union_type.base_type != BaseType::None)
+        {
             types.insert(self.union_member_type(imports, dependent, union, val, object_api)?);
         }
         let types = types.into_iter().collect::<Vec<_>>().join("|");

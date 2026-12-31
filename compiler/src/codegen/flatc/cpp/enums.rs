@@ -193,7 +193,7 @@ inline bool operator==(const {{NAME}}Union &lhs, const {{NAME}}Union &rhs) {
         for val in &def.vals {
             self.code.set("NATIVE_ID", self.enum_val_use(def, val));
             self.code.add("    case {{NATIVE_ID}}: {");
-            if val.is_non_zero() {
+            if val.is_non_zero() && !is_none(val) {
                 self.code.set("NATIVE_TYPE", self.union_element(val, true)?);
                 self.code.add(
                     "      return *(reinterpret_cast<const {{NATIVE_TYPE}} *>(lhs.value)) ==
@@ -303,7 +303,7 @@ inline bool operator!=(const {{NAME}}Union &lhs, const {{NAME}}Union &rhs) {
         self.code.add("  switch (type) {");
         for val in &def.vals {
             self.code.set("LABEL", self.enum_val_use(def, val));
-            if val.is_zero() {
+            if val.is_zero() || is_none(val) {
                 self.code
                     .add("    case {{LABEL}}: {\n      return true;\n    }");
                 continue;
@@ -314,8 +314,7 @@ inline bool operator!=(const {{NAME}}Union &lhs, const {{NAME}}Union &rhs) {
             if let Some(element) = element.filter(|element| element.fixed) {
                 self.code.set("ALIGN", element.minalign.to_string());
                 self.code.add("      return verifier.template VerifyField<{{TYPE}}>(static_cast<const uint8_t *>(obj), 0, {{ALIGN}});");
-            } else if val.union_type.base_type != BaseType::None {
-                // Nothing for `NONE`, which is 1 with `bit_flags`.
+            } else {
                 let function = if element.is_some() { "Table" } else { "String" };
                 self.code
                     .add("      auto ptr = reinterpret_cast<const {{TYPE}} *>(obj);");
@@ -510,7 +509,9 @@ inline bool operator!=(const {{NAME}}Union &lhs, const {{NAME}}Union &rhs) {
 
 /// The members of a union without `NONE`.
 fn members(def: &EnumDef) -> impl Iterator<Item = &EnumVal> {
-    def.vals.iter().filter(|val| val.is_non_zero())
+    def.vals
+        .iter()
+        .filter(|val| val.is_non_zero() && !is_none(val))
 }
 
 fn range(def: &EnumDef) -> Result<(&EnumVal, &EnumVal), CodeGenError> {

@@ -91,7 +91,11 @@ impl Generator<'_> {
         let null = self.null;
         emit!(code, "  switch({enum_type}[type]) {{\n");
         emit!(code, "    case 'NONE': return {null}; \n");
-        for val in def.vals.iter().filter(|val| val.is_non_zero()) {
+        for val in def
+            .vals
+            .iter()
+            .filter(|val| val.is_non_zero() && val.union_type.base_type != BaseType::None)
+        {
             emit!(code, "    case '{}': ", self.namer.variant(val));
             match val.union_type.base_type {
                 BaseType::String => emit!(code, "return {accessor}'') as string;\n"),
@@ -101,8 +105,6 @@ impl Generator<'_> {
                     let name = member.name;
                     emit!(code, "return {accessor}new {name}())! as {name};\n");
                 }
-                // `NONE`, which is 1 with `bit_flags`.
-                BaseType::None => code.push('\n'),
                 _ => return Err(unexpected_type(&def.def)),
             }
         }

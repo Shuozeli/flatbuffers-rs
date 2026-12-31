@@ -37,7 +37,9 @@ pub(crate) fn resolve(schema: &mut Schema, state: &ParserState) -> Result<()> {
         match declaration {
             Declaration::Attribute(name) => {
                 resolver.attributes.insert(name.clone());
-                resolver.schema.declared_attributes.push(name.clone());
+                if !resolver.schema.declared_attributes.contains(name) {
+                    resolver.schema.declared_attributes.push(name.clone());
+                }
             }
             Declaration::Object(index) => resolver.object(*index)?,
             Declaration::Enum(index) => resolver.enumeration(*index)?,

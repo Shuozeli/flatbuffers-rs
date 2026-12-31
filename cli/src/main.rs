@@ -699,7 +699,7 @@ fn main() {
             } else {
                 cli.conform_includes.clone()
             },
-            ignore_root_type: cli.root_type.is_some(),
+            ignore_root_type: false,
         };
         let base_result = match compile_inputs(std::slice::from_ref(conform_file), &conform_opts) {
             Ok(mut results) => results.remove(0),
@@ -789,8 +789,12 @@ fn main() {
 
         let text_opts = cli.conversion.json_text_options(cli.strict_json, schema);
 
-        // With --schema, a schema gives a binary schema instead.
-        let schema_data = schema_data.into_iter().filter(|_| !cli.schema);
+        // With --schema, a schema gives a binary schema instead of a `.bin`,
+        // unless `-t` also asks for JSON output.
+        let schema_data = schema_data
+            .into_iter()
+            .filter(|_| !cli.schema || cli.to_json)
+            .map(|(path, schema, source_files, bin)| (path, schema, source_files, bin, true));
         let json_data = json_inputs.iter().map(|input| {
             let compiled = &input_results[input.schema_index];
             let buffer = encode_json_file(&cli, &input.path, &compiled.schema, &enc_opts);
@@ -799,10 +803,11 @@ fn main() {
                 &compiled.schema,
                 &compiled.source_files,
                 buffer,
+                false,
             )
         });
-        for (path, schema, source_files, bin) in schema_data.chain(json_data) {
-            if cli.binary || cli.schema {
+        for (path, schema, source_files, bin, is_schema_data) in schema_data.chain(json_data) {
+            if (cli.binary || cli.schema) && !(is_schema_data && cli.schema) {
                 output.emit(&binary_output(output_dir, path, schema), &bin);
             }
             if cli.to_json {

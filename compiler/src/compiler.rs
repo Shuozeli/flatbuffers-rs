@@ -173,7 +173,10 @@ fn files_in_order<'a>(
     entries: &[PathBuf],
     parsed_files: &'a [ParsedFile],
 ) -> Vec<(&'a ParsedFile, bool)> {
-    let by_path = parsed_files.iter().map(|file| (&file.path, file)).collect();
+    let by_path = parsed_files
+        .iter()
+        .map(|file| (file.path.as_path(), file))
+        .collect();
     let mut seen = HashSet::new();
     let mut files = Vec::new();
     for entry in entries {
@@ -185,14 +188,14 @@ fn files_in_order<'a>(
 fn add_with_includes<'a>(
     path: &Path,
     is_entry: bool,
-    by_path: &HashMap<&PathBuf, &'a ParsedFile>,
-    seen: &mut HashSet<&'a PathBuf>,
+    by_path: &HashMap<&'a Path, &'a ParsedFile>,
+    seen: &mut HashSet<&'a Path>,
     files: &mut Vec<(&'a ParsedFile, bool)>,
 ) {
-    let Some(file) = by_path.get(&path.to_path_buf()) else {
+    let Some(file) = by_path.get(path) else {
         return;
     };
-    if !seen.insert(&file.path) {
+    if !seen.insert(file.path.as_path()) {
         return;
     }
     for (included, _) in &file.include_order {
@@ -620,6 +623,14 @@ impl<F: SchemaFileSystem> IncludeResolver<'_, F> {
             return Ok(canonical);
         }
 
+        // G3.20: Limit total number of included files before reading to prevent OOM
+        if self.seen.len() > MAX_INCLUDED_FILES {
+            return Err(CompilerError::IncludedFileLimit {
+                count: self.seen.len(),
+                limit: MAX_INCLUDED_FILES,
+            });
+        }
+
         // Read and parse.
         let source = self
             .file_system
@@ -684,14 +695,6 @@ impl<F: SchemaFileSystem> IncludeResolver<'_, F> {
             state: output.state,
             opened_path: opened_path.to_string(),
         });
-
-        // G3.20: Limit total number of included files to prevent OOM
-        if self.parsed_files.len() > MAX_INCLUDED_FILES {
-            return Err(CompilerError::IncludedFileLimit {
-                count: self.parsed_files.len(),
-                limit: MAX_INCLUDED_FILES,
-            });
-        }
 
         Ok(canonical)
     }
